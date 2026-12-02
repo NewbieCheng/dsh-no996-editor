@@ -3,13 +3,40 @@ import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promise
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { clipSpan, kindOf, readFilmFile } from '../../vendor/film-doc.mjs';
-import { extractRecipe, recipeProjectFiles, RECIPE_ASSET_BYTES, shareRecipe } from '../film/template-recipe.mjs';
+import { applySlotValues, extractRecipe, normalizeRecipe, recipeProjectFiles, RECIPE_ASSET_BYTES, shareRecipe } from '../film/template-recipe.mjs';
+import { suggestFromRecipe } from '../film/template-analysis.mjs';
 import { readRecipeZip, writeRecipeZip } from '../film/recipe-zip.mjs';
+import { readMotionPackage, readZipEntries } from '../film/motion-package.mjs';
+import { drawTemplateCover, withCover } from '../film/template-cover.mjs';
+import { motionToRecipe } from '../film/motion-recipe.mjs';
 import { isBrandPresentationClip, readProjectBrand } from '../film/project-brand.mjs';
 
-export const RECIPE_RPC_CHANNELS = ['template:recipe-preview', 'template:recipe-save', 'template:local-list', 'template:local-get',
-  'template:local-delete', 'template:local-import', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install'];
+export const RECIPE_RPC_CHANNELS = ['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get',
+  'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:cover-draw', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install'];
 const bad = code => Object.assign(new Error(code), { code });
+// A slot replacement travels as bytes from the person's own picker, never as a
+// path from the page: nothing here trusts the renderer to name a file on disk.
+const MEDIA_BYTES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/flac': 'flac', 'audio/ogg': 'ogg' };
+const MAX_SLOT_BYTES = 8 * 1024 * 1024;
+function slotUploads(media) {
+  if (media === undefined || media === null) return new Map();
+  if (typeof media !== 'object' || Array.isArray(media)) throw bad('RECIPE_SLOT_INPUT');
+  const entries = Object.entries(media);
+  if (entries.length > 8) throw bad('RECIPE_SLOT_INPUT');
+  const uploads = new Map();
+  for (const [slotId, file] of entries) {
+    const ext = MEDIA_BYTES[file?.mediaType];
+    if (!ext || typeof file?.base64 !== 'string' || !file.base64) throw bad('RECIPE_SLOT_MEDIA_UNSUPPORTED');
+    if (file.base64.length > Math.ceil(MAX_SLOT_BYTES * 4 / 3) + 4) throw bad('RECIPE_SLOT_TOO_LARGE');
+    const bytes = Buffer.from(file.base64, 'base64');
+    if (!bytes.length) throw bad('RECIPE_SLOT_INPUT');
+    if (bytes.length > MAX_SLOT_BYTES) throw bad('RECIPE_SLOT_TOO_LARGE');
+    if (bytes.toString('base64').replace(/=+$/, '') !== file.base64.replace(/=+$/, '')) throw bad('RECIPE_SLOT_INPUT');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    uploads.set(slotId, { bytes, sha256, path: `assets/${sha256}.${ext}` });
+  }
+  return uploads;
+}
 const motionRuntime = readFileSync(new URL('../../packages/no996-motion-runtime/browser/no996-motion.js', import.meta.url), 'utf8');
 const inside = (root, path) => { const rel = relative(root, path); return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)); };
 const idOkay = value => typeof value === 'string' && /^[a-z][a-z0-9-]{2,63}$/.test(value);
@@ -77,7 +104,7 @@ async function fetchMarketZip(url, expectedSha256, fetchImpl) {
   return bytes;
 }
 
-export function createTemplateRecipeRpc({ store, preferences, verifyProject, projectParent, createProject, fetchImpl = globalThis.fetch }) {
+export function createTemplateRecipeRpc({ store, preferences, verifyProject, projectParent, createProject, drawCover, fetchImpl = globalThis.fetch }) {
   const pending = new Map();
   return async (channel, payload, projectContext) => {
     if (channel === 'template:local-list') return { templates: await store.list() };
@@ -106,8 +133,23 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
     }
     if (channel === 'template:local-create') {
       if (!idOkay(payload?.id) || !['9:16', '16:9', '1:1'].includes(payload.ratio) || typeof createProject !== 'function') throw bad('RECIPE_INPUT');
-      const recipe = await store.get(payload.id);
-      if (recipe.canvas.ratio !== payload.ratio) throw bad('RECIPE_RATIO');
+      const stored = await store.get(payload.id);
+      if (stored.canvas.ratio !== payload.ratio) throw bad('RECIPE_RATIO');
+      // Values are optional: an untouched template still creates a usable project
+      // with its placeholder copy, and only declared slots may be filled.
+      if (payload.values !== undefined && payload.values !== null &&
+          (typeof payload.values !== 'object' || Array.isArray(payload.values))) throw bad('RECIPE_SLOT_INPUT');
+      const uploads = slotUploads(payload.media);
+      const values = { ...(payload.values ?? {}) };
+      for (const [slotId, file] of uploads) {
+        if (values[slotId] !== undefined) throw bad('RECIPE_SLOT_INPUT');
+        values[slotId] = { path: file.path, sha256: file.sha256, bytes: file.bytes.length };
+      }
+      const filled = Object.keys(values).length ? applySlotValues(stored, values) : stored;
+      // New bytes ride with the recipe map so the writer below can put them on disk.
+      const assets = new Map(stored[RECIPE_ASSET_BYTES] ?? []);
+      for (const file of uploads.values()) assets.set(file.path, file.bytes);
+      const recipe = { ...normalizeRecipe(filled), [RECIPE_ASSET_BYTES]: assets };
       const files = recipeProjectFiles(recipe, { motionRuntime });
       const parent = await projectParent(projectContext);
       await mkdir(parent, { recursive: true });
@@ -127,6 +169,33 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       const project = await createProject(target, projectContext);
       if (!/^[A-Za-z0-9_-]{6,40}$/.test(project?.id ?? '')) throw bad('TEMPLATE_REGISTRATION_UNCERTAIN');
       return { projectId: project.id };
+    }
+    if (channel === 'template:cover-draw') {
+      // Drawing costs the person's balance, so it happens only for an explicit
+      // click on a template they chose — never as a background nicety.
+      if (!idOkay(payload?.id) || payload.consent !== true) throw bad('COVER_CONSENT_REQUIRED');
+      if (typeof drawCover !== 'function') throw bad('COVER_UNAVAILABLE');
+      const storedRecipe = await store.get(payload.id);
+      const cover = await drawTemplateCover(storedRecipe, { consent: true, generate: drawCover });
+      const assets = new Map(storedRecipe[RECIPE_ASSET_BYTES] ?? []);
+      assets.set(cover.path, cover.body);
+      const next = withCover(storedRecipe, cover, cover.body);
+      await store.save({ ...normalizeRecipe(next), [RECIPE_ASSET_BYTES]: assets });
+      return { path: cover.path, bytes: cover.bytes, model: cover.model ?? '' };
+    }
+    if (channel === 'template:local-import-motion') {
+      // The package travels as bytes; nothing in it is executed, and only what
+      // the manifest declares as media ever reaches a project.
+      if (typeof payload?.base64 !== 'string' || !payload.base64 || payload.base64.length > 180 * 1024 * 1024) throw bad('MOTION_PACKAGE_TOO_LARGE');
+      const zip = Buffer.from(payload.base64, 'base64');
+      if (!zip.length || zip.toString('base64').replace(/=+$/, '') !== payload.base64.replace(/=+$/, '')) throw bad('MOTION_PACKAGE_INVALID');
+      const pkg = readMotionPackage(zip);
+      const entries = readZipEntries(zip);
+      const files = new Map(pkg.assets.map(asset => [asset.path, entries.get(asset.path)]));
+      const recipe = motionToRecipe(pkg, files, { title: typeof payload.title === 'string' ? payload.title.slice(0, 80) : undefined });
+      const saved = await store.save(recipe);
+      return { id: saved.id, fidelity: recipe.fidelity, slots: recipe.slots.length, assets: recipe.assets.length,
+        license: pkg.license, notRecoverable: recipe.notRecoverable, source: pkg.id };
     }
     if (channel === 'template:market-get') return { market: (await preferences.get()).templateMarket };
     if (channel === 'template:market-set') {
@@ -167,7 +236,7 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       await store.save(recipe);
       return { id: recipe.id };
     }
-    if (!['template:recipe-preview', 'template:recipe-save'].includes(channel)) throw bad('RECIPE_INPUT');
+    if (!['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save'].includes(channel)) throw bad('RECIPE_INPUT');
     const project = await verifyProject(payload?.projectId);
     const { root, film, hash } = await savedFilm(project.path);
     if (channel === 'template:recipe-preview') {
@@ -190,10 +259,19 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
     const selected = payload.selected;
     if (!Array.isArray(selected) || !selected.length || selected.length > 32 || new Set(selected).size !== selected.length || selected.some(id => typeof id !== 'string')) throw bad('RECIPE_SELECTION');
     if (typeof payload.title !== 'string' || !payload.title.trim() || payload.title.length > 80 || typeof payload.description !== 'string' || payload.description.length > 400) throw bad('RECIPE_INPUT');
+    if (channel === 'template:recipe-slots') {
+      // Propose replaceable slots without saving: the person reviews them first.
+      const base = await extractRecipe({ film, projectPath: root, selected, title: payload.title.trim(), description: payload.description.trim(), readLocal: projectReader(root) });
+      const draft = suggestFromRecipe(base, { title: payload.title.trim(), description: payload.description.trim() });
+      return { slots: draft.recipe.slots, sections: draft.sections, notRecoverable: draft.notRecoverable };
+    }
     pending.delete(payload.previewToken);
-    const recipe = await extractRecipe({ film, projectPath: root, selected, title: payload.title.trim(), description: payload.description.trim(),
+    const base = await extractRecipe({ film, projectPath: root, selected, title: payload.title.trim(), description: payload.description.trim(),
       readLocal: projectReader(root), brand: payload.includeBrand === true ? await readProjectBrand(root) : null, bgm: await selectedBgm(film, root, payload) });
+    // Every saved template carries the slots its own structure proves.
+    const draft = suggestFromRecipe(base, { title: payload.title.trim(), description: payload.description.trim() });
+    const recipe = { ...draft.recipe, [RECIPE_ASSET_BYTES]: base[RECIPE_ASSET_BYTES] };
     await store.save(recipe);
-    return { id: recipe.id, scenes: recipe.scenes.length, assets: recipe.assets.length };
+    return { id: recipe.id, scenes: recipe.scenes.length, assets: recipe.assets.length, slots: recipe.slots.length };
   };
 }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 660">
+  <defs><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(-23)"><path d="M0 2h12" stroke="#775635" stroke-opacity=".2" stroke-width="2"/></pattern></defs>
+  <path d="m55 347 133-130 132 131 132-130 132 130 133-129 140 129v214L717 453 584 565 452 453 320 565 188 453 55 565Z" fill="#e4c48e" stroke="#7a5332" stroke-width="7"/>
+  <path d="m55 347 133-130v236L55 565zm265 1 132-130v235L320 565zm264 0 133-129v234L584 565Z" fill="url(#hatch)"/>
+  <path d="M188 218v235m264-235v235m132-105v217m133-346v234" stroke="#795c3d" stroke-width="4" stroke-dasharray="8 7"/>
+  <path d="M101 430q126-94 215-13t185-19 279-31" fill="none" stroke="#7f4a33" stroke-width="11" stroke-linecap="round" stroke-dasharray="18 17"/>
+  <g fill="#a75137" stroke="#f2e4bd" stroke-width="6"><circle cx="106" cy="427" r="24"/><circle cx="443" cy="417" r="24"/><circle cx="780" cy="367" r="24"/></g>
+  <path d="M403 184h112m-92 0v56l73 65v55m-75 0v-55l75-65v-56m-93 176h112" fill="none" stroke="#663c2d" stroke-width="10" stroke-linecap="round"/>
+  <path d="m436 333 23-24 22 24Z" fill="#ae5734"/>
+</svg>

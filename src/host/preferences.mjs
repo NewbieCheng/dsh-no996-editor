@@ -27,6 +27,14 @@ const PRODUCT = Object.freeze({
     productTitle: '动效风格样片',
     productBlurb: '适合片头与概念片：双比例扁平矢量、包豪斯动效，文字与形状都能编辑。',
   },
+  'popup-book': {
+    productTitle: '立体翻页书',
+    productBlurb: '适合章节转场、轻教程和产品介绍：五页可重排，标题、插图、拉片与音轨分开编辑。',
+  },
+  'popup-book-original': {
+    productTitle: '立体翻页书 · 原作完整版',
+    productBlurb: '适合保留原作效果或单独剪用：38.2 秒连续 3D 纸景，字幕和双音轨独立编辑。',
+  },
   custom: {
     productTitle: '自定义',
     productBlurb: '适合已有素材、先入库再定风格：空白开工，不预设片型。',

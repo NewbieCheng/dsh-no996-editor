@@ -28,7 +28,9 @@ rot-if: 会话实现、诊断入口、重载方式或信任边界变化
 | 剪辑／放映／画布报 `Failed to fetch dynamically imported module` | 查看浏览器 Network：内置工作台模块应从独立的本地插件页面代理加载，不应直连 Studio 的内部模块端口 | 查 `plugin-surface-http` 的 HTTP 状态与 `s`（模块）或 `f`（项目文件）类别；诊断不记录授权 URL。HTTP 200 但缺少编辑器对应的 `Access-Control-Allow-Origin` 也会加载失败，不能只测端口。开发门户 `47821` 上再对照 [开发门户规律](dev-live-guide.md)。 |
 | 门户 `47821` 预览卡在 Drawing the first frame，DSH 侧栏正常 | 页面 Origin、film iframe URL、`film.html` 里 `const EDITOR =`、带门 Origin 的 `/p/` 是否 403；Console 可几乎无报错 | 同一类 Origin 分裂：`EDITOR` / film CORS 必须认门（`viewerOrigins`）。步骤与表见 [开发门户规律](dev-live-guide.md) |
 | DEV 想回项目库首页却总进最近项目 | 地址是否变成 `/?library=1`；裸 `/` 会自动 `go` 最近项目 | 账号菜单「回到首页」；规律见 [开发门户规律](dev-live-guide.md) |
-| 媒体探测返回 404 | 先核对影片引用与项目内的实际文件；导入或移动素材期间也可能短暂出现 | 单个探测保留原 404，项目级 `MEDIA_PROBE_MISSING` 诊断每分钟至多一条，不弹全局异常横幅。项目接口自身的 404 和服务端 5xx 仍按故障报告。 |
+| 素材探测或波形返回缺文件 404 | 波形缺失时在工作台看「怎么处理」；已有原文件就右键缺失片段 → 重新链接媒体。不确定时点「AI 帮我修」预填当前项目聊天，或复制请求；确认后才发送。 | 保留原 404，项目级 `MEDIA_PROBE_MISSING` 诊断每分钟至多一条。项目自身的 404 和 5xx 不被吞掉。 |
+| 模型拒绝推理强度 | 先选「默认」或换模型再手动发送。No996 Auto 未声明档位时直接跟随路由，不发送客户端强度。 | 对照请求编号、网关实际路由和定价配置支持的档位；不要用聊天正文或凭据来查。 |
+| 项目改名后旧对话无法继续 | 改显示名不会移动文件夹或改变项目/会话 ID。若旧版已经把磁盘目录改名，保存并关闭项目，把原文件夹恢复到旧对话的工作目录；原条目显示位置丢失时，用「重新连接文件夹」选择它，不要新建或删掉旧条目。 | `OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED`：保留历史和绑定，停止在错误目录里运行。若不想移回，就在当前项目开新对话，旧对话仍保留。 |
 | 对话无响应或模型不符 | 会话 ID、模型选择、原生会话日志和诊断事件 | [架构](../ARCHITECTURE.md)；不要以旧 `acp-*` 日志缺失判错 |
 | 上下文圆环 0% 或 12 点小黑点 | `native-attach` 的 `usage`、`projections().contextPressure / contextBreakdown`、`ContextUsage.tsx` 是否已重编 | [架构](../ARCHITECTURE.md)；0% 不应渲染 `round` 进度弧 |
 | 思考强度需发消息才同步 | `native-select-thinking` 日志、`attach` 是否同步 `agentPrefs`、空白会话 `store.setSelection` | [架构](../ARCHITECTURE.md)；核对 `official-facade.mjs` 的 `conversationId` |

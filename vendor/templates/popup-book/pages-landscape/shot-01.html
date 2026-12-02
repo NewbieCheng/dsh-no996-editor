@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>背景</title>
+<link rel="stylesheet" href="../assets/book.css">
+<script src="../assets/book.js"></script>
+</head>
+<body>
+<main class="book-stage spread">
+  <div class="book-shadow" aria-hidden="true"></div>
+  <div class="book-cover">
+    <div class="book-pages">
+      <div class="copy-page">
+        <span id="chapter-label" data-element-id="chapter-label">第一章 · 背景</span>
+        <h1 id="chapter-title" data-element-id="chapter-title">先把场景摆出来</h1>
+        <p id="chapter-body" data-element-id="chapter-body">从一个具体的地方开始，说清谁在那里、正在做什么。</p>
+      </div>
+      <div class="scene-page">
+        <div class="paper-floor" aria-hidden="true"></div>
+        <div class="paper-hinge">
+          <img id="chapter-illustration" data-element-id="chapter-illustration" src="../assets/art/setting.svg" alt="" draggable="false">
+        </div>
+        <div class="tab-slider">
+          <div class="tab-paper"><span id="chapter-tab" data-element-id="chapter-tab">拉开背景</span><span class="tab-arrow" aria-hidden="true">→</span></div>
+        </div>
+      </div>
+      <div class="turning-page" aria-hidden="true"></div>
+    </div>
+  </div>
+</main>
+<script>
+window.PopupBook.mount({ width: 1920, height: 1080, duration: 6 });
+</script>
+</body>
+</html>

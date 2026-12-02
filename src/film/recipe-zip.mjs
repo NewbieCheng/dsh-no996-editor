@@ -10,14 +10,8 @@ const crc32 = bytes => { let c = 0xffffffff; for (const byte of bytes) c = crcTa
 const safeName = name => typeof name === 'string' && name.length < 300 && (name === RECIPE_FILE || /^assets\/[a-f0-9]{64}\.(?:png|jpg|webp|gif|mp3|wav|flac|ogg)$/.test(name));
 
 /** Deterministic ZIP64-free writer, DEFLATE with CRC and UTF-8 names. */
-export function writeRecipeZip(recipe, bytes = recipe[RECIPE_ASSET_BYTES] ?? new Map()) {
-  const safe = normalizeRecipe(recipe);
-  const entries = [{ name: RECIPE_FILE, bytes: Buffer.from(`${JSON.stringify(safe, null, 2)}\n`) }];
-  for (const asset of safe.assets) {
-    const body = bytes.get(asset.path);
-    if (!Buffer.isBuffer(body) || body.length !== asset.bytes || createHash('sha256').update(body).digest('hex') !== asset.sha256) throw bad('RECIPE_ASSET');
-    entries.push({ name: asset.path, bytes: body });
-  }
+export function writeZip(entries) {
+  if (!Array.isArray(entries) || !entries.length) throw bad('RECIPE_ZIP_INPUT');
   if (entries.length > MAX_FILES || entries.reduce((sum, entry) => sum + entry.bytes.length, 0) > MAX_ZIP) throw bad('RECIPE_TOO_LARGE');
   const locals = [], central = [];
   let offset = 0;
@@ -40,6 +34,17 @@ export function writeRecipeZip(recipe, bytes = recipe[RECIPE_ASSET_BYTES] ?? new
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
   end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
+}
+
+export function writeRecipeZip(recipe, bytes = recipe[RECIPE_ASSET_BYTES] ?? new Map()) {
+  const safe = normalizeRecipe(recipe);
+  const entries = [{ name: RECIPE_FILE, bytes: Buffer.from(`${JSON.stringify(safe, null, 2)}\n`) }];
+  for (const asset of safe.assets) {
+    const body = bytes.get(asset.path);
+    if (!Buffer.isBuffer(body) || body.length !== asset.bytes || createHash('sha256').update(body).digest('hex') !== asset.sha256) throw bad('RECIPE_ASSET');
+    entries.push({ name: asset.path, bytes: body });
+  }
+  return writeZip(entries);
 }
 
 /** Accept stored/deflated regular files only; never extract paths to disk. */

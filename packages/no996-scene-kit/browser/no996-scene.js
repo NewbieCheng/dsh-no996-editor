@@ -117,10 +117,11 @@ ${script.trim()}
     });
     const trackSections = audioTracks.map((track) => {
       elementId(track.id);
-      const items = (track.clips ?? []).map((clip) => {
+      const items = (track.clips ?? []).map((clip, i) => {
         const vol = Number.isFinite(clip.volume) ? ` volume="${seconds(clip.volume)}"` : "";
         const range = Number.isFinite(clip.duration) && clip.duration > 0 ? `#t=0,${seconds(clip.duration)}` : "";
-        return `    <audio src="${localRef(clip.src)}${range}" at="${fixed(clip.at, 3)}"${vol}></audio>`;
+        const at = i === 0 && clip.at === 0 ? "" : ` at="${fixed(clip.at, 3)}"`;
+        return `    <audio src="${localRef(clip.src)}${range}"${at}${vol}></audio>`;
       });
       const titleAttr = track.title ? ` title="${escapeHtml(track.title)}"` : "";
       return `  <section id="${track.id}"${titleAttr}>

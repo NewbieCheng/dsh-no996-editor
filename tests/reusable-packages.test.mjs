@@ -65,8 +65,9 @@ test('safe areas and film runtime use only the supplied time', async () => {
 
 test('shot wall accepts template-authored IDs and preserves audio duration', () => {
   const html = shotWall({ title: 'Demo', size: [1920, 1080], shots: [{ id: 'shot-01', title: 'Intro', start: 0, duration: 3 }],
-    audioTracks: [{ id: 'bgm', clips: [{ src: 'assets/music.mp3', at: 0, duration: 2.5, volume: 0.16 }] }] });
+    audioTracks: [{ id: 'bgm', clips: [{ src: 'assets/music.mp3', at: 0, duration: 2.5, volume: 0.16 }, { src: 'assets/pop.wav', at: 2.5 }] }] });
   assert.match(html, /src="pages\/shot-01.html#t=0,3" at="0.000"/);
-  assert.match(html, /src="assets\/music.mp3#t=0,2.5" at="0.000" volume="0.16"/);
+  assert.match(html, /src="assets\/music\.mp3#t=0,2\.5" volume="0\.16"/);
+  assert.match(html, /src="assets\/pop\.wav" at="2\.500"/);
   assert.throws(() => shotWall({ title: 'Bad', shots: [{ id: '"><script>', title: 'x', start: 0, duration: 1 }] }), /IDs/);
 });

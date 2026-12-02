@@ -33,6 +33,12 @@ rot-if: 新增/删除 docs/ 下的顶层文档
 | 排障 | [`playbooks/incident.md`](playbooks/incident.md)（当前流程）；[`playbooks/incident-history.md`](playbooks/incident-history.md)（历史证据，不作现行步骤） |
 | 剪辑对话、重连、模型和技能 | [现行架构](ARCHITECTURE.md#23-聊天桥实时模式和显式技能)、[状态与待验](STATE.md) |
 | 可编辑成片、素材取用、口播转写、本地模型、存储与搜索 | [工作台统一升级方案与验收用例](topics/local-models-and-native-capabilities-plan.md) |
+| 视频创作默认 High、自有影片做模板、绘画与市场 | [模板功能实施与交接计划](topics/video-to-template-plan.md) |
+| 开屏常用语、.motion 模板导入与保真度 | [模板扩展计划](topics/template-extensions-plan.md) |
+| 模板市场首发：三套内容、授权与上线步骤 | [首发方案](topics/template-market-first-release.md) |
+| 包体瘦身：从 125 MB 到 20 MB 的分阶段拆分 | [包体瘦身计划](topics/package-size-plan.md) |
+| 发布候选：事实、待定项、发版与回滚 | [发布候选清单](topics/release-candidate-checklist.md) |
+| 发布候选：事实、待定项、发版与回滚步骤 | [发布候选清单](topics/release-candidate-checklist.md) |
 | 做画面/动效 | [`MOTION.md`](MOTION.md) + skill `openfilm-motion` |
 | 剪片语法 | skill `openfilm-editing` |
 | 口播转写 | [`TRANSCRIBE.md`](TRANSCRIBE.md) |

@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startStudioProxy } from '../src/studio/studio-proxy.mjs';
+import { createEditingPrefs } from '../src/project/editing-prefs.mjs';
 import { createBlankOfficialProject, installTemplate, listTemplates } from '../src/official/official-templates.mjs';
 import { readFilmFile } from 'openfilm/film-doc';
 import { createSpokenCreation, spokenCreationResult } from '../src/studio/spoken-creation.mjs';
@@ -93,6 +94,7 @@ try {
     upstream: studio,
     authenticateBrowser: () => false, webOrigin: 'dsh-app://app', desktop: true, officialShell: true,
     authorizeOfficialProject: async () => true,
+    projectTitles: createEditingPrefs({ file: join(temp, 'editing-prefs.json') }),
     attachOfficialEvents: async ({ res }) => {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write('event: ready\ndata: {}\n\n');
@@ -129,7 +131,7 @@ try {
       return { ok: true };
     },
   });
-  browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.NO996_CHECK_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -220,6 +222,69 @@ try {
   const film = readFilmFile(readFileSync(join(projectPath, 'film.html'), 'utf8'));
   assert.deepEqual(film.problems, []);
   assert.deepEqual([film.doc.stage.w, film.doc.stage.h], selected === '9:16' ? [1080, 1920] : [1920, 1080]);
+  if (process.argv.includes('--project-rename-only')) {
+    const title = page.locator('[data-project-title-name]');
+    const rename = async name => {
+      await title.press('F2');
+      const input = page.locator('[data-project-title] input');
+      await input.fill(name);
+      const response = page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === '/api/projects/' + projectId);
+      await input.press('Enter');
+      const result = await response;
+      assert.equal(result.status(), 200);
+      const returned = (await result.json()).project;
+      assert.equal(returned.id, projectId);
+      assert.equal(returned.path, projectPath);
+      assert.equal(returned.name, name);
+      await title.getByText(name, { exact: true }).waitFor();
+      assert.equal(realpathSync.native(projectPath), join(canonicalLibrary, rel), 'the original folder still exists');
+    };
+    await rename('对话前改名');
+    assert.ok(!channels.some(row => row.channel === 'agent:prompt'));
+    const now = new Date().toISOString();
+    chatRows.set(projectId, [{ id: 'existing-chat', title: '既有对话', createdAt: now, updatedAt: now, turns: 0 }]);
+    chatRevisions.set(projectId, 10);
+    const waitExisting = () => page.waitForRequest(request => {
+      if (request.method() !== 'POST' || !request.url().endsWith('/__dsh/official-rpc')) return false;
+      const body = request.postDataJSON();
+      return body?.channel === 'agent:attach' && body.payload?.projectId === projectId && body.payload?.conversation === 'existing-chat';
+    });
+    await page.evaluate(id => {
+      history.replaceState({ ...history.state, __no996EditingTarget: { projectId: id, sessionId: 'existing-chat', requestId: 1 } }, '');
+    }, projectId);
+    await Promise.all([waitExisting(), page.reload({ waitUntil: 'domcontentloaded' })]);
+    await title.getByText('对话前改名', { exact: true }).waitFor();
+    await rename('续聊后改名');
+    await Promise.all([waitExisting(), page.reload({ waitUntil: 'domcontentloaded' })]);
+    await title.getByText('续聊后改名', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/projects/' + projectId);
+    assert.ok(!channels.some(row => row.channel === 'agent:prompt'));
+    console.log('isolated browser: rename preserved folder, project identity and the exact conversation across reload');
+  }
+  if (process.argv.includes('--media-recovery-only')) {
+    const editor = page.locator('[data-prompt-editor]');
+    await editor.waitFor();
+    const paths = ['assets/audio/bgm-1202.wav', 'assets/audio/sfx-1202.wav'];
+    const replies = await page.evaluate(async ({ id, paths }) => {
+      return Promise.all([...paths, ...paths].map(async path => {
+        const res = await fetch('/api/projects/' + id + '/media?what=wave&path=' + encodeURIComponent(path) + '&v=0');
+        return [res.status, (await res.json()).error];
+      }));
+    }, { id: projectId, paths });
+    assert.deepEqual(replies, [...paths, ...paths].map(path => [404, path + ' is not there']));
+    const recovery = page.getByLabel('素材缺失', { exact: true });
+    await recovery.getByText('怎么处理').click();
+    await recovery.getByText(/bgm-1202.wav.*sfx-1202.wav|sfx-1202.wav.*bgm-1202.wav/).waitFor();
+    await recovery.getByRole('button', { name: 'AI 帮我修' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-prompt-editor]')?.textContent.includes('assets/audio/sfx-1202.wav'));
+    const draft = await editor.textContent();
+    assert.match(draft, /请帮我修复/);
+    assert.ok(!asked.some(entry => entry?.channel === 'agent:prompt'), 'AI repair is a draft only');
+    assert.equal(await page.locator('#no996-diag').count(), 0, 'missing waves never open the global banner');
+    await recovery.getByRole('button', { name: '关闭', exact: true }).click();
+    await recovery.waitFor({ state: 'hidden' });
+    console.log('isolated browser: missing waves diagnosed, project draft filled, nothing sent');
+  }
   if (spokenOnly) {
     assert.equal(film.doc.tracks.length, spokenUpload ? 2 : 1);
     const draft = JSON.parse(readFileSync(join(projectPath, '.film/spoken-blueprint.json'), 'utf8'));
@@ -264,6 +329,20 @@ try {
     await page.getByRole('button', { name: /^示例$|^Examples$/ }).click();
     const templatesRegion = page.getByRole('region', { name: /No996 templates|No996 模板/ });
     await templatesRegion.getByRole('button', { name: /本地模板与分享|Local templates & sharing/ }).waitFor({ timeout: 15000 }).catch(async () => {
+    // "Create my template" can start from a film the person already made: the
+    // panel must list real projects and read a chosen one's shots without
+    // opening or changing it.
+    await templatesRegion.getByRole('button', { name: /＋ 创建我的模板|\+ Create my template/ }).click();
+    await templatesRegion.getByRole('button', { name: /列出我的项目|List my films/ }).click();
+    const projectPicks = templatesRegion.locator('div.flex.flex-wrap.gap-1 > button');
+    await projectPicks.first().waitFor({ timeout: 15000 }).catch(async () => {
+      await page.screenshot({ path: join(output, 'create-project-list-missing.png') });
+      throw new Error('No projects offered: ' + (await templatesRegion.innerText()).slice(-900));
+    });
+    await projectPicks.first().click();
+    await templatesRegion.getByRole('button', { name: /保存为我的模板|Save as my template/ }).waitFor({ timeout: 15000 });
+    assert.ok(channels.some(entry => entry.channel === 'template:recipe-preview'), 'the chosen project was read for its shots');
+    await page.screenshot({ path: join(output, 'create-from-project.png') });
       await page.screenshot({ path: join(output, 'library-missing.png') });
       throw new Error('Local library entry missing: ' + (await templatesRegion.innerText()).slice(0, 1500));
     });
@@ -277,11 +356,20 @@ try {
     const downloadPath = join(output, download.suggestedFilename());
     await download.saveAs(downloadPath);
     assert.ok(readFileSync(downloadPath).length > 22);
-    await templatesRegion.locator('input[type=file]').setInputFiles(downloadPath);
+    await templatesRegion.locator('input[type=file]').first().setInputFiles(downloadPath);
     await localCard.waitFor();
     assert.equal((await recipeStore.list()).length, 1);
     await page.screenshot({ path: join(output, 'recipe-library.png') });
-    await localCard.getByRole('button', { name: /用此配方创建|Create from recipe/ }).click();
+    // Creating now asks for the template's slots first: the wizard must appear,
+    // and creating is the button that actually opens a project.
+    await localCard.getByRole('button', { name: /用此模板创建|Create from template/ }).click();
+    const wizard = templatesRegion.getByText(/用「Smoke recipe」创建|Create from “Smoke recipe”/);
+    await wizard.waitFor({ timeout: 15000 }).catch(async () => {
+      await page.screenshot({ path: join(output, 'recipe-wizard-missing.png') });
+      throw new Error('The slot wizard did not open: ' + (await templatesRegion.innerText()).slice(-1200));
+    });
+    await page.screenshot({ path: join(output, 'recipe-wizard.png') });
+    await templatesRegion.getByRole('button', { name: /^创建$|^Create$/ }).click();
     for (let attempt = 0; attempt < 40 && openedProjects.length < 1; attempt++) await page.waitForTimeout(250);
     if (openedProjects.length < 1) {
       await page.screenshot({ path: join(output, 'recipe-create-failed.png') });

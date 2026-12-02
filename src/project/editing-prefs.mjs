@@ -1,7 +1,5 @@
-// Per-project display preferences for the sidebar's editing area: a pin and a
-// display title. They are deliberately NOT the project's real name or the DSH
-// Session title: renaming here only changes how this list labels the row, and a
-// pin only changes its order, so nothing a person sees in Studio or DSH moves.
+// Project display titles and sidebar pins live apart from the project folder
+// and DSH Session. A project rename only changes its display title.
 //
 // The file is small and rewritten atomically; a lost file costs the pins and
 // display names, never a project or a conversation.
@@ -74,6 +72,16 @@ export function createEditingPrefs({ file, fs } = {}) {
       else data.projects[projectId] = next;
       const write = flush();
       return { ...(this.get(projectId) ?? { pinned: false }), ...write };
+    },
+    // An explicit title change should never report success or leak a temporary
+    // title into other views if it cannot be persisted.
+    setProjectTitle(projectId, name) {
+      const previous = Object.hasOwn(data.projects, projectId) ? data.projects[projectId] : undefined;
+      const result = this.set(projectId, { title: name });
+      if (result?.ok !== false) return result;
+      if (previous) data.projects[projectId] = previous;
+      else delete data.projects[projectId];
+      return result;
     },
     /** Forget a project's pin/title and every conversation preference under it. */
     remove(projectId) {

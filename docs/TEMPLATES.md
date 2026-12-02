@@ -8,10 +8,7 @@ rot-if: 模板结构、_kit、构建流程或提示词注入链路变化
 
 # 模板与素材库
 
-四个随插件发布的模板：首推 **`vibe-explainer`**（Vibe 科普剧场，可编辑矢量图解与拟音轨），以及 `paper-texture`（纸纹讲堂）、
-`sketchnote`（手绘笔记）、`motion-styles`（动效风格样片）。前三个是**数据 + 素材单元/场景**
-经 `scripts/templates-build.mjs` 生成的产物（支持 `sfxCues` 合成 `.wav` 与双轨无重叠 `<audio>`）；`motion-styles` 是**整片样片**的直接封装
-（见文末「动效风格样片」）。原 `replica-film`（产品名「知识大赏」）已移除。
+内置模板从示例页创建：Vibe 科普剧场、纸纹讲堂、手绘笔记、动效风格样片、立体翻页书和立体翻页书原作完整版。模板由 `scripts/templates-build.mjs` 从镜头数据与场景源生成，随项目复制本地资源。原 `replica-film`（产品名「知识大赏」）已移除。
 
 ```
 vendor/templates/
@@ -56,6 +53,10 @@ OpenFilm 把页面当**静态 HTML** 渲染：没有打包器、没有模块加�
 | `paper-texture` | **双比例静态讲义**：竖屏上下讲授，横屏课件／人物并排、步骤三栏 | `shots/*.json`、`_kit/paper/page.mjs` 与可复用单元 |
 | `sketchnote` | **双比例七幕纸面**：竖屏单页推进，横屏左右摊页；DOM/SVG 可编辑 | `shots/*.json`、`_kit/sketch/content.mjs`、`_kit/sketch/page.mjs`、`vendor/templates/sketchnote/assets/sketch.css` |
 | `motion-styles` | **双比例动效样板**：扁平矢量与包豪斯两幕，文字与几何分层 | `shots/*.json`、`_kit/motionstyle/page.mjs`、`vendor/templates/motion-styles/assets/motion-scene.css`；原上游样片仅作风格参考 |
+| `popup-book` | **双比例章节卡**：纸页翻转、拉片和独立插图，可重排五个片段 | 章标、标题、正文、拉片文字可逐层编辑；插图是独立本地素材，可改对应页面的图片引用。拟音、配乐是独立时间轴音轨。 |
+| `popup-book-original` | **原作完整版**：仅 16:9，完整 38.2 秒的连续 Three.js 纸景，无横转竖裁切 | 原文纸带字幕是独立 DOM 层，原始拟音／配乐分轨；六项原作设置可在项目本地更改。3D 道具仍是一个连续合成，不作为 UI 独立图层。 |
+
+立体书原作的 [来源与第三方许可](../vendor/templates/popup-book-original/ATTRIBUTION.md) 随模板保留。构建时把固定版本原作场景编译成一个本地经典脚本，通过 `window.film.frame(t)` 驱动原作时间轴；运行时不请求 HyperFrames、Three.js CDN 或字体网络。
 
 `sketchnote` 的 `notebook.js` 按**绝对时间**绘制整场戏，页面只声明 `START` /
 `DURATION`。窗口写错时画面看着正常、内容却错位，所以有一个测试专门校验七个
@@ -190,6 +191,24 @@ npm run templates:build motion-styles
 约束：样片必须能**单文件运行**（内联 module）或只依赖同目录的 JSON。依赖 `js/` 子模块、
 `/node_modules`、three.js 的样片（05/07/10/19/22）不能直接搬——先按 `docs/MOTION.md`
 的引擎契约决定是内联打包还是重写。
+
+## 另一套：本地模板（配方）与 .motion 导入
+
+上面讲的是随包发行的模板单元（`vendor/templates/`，由 `render.mjs` 组装）。用户自己做的模板走的是另一套更小的格式：**配方**（`recipe.json`），由用户项目或 `.motion` 包提炼而来。
+
+| | 随包模板单元 | 本地配方 |
+|---|---|---|
+| 来源 | 仓库源码，构建期生成 | 用户项目、用户导入的 `.motion` |
+| 可替换 | `catalog.json` 的槽位名 | 配方 v2 的 `slots`：文字/图片/视频/音频 |
+| 存放 | `vendor/templates/<id>/` | DSH home 下的模板库，按 id 分目录 |
+| 生成项目 | `render.mjs` | `recipeProjectFiles()`，产出自包含静态页 |
+
+要点：
+
+- 配方里的素材按**内容哈希**命名（`assets/<sha256>.<ext>`），包里的文件名永远不当路径用。
+- 材质替换走 `template:local-create` 的 `values`（文字）与 `media`（字节），不传磁盘路径。
+- `.motion` 包只做静态解构：参数与素材可用，代码与运行时**不执行**，保真度按 L1–L4 如实标注。
+- 计划与验收见 [模板功能实施计划](topics/video-to-template-plan.md)、[模板扩展计划](topics/template-extensions-plan.md)。
 
 ## 已知未做
 

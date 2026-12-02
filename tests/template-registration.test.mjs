@@ -29,10 +29,10 @@ test('each bundled template registers as a real OpenFilm project', { skip: !exis
   const locations = await import(pathToFileURL(join(root, 'node_modules', 'openfilm', 'src', 'locations.mjs')).href);
   assert.equal(locations.studioHomeDir(), process.env.OPENFILM_HOME, 'Studio home must follow OPENFILM_HOME');
   const ids = [];
-  for (const id of ['vibe-explainer', 'sketchnote', 'paper-texture']) {
+  for (const [id, ratio] of [['vibe-explainer'], ['sketchnote'], ['paper-texture'], ['popup-book', '9:16'], ['popup-book', '16:9'], ['popup-book-original', '16:9']]) {
     const installed = await installTemplate({
       root: templates,
-      id,
+      id, ratio,
       parentDir: join(temp, 'library'),
       createProject: async path => {
         const project = await openProject(path);
@@ -46,7 +46,7 @@ test('each bundled template registers as a real OpenFilm project', { skip: !exis
     assert.equal(existsSync(join(installed.path, '.film')), true, `${id} gets .film/`);
     ids.push(installed.projectId);
   }
-  // Persistence: a separate process, same OPENFILM_HOME, must find all three.
+  // Persistence: a separate process with the same temporary home finds each copy.
   const script = 'const m = await import("' + pathToFileURL(server).href + '");'
     + 'const listed = await m.listProjects();'
     + 'process.stdout.write(JSON.stringify(listed.map(project => project.id)));';

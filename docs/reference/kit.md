@@ -11,12 +11,14 @@ rot-if: 单元/模板/风格/镜头卡增删（重新生成即可）
 > 生成命令：`npm run docs:gen`。**数量只允许出现在这一页**，正文写"8 个单元""124 张卡"，
 > 第二天就会错——需要数字就链接到这里，或者让脚本生成本页。
 
-## 1. 模板（4 个）
+## 1. 模板（6 个）
 
 | 模板 | 单元族 | 画布 | 镜头数 | 标题 |
 |---|---|---|---|---|
 | `motion-styles` | motionstyle | 1080×1920 | 2 | 动效风格样片 |
 | `paper-texture` | paper | 1080×1920 | 2 | 纸纹讲堂 |
+| `popup-book` | popupbook | — | 5 | 立体翻页书 |
+| `popup-book-original` | popupbook-original | — | 1 | 立体翻页书 · 原作完整版 |
 | `sketchnote` | sketch | 1080×1920 | 7 | 点阵手账 · 费曼学习法 |
 | `vibe-explainer` | vibe | 1080×1920 | 8 | Vibe 科普剧场 · 容错率是造出来的 |
 

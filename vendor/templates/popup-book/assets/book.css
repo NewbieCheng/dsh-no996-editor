@@ -1,0 +1,74 @@
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+.book-stage {
+  --desk: #22332f;
+  --ink: #243a33;
+  --paper: #f4e8cb;
+  --cover: #ad5039;
+  --paper-tilt: 83deg;
+  --paper-lift: 16%;
+  --tab-pull: 0%;
+  --turn-in: -100deg;
+  --turn-out: 0deg;
+  --leaf-light: .12;
+  --hinge-scale: 1;
+  width: 100vw; height: 100vh; position: relative; isolation: isolate;
+  background: repeating-linear-gradient(103deg, #ffffff05 0 1px, transparent 1px 7px), radial-gradient(ellipse at 48% 42%, #3c514a, var(--desk) 74%);
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif; color: var(--ink);
+}
+.book-cover, .book-shadow { position: absolute; inset: 12% 7.5%; border-radius: 2.5vmin; }
+.book-shadow { background: #0c1916; transform: translate(1.3vmin, 3vmin); filter: blur(3vmin); opacity: .78; }
+.book-cover {
+  background: var(--cover); padding: 1.2vmin; box-shadow: 0 .8vmin 0 #753d2d, 0 1.35vmin 0 #12221c60;
+  transform: rotate(-1.15deg); perspective: 140vmin;
+}
+.book-pages {
+  position: relative; width: 100%; height: 100%; display: grid; grid-template-columns: 42% 58%;
+  border-radius: 1.5vmin; background: var(--paper); box-shadow: 0 .7vmin 0 #cbbc9a, 0 1vmin 0 #e3d1a8;
+  transform-origin: center; transform: rotateY(var(--turn-in));
+}
+.copy-page, .scene-page {
+  min-width: 0; min-height: 0; position: relative;
+  background: repeating-linear-gradient(18deg, #6d492508 0 1px, transparent 1px 6px), var(--paper);
+}
+.copy-page {
+  z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 3vmin;
+  padding: 4vmin 6.5vmin; border-radius: 1.5vmin 0 0 1.5vmin;
+  box-shadow: inset -2vmin 0 2.2vmin -2vmin #51351e9c;
+}
+#chapter-label { font-family: system-ui, sans-serif; font-weight: 750; font-size: 2.65vmin; letter-spacing: .12em; color: #893e2d; }
+#chapter-title { margin: 0; max-width: 12em; font-size: 6.65vmin; line-height: 1.17; font-weight: 850; overflow-wrap: anywhere; }
+#chapter-body { margin: 0; max-width: 16em; font-size: 3.35vmin; line-height: 1.48; overflow-wrap: anywhere; }
+.scene-page {
+  perspective: 110vmin; border-radius: 0 1.5vmin 1.5vmin 0;
+  box-shadow: inset 2vmin 0 2vmin -2vmin #65462a8c;
+}
+.paper-floor { position: absolute; left: 12%; right: 12%; bottom: 19%; height: 25%; border-radius: 50%; background: #6c482a37; transform: rotateX(48deg); filter: blur(1.3vmin); }
+.paper-hinge {
+  position: absolute; inset: 12% 8% 22%; transform-origin: center bottom;
+  transform: translateY(var(--paper-lift)) rotateX(calc(-1 * var(--paper-tilt))) scale(var(--hinge-scale));
+  filter: drop-shadow(.7vmin 1.2vmin .45vmin #3e302b59);
+}
+#chapter-illustration { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
+.tab-slider { position: absolute; right: 10%; bottom: 8%; max-width: 64%; transform: translateX(var(--tab-pull)); z-index: 2; }
+.tab-paper { display: flex; gap: 1.5vmin; align-items: center; background: var(--cover); color: #fff4d9; border-radius: .8vmin .8vmin 2vmin .8vmin; padding: 1.3vmin 2.1vmin; box-shadow: 0 .55vmin 0 #713c2f; }
+#chapter-tab, .tab-arrow { font: 700 2.65vmin/1.22 system-ui, sans-serif; }
+#chapter-tab { overflow-wrap: anywhere; }
+.turning-page {
+  pointer-events: none; position: absolute; z-index: 3; right: 0; width: 58%; top: 0; bottom: 0;
+  transform-origin: left center; transform: rotateY(var(--turn-out));
+  background: linear-gradient(90deg, #7b54203a, #f6ebd380, #f1d9a66b); opacity: calc(var(--leaf-light) * 1.4 - .168);
+  border-radius: 0 1.5vmin 1.5vmin 0;
+}
+.stack .book-cover, .stack .book-shadow { inset: 9.5% 8% 10.5%; }
+.stack .book-pages { grid-template-columns: 100%; grid-template-rows: 44% 56%; transform: rotateX(var(--turn-in)); }
+.stack .copy-page { justify-content: center; gap: 2.8vmin; padding: 4vmin 7vmin 3.3vmin; border-radius: 1.5vmin 1.5vmin 0 0; box-shadow: inset 0 -1.7vmin 2vmin -1.9vmin #51351e8c; }
+.stack #chapter-label { font-size: 3.15vmin; }
+.stack #chapter-title { font-size: 8vmin; }
+.stack #chapter-body { font-size: 3.9vmin; }
+.stack .scene-page { border-radius: 0 0 1.5vmin 1.5vmin; box-shadow: inset 0 1.7vmin 2vmin -1.9vmin #51351e8c; }
+.stack .paper-hinge { inset: 7% 7% 21%; }
+.stack .tab-slider { right: 12%; bottom: 8.5%; }
+.stack #chapter-tab, .stack .tab-arrow { font-size: 3.1vmin; }
+.stack .turning-page { width: 100%; top: 44%; transform-origin: center top; transform: rotateX(var(--turn-out)); border-radius: 0 0 1.5vmin 1.5vmin; }

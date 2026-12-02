@@ -16,6 +16,9 @@ const cases = [
   { name: 'sketchnote', entry: 'film-landscape.html', pages: 'pages-landscape', stage: [1920, 1080], lengths: [2.756, 2.744, 3.383, 3.679, 3.859, 1.472, 2.051], duration: 19.944 },
   { name: 'motion-styles', stage: [1080, 1920], lengths: [10, 8], duration: 18 },
   { name: 'motion-styles', entry: 'film-landscape.html', pages: 'pages-landscape', stage: [1920, 1080], lengths: [10, 8], duration: 18 },
+  { name: 'popup-book', stage: [1080, 1920], lengths: [6, 6, 6, 6, 6], duration: 30, hasAudio: true },
+  { name: 'popup-book', entry: 'film-landscape.html', pages: 'pages-landscape', stage: [1920, 1080], lengths: [6, 6, 6, 6, 6], duration: 30, hasAudio: true },
+  { name: 'popup-book-original', stage: [1920, 1080], lengths: [38.2], duration: 38.2, hasAudio: true },
 ];
 
 test('paper still pages expose the OpenFilm frame contract', async () => {

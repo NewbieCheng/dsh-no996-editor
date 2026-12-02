@@ -46,7 +46,10 @@ for (const name of readdirSync(templatesRoot).sort()) {
   const layouts = readBundledTemplateLayouts(existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : null);
   const variants = layouts ? layouts.ratios.map(ratio => selectBundledTemplateLayout(layouts, ratio)) : [null];
   const rendererPath = join(templatesRoot, '_kit', config.kit, 'page.mjs');
-  const { render, clock } = await import(pathToFileURL(rendererPath).href);
+  const { render, clock, buildAssets } = await import(pathToFileURL(rendererPath).href);
+  if (buildAssets) {
+    for (const { name, body } of await buildAssets()) planned.push({ path: join(templateDir, 'assets', name), body });
+  }
   const shots = listShots(templateDir);
 
   let cursor = 0;
@@ -105,7 +108,7 @@ for (const name of readdirSync(templatesRoot).sort()) {
     }
   }
 
-  const audioTracks = [];
+  const audioTracks = [...(config.audioTracks ?? [])];
   if (Array.isArray(config.sfxCues) && config.sfxCues.length > 0) {
     const emitted = new Set();
     const lanes = packCuesToLanes(config.sfxCues, 0.05);

@@ -8,7 +8,7 @@
  * `playwright-core`, so Studio could not start after a local install).
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -131,6 +131,100 @@ if (bundled.length) {
     fillDeps(target, src)
   }
 }
+
+// Bundled modules ship their sources, tests and source maps with them. None of
+// that runs: keep what Node needs, drop the rest, and say how much it saved.
+// Only the staged copy is touched — repo node_modules is never modified.
+const PRUNE_DIRS = new Set(['test', 'tests', '__tests__', 'docs', 'doc', 'examples', 'example', 'coverage', 'benchmarks', 'benchmark', '.github', '.circleci'])
+const pruned = { files: 0, bytes: 0 }
+function pruneStaged(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (PRUNE_DIRS.has(entry.name)) {
+        let bytes = 0
+        try { bytes = dirSize(path) } catch { bytes = 0 }
+        rmSync(path, { recursive: true, force: true })
+        pruned.files += 1
+        pruned.bytes += bytes
+        continue
+      }
+      pruneStaged(path)
+      continue
+    }
+    if (entry.isFile() && entry.name.endsWith('.map')) {
+      try { pruned.bytes += statSync(path).size } catch { /* size is a report only */ }
+      rmSync(path, { force: true })
+      pruned.files += 1
+    }
+  }
+}
+function dirSize(dir) {
+  let total = 0
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) total += dirSize(path)
+    else total += statSync(path).size
+  }
+  return total
+}
+if (existsSync(modulesDir)) pruneStaged(modulesDir)
+
+// A bundled package may carry its own copy of something that is already at the
+// top of the tree. Same name and same version means one file set is enough:
+// drop the nested copy and let Node resolve the shared one.
+const removedDupes = []
+function dedupeNested(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const path = join(dir, entry.name)
+    if (entry.name === 'node_modules') { dedupeChildren(path); continue }
+    dedupeNested(path)
+  }
+}
+function dedupeChildren(modulesAt, scope = '') {
+  for (const entry of readdirSync(modulesAt, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const name = scope ? `${scope}/${entry.name}` : entry.name
+    const nested = join(modulesAt, entry.name)
+    if (entry.name.startsWith('@') && !scope) { dedupeChildren(nested, entry.name); continue }
+    const shared = join(modulesDir, ...name.split('/'))
+    if (nested === shared || !existsSync(shared) || !existsSync(join(nested, 'package.json'))) continue
+    try {
+      const a = JSON.parse(readFileSync(join(nested, 'package.json'), 'utf8')).version
+      const b = JSON.parse(readFileSync(join(shared, 'package.json'), 'utf8')).version
+      if (a && a === b) { rmSync(nested, { recursive: true, force: true }); removedDupes.push(name) }
+    } catch { /* a malformed copy is left for the install to report */ }
+  }
+}
+if (existsSync(modulesDir)) dedupeNested(modulesDir)
+if (removedDupes.length) console.log(`pack: removed ${removedDupes.length} duplicate nested copy(ies): ${removedDupes.join(', ')}`)
+
+// onnxruntime-web ships four multi-threaded wasm builds; a browser session picks
+// one. JSPI and asyncify are experimental paths we do not select, so their ~45 MB
+// never needs to travel. Set NO996_PACK_KEEP_ONNX_ALL=1 to package everything.
+// openfilm carries its own nested copy, so every onnxruntime-web/dist is found.
+const ortDists = []
+function findOrtDist(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const path = join(dir, entry.name)
+    if (entry.name === 'onnxruntime-web' && existsSync(join(path, 'dist'))) { ortDists.push(join(path, 'dist')); continue }
+    findOrtDist(path)
+  }
+}
+if (existsSync(modulesDir) && process.env.NO996_PACK_KEEP_ONNX_ALL !== '1') findOrtDist(modulesDir)
+const dropped = /^ort-wasm-simd-threaded[.](?:jspi|asyncify)[.](?:wasm|mjs)$/
+for (const ortDist of ortDists) {
+  for (const name of readdirSync(ortDist)) {
+    if (!dropped.test(name)) continue
+    const target = join(ortDist, name)
+    try { pruned.bytes += statSync(target).size } catch { /* report only */ }
+    rmSync(target, { force: true })
+    pruned.files += 1
+  }
+}
+if (pruned.files) console.log(`pack: pruned ${pruned.files} entr(y|ies), ${(pruned.bytes / 1024 / 1024).toFixed(1)} MB before compression`)
 
 // Strip the split vision weights (~16.99 MB unpacked) from the bundled `openfilm`
 // inside this tarball only (never mutating repo node_modules) and patch its

@@ -1,0 +1,13 @@
+diff --git a/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx b/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx
+index adbadb7..5bb5c7b 100644
+--- a/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx
++++ b/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx
+@@ -545,7 +545,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
+ 
+       {ai ? (
+         <CoverAiPanel ratio={shapeOf(stage).ratio} hasPicture={pictureFile() != null} busy={busy === 'picture'}
+-          made={list?.made ?? []} thumbOf={actions.thumbOf} agent={Boolean(studioHost?.ask)}
++          made={list?.made ?? []} thumbOf={actions.thumbOf} agent={Boolean(studioHost?.askCover)}
+           onMake={make} onUse={use} onAgent={agent} onClose={() => setAi(false)} />
+       ) : null}
+     </div>

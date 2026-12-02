@@ -154,8 +154,8 @@ export function createEditingRoutes({
       }
     },
   }));
-  // Pin / display name of one editing row. Cosmetic only: the project, its film
-  // and the DSH Session title are untouched.
+  // Pins and display titles only. The project folder, film, and DSH Session
+  // are untouched; the Studio project header reads the same project title.
   track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-prefs',
     async handler(req, res) {

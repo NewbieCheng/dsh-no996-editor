@@ -6,12 +6,18 @@
 // `openfilm-video-editing` preset (`cwd = project.path`).
 import { selectedSkillContext } from './film-skill-selection.mjs';
 import { randomUUID } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
 import { parseToolArgs, mapToolCallForUi, convertToolContent } from './dsh-event-map.mjs';
 import { normalizeWorkModeState, promptPrefixForWorkMode } from './work-mode.mjs';
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{6,40}$/;
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
 const DEFAULT_PRESET = 'openfilm-video-editing';
+// Video creation prefers the deepest tier the target model actually advertises.
+// Never fabricated: a model without it (or Auto without a fixed list) runs on
+// the service's own choice, exactly as before.
+const PREFERRED_EFFORT = 'high';
+const preferredEffort = allowed => (Array.isArray(allowed) && allowed.includes(PREFERRED_EFFORT) ? PREFERRED_EFFORT : undefined);
 
 /**
  * Transport labels for DSH effort ids (English). The chat shell translates known
@@ -403,6 +409,7 @@ export function createDshNativeAgentService({
       provider: session.model.provider,
       model: session.model.model,
       ...(text(session.reasoningEffort) ? { reasoningEffort: session.reasoningEffort } : {}),
+      ...(session.followEffort === true ? { follow: true } : {}),
     };
     try {
       if (typeof store.setSelection === 'function') store.setSelection(projectId, session.conversation, selection);
@@ -463,6 +470,7 @@ export function createDshNativeAgentService({
     if (!selection || !text(selection.provider) || !text(selection.model)) return false;
     session.model = { provider: selection.provider, model: selection.model };
     session.reasoningEffort = text(selection.reasoningEffort) ? selection.reasoningEffort : undefined;
+    session.followEffort = selection.follow === true;
     session.modelSource = source;
     return true;
   }
@@ -884,7 +892,20 @@ export function createDshNativeAgentService({
     let selection;
     try { selection = await defaultSelection(); } catch { return; }
     if (!selection || !text(selection.provider) || !text(selection.model)) return;
-    if (session.model?.provider === selection.provider && session.model?.model === selection.model) return;
+    // A conversation that already remembers a choice keeps it. Only a genuinely
+    // fresh one gets the video-creation preference, and only when the target
+    // model advertises that tier — never on a guess.
+    const stored = typeof store.getSelection === 'function'
+      ? store.getSelection(projectId, session.conversation) : undefined;
+    if (!text(selection.reasoningEffort) && selection.follow !== true && !stored && session.followEffort !== true) {
+      try {
+        const { model } = await resolveModelEntry(session, { provider: selection.provider, model: selection.model });
+        const effort = preferredEffort(effortIdsOf(model));
+        if (effort) selection = { ...selection, reasoningEffort: effort };
+      } catch { /* the catalog is optional; follow the service when unknown */ }
+    }
+    if (session.model?.provider === selection.provider && session.model?.model === selection.model &&
+        session.reasoningEffort === selection.reasoningEffort) return;
     if (!text(session.sessionId)) {
       applySelection(session, selection, 'default');
       return;
@@ -948,6 +969,15 @@ export function createDshNativeAgentService({
         ?? (session.conversation === '' ? store.get(projectId) : undefined);
 
       if (known?.sessionId && await sessionExists(known.sessionId)) {
+        // An older Studio could physically rename the folder after the Session
+        // had bound its cwd. Keep the binding/history, but don't prompt it in the
+        // wrong directory. Case/symlink aliases of the same folder still work.
+        if (text(known.cwd) && known.cwd !== project.path &&
+            await realpath(known.cwd).catch(() => null) !== project.path) {
+          throw failure('OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED', 'stored conversation folder no longer matches the project', {
+            projectId, conversation: session.conversation, sessionId: known.sessionId,
+          });
+        }
         session.sessionId = known.sessionId;
         session.reopened = true;
         sessionProjects.set(session.sessionId, { projectId, path: project.path, conversation: session.conversation });
@@ -1197,8 +1227,10 @@ export function createDshNativeAgentService({
         }
       }
       const allowed = effortIdsOf(model);
-      const effort = allowed.includes(session.reasoningEffort) ? session.reasoningEffort
-        : allowed.includes(model?.reasoning?.defaultEffort) ? model.reasoning.defaultEffort : undefined;
+      const catalogDefault = allowed.includes(model?.reasoning?.defaultEffort) ? model.reasoning.defaultEffort : undefined;
+      const effort = session.followEffort === true ? undefined
+        : allowed.includes(session.reasoningEffort) ? session.reasoningEffort
+        : preferredEffort(allowed) ?? catalogDefault;
       const requested = { provider, model: modelId, ...(text(effort) ? { reasoningEffort: effort } : {}) };
       const applied = text(session.sessionId)
         ? await ctx.sessionController.selectModel({ sessionId: session.sessionId, ...requested })
@@ -1268,6 +1300,9 @@ export function createDshNativeAgentService({
         ? await ctx.sessionController.selectModel({ sessionId: session.sessionId, ...requested })
         : undefined;
       applySelection(session, applied?.selected ?? requested, 'selected');
+      // "Default" here means "whatever the service decides", so it must survive
+      // a later model switch; it is not the same state as never having chosen.
+      session.followEffort = useDefault;
       persistSelection(projectId, session);
       void log?.('native-select-thinking', {
         projectId,
@@ -1316,7 +1351,14 @@ export function createDshNativeAgentService({
         ?? (session.conversation === '' ? store.get(projectId) : undefined);
 
       if (known?.sessionId && await sessionExists(known.sessionId)) {
-        await ensure(projectId, conversation);
+        try { await ensure(projectId, conversation); }
+        catch (error) {
+          if (error?.code !== 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED') throw error;
+          // History belongs to the same id. Browsing it does not grant the old
+          // native Session access to the new folder; send still verifies its cwd.
+          if (text(key)) session.key = key;
+          return { ok: true, sessionId: known.sessionId, resumed: true, key: session.key ?? null, activeTurn: null };
+        }
         // A turn still running keeps its key: a reloaded page must receive the same
         // events it would have received before, and must not mint a key nobody
         // publishes under. The next send binds the page's fresh key.

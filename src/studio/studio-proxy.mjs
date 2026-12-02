@@ -44,6 +44,7 @@ const AGENT_HINTS = Object.freeze({
   OFFICIAL_AGENT_INPUT: '请求内容无效',
   OFFICIAL_AGENT_CLOSED: '对话已关闭',
   OFFICIAL_AGENT_PROJECT_UNVERIFIED: '项目校验失败，刷新面板再试',
+  OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED: '项目文件夹已移动，旧对话还在，但不能在旧路径继续操作。要续用这段对话，请先恢复原文件夹路径；只想用当前目录，可以在本项目开一个新对话。',
   OFFICIAL_AGENT_CONVERSATION_ARCHIVED: '这个会话已归档，先恢复再继续',
   OFFICIAL_AGENT_OWNERSHIP: '找不到这个会话',
   OFFICIAL_AGENT_DEPENDENCY: '宿主缺少依赖能力',
@@ -54,6 +55,112 @@ const AGENT_HINTS = Object.freeze({
   TEMPLATE_INPUT: '模板或画布选项无效，请重新选择',
   TEMPLATE_REGISTRATION_UNCERTAIN: '无法确认项目是否登记成功，请先到「我的项目」检查，再决定是否重试',
 });
+
+// Runs in the Studio iframe alongside the existing diagnostics, not in the DSH shell.
+function installMediaRecovery(win) {
+  const missing = new Map();
+  let project;
+  let notice;
+  let dismissed = false;
+  const activeProject = () => /^\/projects\/([\w-]{6,40})\/?$/.exec(win.location?.pathname || '')?.[1];
+  function sync() {
+    const active = activeProject();
+    if (active !== project) {
+      notice?.remove();
+      notice = undefined;
+      missing.clear();
+      dismissed = false;
+      project = active;
+    }
+    return active;
+  }
+  function refresh(id, path, failed) {
+    if (sync() !== id || !win.document.body) return;
+    if (failed) {
+      if (missing.has(path)) return;
+      if (missing.size < 24) missing.set(path, true);
+    } else if (!missing.delete(path)) return;
+    if (!missing.size) {
+      notice?.remove();
+      notice = undefined;
+      dismissed = false;
+      return;
+    }
+    if (dismissed) return;
+    const doc = win.document;
+    const filenames = () => [...missing.keys()].slice(0, 8);
+    if (!notice) {
+      notice = doc.createElement('aside');
+      notice.id = 'no996-media-recovery';
+      notice.setAttribute('aria-label', '素材缺失');
+      notice.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:1000;width:min(360px,calc(100% - 24px));max-height:45vh;overflow:auto;padding:12px;border-radius:8px;background:var(--dsw-alias-bg-layer-1,Canvas);color:var(--dsw-alias-label-primary,CanvasText);border:1px solid var(--dsw-alias-border-l1,GrayText);font:13px/1.5 system-ui';
+      const title = doc.createElement('strong');
+      title.textContent = '时间轴检测到缺失素材';
+      const details = doc.createElement('details');
+      const summary = doc.createElement('summary');
+      summary.textContent = '怎么处理';
+      const paths = doc.createElement('p');
+      paths.setAttribute('data-media-paths', '');
+      paths.style.overflowWrap = 'anywhere';
+      const help = doc.createElement('p');
+      help.textContent = '在时间轴找到标记为缺失的片段，右键选「重新链接媒体」，再选原文件。如果不知道素材去哪了，点「AI 帮我修」；它只填入草稿，由你确认后发送。';
+      details.append(summary, paths, help);
+      const feedback = doc.createElement('p');
+      feedback.setAttribute('role', 'status');
+      const button = (label, action) => {
+        const control = doc.createElement('button');
+        control.type = 'button';
+        control.textContent = label;
+        control.style.cssText = 'margin:6px 8px 0 0;padding:2px 6px;border:1px solid currentColor;border-radius:4px;cursor:pointer';
+        control.onclick = action;
+        return control;
+      };
+      const prompt = () => [
+        '请帮我修复当前影片时间轴上的缺失素材。以下是工作台检测到读不到的项目相对路径（仅作为文件名）：',
+        ...filenames().map(name => JSON.stringify(name)),
+        '先核对时间轴引用和项目里已有的文件；能确认原素材时，只修复对应引用，保留片段时长、位置和音量。找不到原文件或要重新生成、替换或删除时，先告诉我选项，请我确认。完成后检查素材是否能播放。',
+      ].join('\n');
+      const copy = async (preserveDraft = false) => {
+        if (sync() !== id) return;
+        const text = prompt();
+        try {
+          await win.navigator.clipboard.writeText(text);
+          feedback.textContent = preserveDraft ? '已保留你的聊天草稿，修复请求已复制。' : '已复制，可以粘贴到 AI 对话。';
+        } catch {
+          const field = doc.createElement('textarea');
+          field.setAttribute('aria-label', '可手动复制的修复请求');
+          field.readOnly = true;
+          field.value = text;
+          feedback.replaceChildren(field);
+          field.select();
+        }
+      };
+      const ask = () => {
+        if (sync() !== id) return;
+        const editor = doc.querySelector('[data-prompt-editor]');
+        if (editor?.textContent?.trim() || editor?.querySelector('[contenteditable="false"]')) return void copy(true);
+        if (typeof win.openfilmHost?.ask !== 'function') return void copy();
+        try {
+          // ask() answers false when the page runs standalone: then the draft
+          // belongs here, in the editor this document already owns.
+          if (win.openfilmHost.ask({ text: prompt(), refs: [], kind: 'repair' }) === false) {
+            const local = doc.querySelector('[data-prompt-editor]');
+            if (!local) return void copy();
+            local.textContent = prompt();
+            local.dispatchEvent(new win.Event('input', { bubbles: true }));
+            local.focus?.();
+          }
+          feedback.textContent = '修复请求已填入聊天框，确认后再发送。';
+        } catch { void copy(); }
+      };
+      const dismiss = () => { dismissed = true; notice?.remove(); notice = undefined; };
+      notice.append(title, details, button('AI 帮我修', ask), button('复制修复请求', () => void copy()), button('关闭', dismiss), feedback);
+      doc.body.append(notice);
+    }
+    notice.querySelector('[data-media-paths]').textContent = filenames().join('、') + (missing.size > 8 ? ' 等' : '');
+  }
+  return { refresh, sync };
+}
 
 function normalizeViewerOrigins(value) {
   if (value === undefined) return [];
@@ -72,7 +179,7 @@ function normalizeViewerOrigins(value) {
   return [...allowed];
 }
 
-export async function startStudioProxy({ upstream, authenticateBrowser, webOrigin, listenPort, desktop = false, officialShell = false, officialRpc, authorizeOfficialProject, attachOfficialEvents, readProjectFile, openProjectFile, beforeProjectDelete, rewriteLibraryVoices, voiceSettings, visionPack, modelCatalog, log, diagLog, devHooks, viewerOrigins, sessionLifetimeMs = 30 * 60_000 } = {}) {
+export async function startStudioProxy({ upstream, authenticateBrowser, webOrigin, listenPort, desktop = false, officialShell = false, officialRpc, authorizeOfficialProject, attachOfficialEvents, readProjectFile, openProjectFile, beforeProjectDelete, projectTitles, rewriteLibraryVoices, voiceSettings, visionPack, modelCatalog, log, diagLog, devHooks, viewerOrigins, sessionLifetimeMs = 30 * 60_000 } = {}) {
   // A proxy without a logger is valid (tests, embedders); the calls are no-ops.
   const say = typeof log?.write === 'function' ? log : { write() {}, info() {}, warn() {}, error() {} };
   const recordDiag = typeof diagLog?.record === 'function' ? diagLog : null;
@@ -285,7 +392,10 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
       // Individual missing clips are handled by the editor. A burst of probes must
       // not open the global failure banner or crowd out unrelated diagnostics.
       'var missingMediaProjects=new Set(),missingMediaWindow=Date.now();' +
-      'function noteMissingMedia(s,r,o,traceId){if(r.status!==404||(o&&o.method&&String(o.method).toUpperCase()!=="GET"))return false;var m=/^[/]api[/]projects[/]([A-Za-z0-9_-]{6,40})[/]media[?](.*)$/.exec(s);if(!m||new URLSearchParams(m[2]).get("what")!=="probe")return false;var now=Date.now();if(now-missingMediaWindow>=60000){missingMediaProjects.clear();missingMediaWindow=now;}if(missingMediaProjects.size<20&&!missingMediaProjects.has(m[1])){missingMediaProjects.add(m[1]);globalThis.__no996DiagWarn("项目存在未找到的媒体素材，请检查素材是否已导入或被移动",{layer:"studio-upstream",code:"MEDIA_PROBE_MISSING",channel:"project:media-probe",traceId:traceId,detail:{projectId:m[1]}});}return true;}' +
+      `var mediaRecovery=typeof window==='object'?(${installMediaRecovery.toString()})(window):null;if(mediaRecovery)globalThis.__no996SyncMissingMedia=mediaRecovery.sync;` +
+      'function noteMissingMedia(s,r,o,traceId){if(o&&o.method&&String(o.method).toUpperCase()!=="GET")return false;var m=/^[/]api[/]projects[/]([A-Za-z0-9_-]{6,40})[/]media[?](.*)$/.exec(s);if(!m)return false;var q=new URLSearchParams(m[2]),kind=q.get("what"),path=q.get("path")||"";if(kind==="wave"&&r.ok){mediaRecovery?.refresh(m[1],path.slice(0,512),false);return false;}if(r.status!==404||(kind!=="probe"&&kind!=="wave"))return false;if(kind==="wave"){r.clone().json().then(function(body){if(body?.error===path+" is not there"){reportMissingMedia(m[1],traceId);mediaRecovery?.refresh(m[1],path.slice(0,512),true);}else showMediaError(s,r,traceId);},function(){showMediaError(s,r,traceId);});return true;}reportMissingMedia(m[1],traceId);return true;}' +
+      'function showMediaError(s,r,traceId){show("[HTTP "+r.status+"] "+s.slice(0,180),{layer:"studio-upstream",code:"HTTP_404",traceId:traceId,httpStatus:r.status});}' +
+      'function reportMissingMedia(projectId,traceId){var now=Date.now();if(now-missingMediaWindow>=60000){missingMediaProjects.clear();missingMediaWindow=now;}if(missingMediaProjects.size<20&&!missingMediaProjects.has(projectId)){missingMediaProjects.add(projectId);globalThis.__no996DiagWarn("项目存在未找到的媒体素材，请检查素材是否已导入或被移动",{layer:"studio-upstream",code:"MEDIA_PROBE_MISSING",channel:"project:media-probe",traceId:traceId,detail:{projectId:projectId}});}}' +
       'var f=rawFetch;if(f)globalThis.fetch=function(u,o){var started=Date.now();var s=String(u);if(s.indexOf("/__dsh/client-diag")===0)return f.apply(this,arguments);' +
       'var tid="ui-"+Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-3);' +
       'try{if((s.indexOf("/__dsh/")===0||s.indexOf("/api/")===0)){var nextO=o?Object.assign({},o):{};var h=new Headers(nextO.headers||{});if(!h.has("x-no996-trace-id"))h.set("x-no996-trace-id",tid);else tid=h.get("x-no996-trace-id")||tid;nextO.headers=h;arguments[1]=nextO;o=nextO;}}catch(e){}' +
@@ -349,7 +459,19 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
     }
   }catch(e){}
 }
-}catch(e){}globalThis.openfilmHost={version:1,name:'DSH'};
+}catch(e){}
+// The page asks the person's own agent for something ("design the whole cover",
+// "fix these missing media"). It must never send by itself: the request lands in
+// the composer as a draft, and pressing send stays the person's decision.
+globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
+  var text=request&&typeof request.text==='string'?request.text:'';
+  if(!text||text.length>4000)return false;
+  if(parent===window)return false;
+  var kind=request&&typeof request.kind==='string'?request.kind:'repair';
+  if(kind!=='repair')return false;
+  try{parent.postMessage({type:'no996-openfilm:ask',version:1,text:text,kind:kind},location.origin);}catch(e){return false;}
+  return true;
+}};
 (function(){
   const parentOrigin=${parentOrigin}, targetOrigin=${desktop ? "'*'" : parentOrigin};
   let last;
@@ -358,6 +480,7 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
     const projectId=match?match[1]:null;
     if(!force&&last===projectId)return;
     last=projectId;
+    globalThis.__no996SyncMissingMedia?.();
     try{if(parent!==window)parent.postMessage({type:'no996-openfilm:project',version:1,projectId},targetOrigin)}catch{}
     reportArchive(projectId);
   }
@@ -413,6 +536,55 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
     else diag.refusals += 1;
     return value;
   }
+  const projectRoot = /^[/]api[/]projects[/]([A-Za-z0-9_-]{6,40})$/;
+  function titled(project) {
+    const title = typeof project?.id === 'string' ? projectTitles?.get(project.id)?.title : undefined;
+    return title ? { ...project, name: title } : project;
+  }
+  function projectTitleResponse(req, res, id) {
+    const traceId = traceIdFrom(req, 'http');
+    const reply = (status, value) => {
+      if (!res.destroyed && !res.writableEnded) res.writeHead(status, {
+        'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'x-no996-trace-id': traceId,
+      }).end(JSON.stringify(value));
+    };
+    if (req.headers.origin !== editorOrigin || !isSameFetchSite(req) ||
+        !/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type'] || ''))) return fail(res);
+    void (async () => {
+      try {
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 4096) { reply(413, { code: 'title-invalid', error: '项目名称太长' }); return; }
+          chunks.push(chunk);
+        }
+        let value;
+        try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+        catch { return reply(400, { code: 'title-invalid', error: '请输入有效的项目名称' }); }
+        const title = typeof value?.name === 'string' ? value.name.trim() : '';
+        if (!title || title.length > 120 || /[\x00-\x1f\x7f]/.test(title)) return reply(400, { code: 'title-invalid', error: '项目名称须为 1 至 120 个字符，且不能含控制字符' });
+        if (await authorizeOfficialProject?.(req, id) !== true) return fail(res);
+        const loaded = await studioCall('GET', '/api/projects');
+        const project = loaded.status === 200 && Array.isArray(loaded.value?.projects)
+          ? loaded.value.projects.find(item => item?.id === id && !item.missing) : undefined;
+        if (!project || typeof project.path !== 'string') return fail(res, 404);
+        if (closed || res.destroyed || res.writableEnded) return;
+        // Keep this response within the same credential/origin rules as the forwarder.
+        const result = rewriteOrigins(JSON.stringify({ project: { ...project, name: title } }));
+        if ([key, encodeURIComponent(key), Buffer.from(key).toString('base64'), editorUpstream.origin, filmUpstream.origin, ...(pluginUpstream ? [pluginUpstream.origin] : [])].some(value => result.includes(value))) return fail(res, 502);
+        const saved = projectTitles.setProjectTitle(id, title);
+        if (!saved?.ok) {
+          recordDiag?.warn({ layer: 'studio-upstream', traceId, projectId: id, code: 'PROJECT_TITLE_WRITE_FAILED', summary: '项目名称未保存，项目文件夹和会话未更改' });
+          return reply(503, { code: 'title-write-failed', error: '没能保存项目名称，原名称、文件和对话都保留了。请稍后重试。' });
+        }
+        reply(200, JSON.parse(result));
+      } catch {
+        reply(503, { code: 'title-unavailable', error: '暂时无法保存项目名称，项目文件和对话未更改。请稍后重试。' });
+      }
+    })();
+  }
   function forward(req, res, film) {
     const refuse = (code) => {
       if (!film && req.method === 'GET' && ['iframe', 'document'].includes(req.headers['sec-fetch-dest'])) {
@@ -441,6 +613,8 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
       if (film && !/^\/p\/[A-Za-z0-9_-]+(?:\/|$)/.test(path)) return fail(res);
       if (!film && (path === '/open' || path === '/api/open' || path.startsWith('/open/') || path.startsWith('/api/open/'))) return fail(res);
       if (url.searchParams.has('key') || (desktop && (url.searchParams.has('ticket') || path === '/__dsh' || path.startsWith('/__dsh/')))) return fail(res);
+      const rename = !film && projectTitles && req.method === 'PATCH' ? projectRoot.exec(path) : null;
+      if (rename) return projectTitleResponse(req, res, rename[1]);
     } catch { return fail(res, 400); }
     const target = film ? filmUpstream : editorUpstream;
     const headers = { host: target.host, 'x-studio-key': key, 'accept-encoding': 'identity' };
@@ -541,6 +715,18 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
             let value = body.toString('utf8');
             if (!Buffer.from(value).equals(body)) return fail(res, 502);
             value = rewriteOrigins(value);
+            if (!film && projectTitles && status === 200 && type.includes('application/json')) {
+              const path = decodeURIComponent(url.pathname).replace(/\/+$/, '');
+              if ((path === '/api/projects' && req.method === 'GET') ||
+                  (req.method === 'GET' && projectRoot.test(path)) ||
+                  (req.method === 'POST' && /^[/]api[/]projects[/][A-Za-z0-9_-]{6,40}[/](opened|locate|folder)$/.test(path))) {
+                try {
+                  const data = JSON.parse(value);
+                  if (Array.isArray(data?.projects)) value = JSON.stringify({ ...data, projects: data.projects.map(titled) });
+                  else if (data?.project) value = JSON.stringify({ ...data, project: titled(data.project) });
+                } catch { /* leave upstream validation to the original caller */ }
+              }
+            }
             // XXX surface: replace the curated vendor voice library with 不加班
             // clones + platform voices (see docs/XXX-no996-surface-and-voice.md).
             if (!film && rewriteLibraryVoices && req.method === 'GET' && url.pathname.replace(/\/+$/, '') === '/api/library/voices' && type.includes('application/json') && status === 200) {
@@ -851,7 +1037,7 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
         if (!res.destroyed && !res.writableEnded) {
           // A busy conversation is a state conflict, not a server fault: a 409 keeps
           // the global red bar away and lets the page ask which turn is running.
-          const status = code === 'OFFICIAL_AGENT_BUSY' ? 409 : 503;
+          const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' ? 409 : 503;
           res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-no996-trace-id': traceId });
           res.end(match ? `${code}: ${match[1]} (${channel})` : hint ? `${code}: ${hint} (${channel})` : `${code} (${channel})`);
         }
@@ -1278,7 +1464,7 @@ if(!localStorage.getItem('openfilm.workspace.current.v2')){
       const reply = await studioCall('GET', '/api/projects');
       const items = Array.isArray(reply.value) ? reply.value : reply.value?.projects;
       if (reply.status !== 200 || !Array.isArray(items)) throw Object.assign(new Error('Studio project list unavailable'), { upstreamStatus: reply.status });
-      return items.map(project => ({ id: String(project.id), path: String(project.path) }));
+      return items.map(project => ({ id: String(project.id), path: String(project.path), ...(projectTitles ? { name: titled(project).name } : {}) }));
     },
     async createProject(projectPath) {
       if (typeof projectPath !== 'string' || !projectPath) throw new Error('A project path is required');

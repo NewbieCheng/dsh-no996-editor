@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { createLocalTemplateStore } from '../src/official/local-template-store.mjs';
 import { createTemplateRecipeRpc } from '../src/studio/template-recipe-rpc.mjs';
 import { filmHtml, readFilmFile } from '../vendor/film-doc.mjs';
-import { writeRecipeZip } from '../src/film/recipe-zip.mjs';
+import { writeRecipeZip, writeZip } from '../src/film/recipe-zip.mjs';
 import { createHash } from 'node:crypto';
 
 async function fixture(t, options = {}) {
@@ -17,25 +17,32 @@ async function fixture(t, options = {}) {
   await mkdir(join(project, 'pages'), { recursive: true });
   await writeFile(join(project, 'pages', 'one.html'), '<body><h1 data-element-id="headline">Private script</h1></body>');
   await writeFile(join(project, 'pages', 'two.html'), '<body><p>Other scene</p></body>');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9ioAAAAASUVORK5CYII=', 'base64');
+  const pngPath = 'assets/' + createHash('sha256').update(png).digest('hex') + '.png';
+  await mkdir(join(project, 'assets'), { recursive: true });
+  await writeFile(join(project, pngPath), png);
+  await writeFile(join(project, 'pages', 'media.html'), '<body><img data-element-id="hero" src="../' + pngPath + '"></body>');
   await writeFile(join(project, 'film.html'), filmHtml({ stage: { w: 1080, h: 1920 }, tracks: [{ clips: [
     { id: 'one', title: 'One', src: 'pages/one.html', time: [0, 2] }, { id: 'two', title: 'Two', src: 'pages/two.html', time: [0, 3], at: 2 },
+    { id: 'media', title: 'Media', src: 'pages/media.html', time: [0, 2], at: 5 },
   ] }] }));
   let prefs = { templateMarket: { url: '', refreshedAt: '', items: [] } };
+  const created = [];
   const rpc = createTemplateRecipeRpc({ store: createLocalTemplateStore({ root: library }),
     preferences: { get: async () => prefs, set: async patch => (prefs = { ...prefs, ...patch }) },
     verifyProject: async id => { if (id !== 'project-id') throw new Error('wrong project'); return { projectId: id, path: project }; },
     projectParent: context => { assert.equal(context, options.projectContext); return root; },
-    createProject: async (path, context) => { assert.equal(context, options.projectContext); return { id: 'created-id', path }; },
+    createProject: async (path, context) => { assert.equal(context, options.projectContext); created.push(path); return { id: 'created-id', path }; },
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
-  return { rpc, project, root, prefs };
+  return { rpc, project, root, prefs, created };
 }
 
 test('preview is project-scoped, single-use and stale after a saved film change', async t => {
   const { rpc, project } = await fixture(t);
   await assert.rejects(rpc('template:recipe-preview', { projectId: 'wrong' }), /wrong project/);
   const preview = await rpc('template:recipe-preview', { projectId: 'project-id' });
-  assert.equal(preview.clips.length, 2);
+  assert.equal(preview.clips.length, 3);
   assert.ok(preview.previewToken);
   await assert.rejects(rpc('template:recipe-save', { projectId: 'project-id', previewToken: preview.previewToken, selected: ['one'], title: 'Test' }), /RECIPE_INPUT|RECIPE_SELECTION/);
   const saved = await rpc('template:recipe-save', { projectId: 'project-id', previewToken: preview.previewToken, selected: ['one'], title: 'Test', description: '' });
@@ -48,8 +55,10 @@ test('preview is project-scoped, single-use and stale after a saved film change'
 
 test('local export/import/create use only the recipe and register a fresh project', async t => {
   const projectContext = { name: 'active Studio proxy' };
-  const { rpc, root } = await fixture(t, { projectContext });
+  const { rpc, root, created: createdDirs } = await fixture(t, { projectContext });
   const preview = await rpc('template:recipe-preview', { projectId: 'project-id' });
+  const slots = await rpc('template:recipe-slots', { projectId: 'project-id', previewToken: preview.previewToken, selected: ['one'], title: 'Test', description: '' });
+  assert.deepEqual(slots.slots.map(slot => [slot.kind, slot.elementId]), [['text', 'headline']]);
   const { id } = await rpc('template:recipe-save', { projectId: 'project-id', previewToken: preview.previewToken, selected: ['one'], title: 'Test', description: '' });
   assert.equal((await rpc('template:local-list')).templates.length, 1);
   const exported = await rpc('template:local-export', { id });
@@ -57,6 +66,15 @@ test('local export/import/create use only the recipe and register a fresh projec
   await rpc('template:local-import', { zipBase64: exported.zipBase64 });
   const created = await rpc('template:local-create', { id, ratio: '9:16' }, projectContext);
   assert.equal(created.projectId, 'created-id');
+  const stored = (await rpc('template:local-get', { id })).recipe;
+  assert.equal(stored.version, 2);
+  assert.deepEqual(stored.slots.map(slot => [slot.kind, slot.elementId]), [['text', 'headline']]);
+  const filled = await rpc('template:local-create', { id, ratio: '9:16', values: { headline: '新标题' } }, projectContext);
+  assert.equal(filled.projectId, 'created-id');
+  const filledHtml = await readFile(join(createdDirs.at(-1), 'pages/one.html'), 'utf8');
+  assert.match(filledHtml, /新标题/);
+  await assert.rejects(rpc('template:local-create', { id, ratio: '9:16', values: { nope: 'x' } }, projectContext), { code: 'RECIPE_SLOT_INPUT' });
+  await assert.rejects(rpc('template:local-create', { id, ratio: '9:16', values: { headline: { path: 'assets/x.png' } } }, projectContext), { code: 'RECIPE_SLOT_INPUT' });
   const film = readFilmFile(await readFile(join(root, filmPath(root), 'film.html'), 'utf8'));
   assert.deepEqual(film.problems, []);
   assert.deepEqual(film.doc.stage, { w: 1080, h: 1920 });
@@ -64,6 +82,57 @@ test('local export/import/create use only the recipe and register a fresh projec
   const html = await readFile(join(root, filmPath(root), 'pages/one.html'), 'utf8');
   assert.doesNotMatch(html, /Private script/);
   assert.match(html, /data-element-id="headline"/);
+});
+
+test('a picture the person picks fills a media slot and lands in the new project', async t => {
+  const projectContext = { name: 'active Studio proxy' };
+  const { rpc, created } = await fixture(t, { projectContext });
+  const preview = await rpc('template:recipe-preview', { projectId: 'project-id' });
+  const slots = await rpc('template:recipe-slots', { projectId: 'project-id', previewToken: preview.previewToken, selected: ['media'], title: 'Picture', description: '' });
+  assert.deepEqual(slots.slots.map(slot => [slot.kind, slot.elementId]), [['image', 'hero']]);
+  const saved = await rpc('template:recipe-save', { projectId: 'project-id', previewToken: preview.previewToken, selected: ['media'], title: 'Picture', description: '' });
+  const picked = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAQAAABFaP0WAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const result = await rpc('template:local-create', {
+    id: saved.id, ratio: '9:16',
+    media: { [slots.slots[0].id]: { base64: picked.toString('base64'), mediaType: 'image/png' } },
+  }, projectContext);
+  assert.equal(result.projectId, 'created-id');
+  const dir = created.at(-1);
+  const sha = createHash('sha256').update(picked).digest('hex');
+  const written = await readFile(join(dir, 'assets', sha + '.png'));
+  assert.deepEqual(written, picked, 'the picked bytes, not a path, are what land on disk');
+  const html = await readFile(join(dir, 'pages', 'media.html'), 'utf8');
+  assert.match(html, new RegExp('assets/' + sha + '\\.png'));
+  const recipe = JSON.parse(await readFile(join(dir, '.film', 'recipe.json'), 'utf8'));
+  assert.ok(recipe.assets.some(asset => asset.sha256 === sha && asset.kind === 'image'));
+  await assert.rejects(rpc('template:local-create', { id: saved.id, ratio: '9:16', media: { [slots.slots[0].id]: { base64: 'AAAA', mediaType: 'application/zip' } } }, projectContext), { code: 'RECIPE_SLOT_MEDIA_UNSUPPORTED' });
+  await assert.rejects(rpc('template:local-create', { id: saved.id, ratio: '9:16', media: { [slots.slots[0].id]: { base64: '!!!!', mediaType: 'image/png' } } }, projectContext), { code: 'RECIPE_SLOT_INPUT' });
+});
+
+test('a .motion package becomes a local template; a hostile one is refused', async t => {
+  const projectContext = { name: 'active Studio proxy' };
+  const { rpc, created: createdDirs } = await fixture(t, { projectContext });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9ioAAAAASUVORK5CYII=', 'base64');
+  const sha = createHash('sha256').update(png).digest('hex');
+  const manifest = Buffer.from(JSON.stringify({ version: '1.0.0-rc.1', id: 'prism', title: 'Prism', description: '', canvas: { w: 1080, h: 1920, ratio: '9:16' }, duration: 4,
+    params: [{ id: 'headline', type: 'text', label: '标题', required: true }], assets: ['assets/hero.png'], license: { code: 'MIT' } }));
+  const zip = writeZip([{ name: 'motion.json', bytes: manifest }, { name: 'assets/hero.png', bytes: png }]);
+  const imported = await rpc('template:local-import-motion', { base64: zip.toString('base64') });
+  assert.equal(imported.fidelity, 'L2');
+  assert.equal(imported.source, 'prism');
+  assert.deepEqual(imported.license, { code: 'MIT', assets: '' });
+  assert.equal(imported.notRecoverable.includes('原始场景结构'), true);
+  const created = await rpc('template:local-create', { id: imported.id, ratio: '9:16' }, projectContext);
+  assert.equal(created.projectId, 'created-id');
+  assert.equal(imported.assets, 1);
+  const listed = (await rpc('template:local-list')).templates.find(item => item.id === imported.id);
+  assert.deepEqual([listed.origin, listed.fidelity, listed.license], ['motion', 'L2', 'MIT'], 'the library remembers the source and how much was honoured');
+  const written = await readFile(join(createdDirs.at(-1), 'assets', sha + '.png'));
+  assert.deepEqual(written, png, 'the package picture is carried by content, not by its name');
+  await assert.rejects(rpc('template:local-import-motion', { base64: 'AAAA' }), { code: 'MOTION_PACKAGE_INVALID' });
+  const hostile = writeZip([{ name: 'motion.json', bytes: manifest }, { name: 'assets/../hero.png', bytes: png }]);
+  await assert.rejects(rpc('template:local-import-motion', { base64: hostile.toString('base64') }), { code: 'MOTION_PACKAGE_INVALID' });
+  await assert.rejects(rpc('template:local-import-motion', { base64: writeZip([{ name: 'assets/hero.png', bytes: png }]).toString('base64') }), { code: 'MOTION_MANIFEST_MISSING' });
 });
 
 test('market refresh is data-only and install verifies the indexed hash before saving', async t => {

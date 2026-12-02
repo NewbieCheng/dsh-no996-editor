@@ -3,6 +3,50 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createNo996LlmAdapter, registerNo996LlmProvider } from '../src/native/no996-llm-provider.mjs';
 
+test('No996 uses verified tiers, drops stale Auto effort, and explains an upstream tier rejection', async () => {
+  const requests = [];
+  let rejectUpstream = false;
+  const adapter = createNo996LlmAdapter({
+    auth: { baseUrl: 'http://127.0.0.1', status: async () => ({ loggedIn: true }), accessToken: async () => 'mock-token' },
+    fetchImpl: async (url, init) => {
+      if (new URL(url).pathname === '/v1/models') {
+        assert.equal(new URL(url).searchParams.get('include'), 'reasoning');
+        return Response.json({ data: [
+          { id: 'auto' },
+          { id: 'fixed', reasoning_efforts: ['low', 'high', 'high', 'invalid'] },
+          { id: 'with-medium', reasoning_efforts: ['medium'] },
+          { id: 'unknown' },
+        ] });
+      }
+      requests.push(JSON.parse(init.body));
+      if (rejectUpstream) return Response.json({ error: { param: 'reasoning_effort', message: 'reasoning effort is not allowed for this model' } }, {
+        status: 400, headers: { 'x-request-id': 'mock-request-id' },
+      });
+      return new Response('data: [DONE]\n\n');
+    },
+  });
+  await adapter.listModels('no996');
+  assert.equal((await adapter.resolveModel('no996', 'auto')).reasoning, undefined);
+  assert.equal((await adapter.resolveModel('no996', 'unknown')).reasoning, undefined);
+  const reasoning = (await adapter.resolveModel('no996', 'fixed')).reasoning;
+  assert.deepEqual(reasoning.efforts.map(e => e.id), ['low', 'high']);
+  assert.equal(reasoning.defaultEffort, undefined);
+  const run = async (model, reasoningEffort) => {
+    for await (const _ of adapter.stream({ model, reasoningEffort, messages: [] })) { /* drain */ }
+  };
+  await run('auto', 'medium');
+  await run('fixed');
+  await run('fixed', 'low');
+  await run('fixed', 'high');
+  await run('with-medium', 'medium');
+  assert.deepEqual(requests.map(body => body.reasoning?.effort), [undefined, undefined, 'low', 'high', 'medium']);
+  await assert.rejects(run('fixed', 'medium'), error => error.status === 400 && error.code === 'REASONING_EFFORT_UNSUPPORTED' && /中.*默认/.test(error.message));
+  assert.equal(requests.length, 5);
+  rejectUpstream = true;
+  await assert.rejects(run('fixed', 'high'), error => error.code === 'REASONING_EFFORT_UNSUPPORTED' && /高.*手动发送.*mock-request-id/.test(error.message));
+  assert.equal(requests.length, 6, 'an unsupported explicit tier is never silently retried');
+});
+
 function startMockServer(handler) {
   const server = http.createServer(handler);
   return new Promise((resolve) => {
@@ -18,9 +62,9 @@ test('no996-llm-provider: advertises auto with image modality and streams Respon
   let capturedBody = null;
 
   const { server, url } = await startMockServer(async (req, res) => {
-    if (req.url === '/v1/models') {
+    if (req.url === '/v1/models?include=reasoning') {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-        data: [{ id: 'auto', name: 'Auto Router', input_modalities: ['text', 'image'] }],
+        data: [{ id: 'auto', name: 'Auto Router', input_modalities: ['text', 'image'], reasoning_efforts: ['high'] }],
       }));
       return;
     }

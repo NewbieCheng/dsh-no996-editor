@@ -52,11 +52,24 @@ function parseRetryAfterMs(headerVal) {
   return undefined;
 }
 
-const DEFAULT_EFFORTS = Object.freeze([
-  { id: 'low', name: 'Low', description: 'Faster replies with fewer reasoning steps' },
-  { id: 'medium', name: 'Medium', description: 'Balanced reasoning depth and speed' },
-  { id: 'high', name: 'High', description: 'Deeper reasoning for complex edits and planning' },
-]);
+const EFFORT_NAMES = Object.freeze({ off: '关闭', none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' });
+
+function reasoningOptions(row) {
+  const source = row?.reasoning_efforts;
+  if (!Array.isArray(source)) return [];
+  return [...new Set(source.filter(id => typeof id === 'string' && Object.hasOwn(EFFORT_NAMES, id)))];
+}
+
+function effortFailure(error, options, requestId) {
+  const message = String(error?.message || '');
+  if (!['reasoning_effort', 'reasoning.effort'].includes(error?.param) &&
+      !/reasoning effort is not allowed for this model|model does not support reasoning/i.test(message)) return null;
+  const label = EFFORT_NAMES[options.reasoningEffort] ?? options.reasoningEffort;
+  const help = label
+    ? '本次模型路由不接受「' + label + '」思考强度。请在输入框旁把强度改为「默认」或换一个模型，再手动发送。'
+    : '模型服务拒绝了默认推理设置。请换一个模型再发送；若反复出现，请联系工作台支持。';
+  return makeLlmError(requestId ? help + ' 请求编号：' + requestId : help, 'REASONING_EFFORT_UNSUPPORTED', { status: 400, requestId });
+}
 
 /**
  * Serialize DSH RequestMessage[] + Tools into OpenAI Responses API payload.
@@ -215,7 +228,8 @@ export function createNo996LlmAdapter({
   onWalletDirty = undefined,
 } = {}) {
   const base = String(auth?.baseUrl || '').replace(/\/+$/, '');
-  const modelMetaCache = new Map();
+  let modelMetaCache = new Map();
+  const resetCatalog = model => { modelMetaCache = new Map([[model.id, model]]); return [model]; };
 
   async function resolveBearer({ forceRefresh = false } = {}) {
     if (!auth) throw makeLlmError('不加班认证服务未就绪', 'INVALID_CREDENTIAL');
@@ -257,24 +271,16 @@ export function createNo996LlmAdapter({
         description: 'Picks the best route on the platform for text and image understanding, billed in points',
         inputModalities: ['text', 'image'],
       };
-      modelMetaCache.clear();
-      if (!auth || auth.dev || auth.guest) {
-        modelMetaCache.set('auto', signedOutAutoModel);
-        return [signedOutAutoModel];
-      }
+      if (!auth || auth.dev || auth.guest) return resetCatalog(signedOutAutoModel);
       const status = await auth.status?.().catch(() => null);
-      if (!status?.loggedIn || status?.guest || status?.dev) {
-        modelMetaCache.set('auto', signedOutAutoModel);
-        return [signedOutAutoModel];
-      }
-      modelMetaCache.set('auto', autoModel);
+      if (!status?.loggedIn || status?.guest || status?.dev) return resetCatalog(signedOutAutoModel);
 
       try {
         const dshLlm = await loadDshLlm();
         const attr = typeof dshLlm?.attributionHeaders === 'function' ? dshLlm.attributionHeaders() : defaultAttributionHeaders();
         let bearer = await resolveBearer().catch(() => null);
-        if (!bearer) return [autoModel];
-        let res = await fetchImpl(`${base}/v1/models`, {
+        if (!bearer) return resetCatalog(autoModel);
+        let res = await fetchImpl(`${base}/v1/models?include=reasoning`, {
           method: 'GET',
           headers: { accept: 'application/json', authorization: `Bearer ${bearer}`, ...attr },
           signal: AbortSignal.timeout(8000),
@@ -283,16 +289,17 @@ export function createNo996LlmAdapter({
           const refreshed = await auth.refreshTokenSession().catch(() => null);
           if (refreshed) {
             bearer = refreshed;
-            res = await fetchImpl(`${base}/v1/models`, {
+            res = await fetchImpl(`${base}/v1/models?include=reasoning`, {
               method: 'GET',
               headers: { accept: 'application/json', authorization: `Bearer ${bearer}`, ...attr },
               signal: AbortSignal.timeout(8000),
             });
           }
         }
-        if (!res.ok) return [autoModel];
+        if (!res.ok) return resetCatalog(autoModel);
         const json = await res.json();
         const rows = Array.isArray(json?.data) ? json.data : [];
+        const refreshedCatalog = new Map([['auto', { ...autoModel, efforts: reasoningOptions(rows.find(r => r?.id === 'auto')) }]]);
         const extras = rows
           .filter(r => r && typeof r.id === 'string' && r.id && r.id !== 'auto')
           .map(r => {
@@ -311,8 +318,9 @@ export function createNo996LlmAdapter({
               name: displayName,
               inputModalities,
               contextWindow,
+              efforts: reasoningOptions(r),
             };
-            modelMetaCache.set(r.id, entry);
+            refreshedCatalog.set(r.id, entry);
             return {
               provider,
               id: entry.id,
@@ -320,9 +328,10 @@ export function createNo996LlmAdapter({
               inputModalities: entry.inputModalities,
             };
           });
+        modelMetaCache = refreshedCatalog;
         return [autoModel, ...extras];
       } catch {
-        return [autoModel];
+        return resetCatalog(autoModel);
       }
     },
     async resolveModel(provider, model) {
@@ -333,7 +342,7 @@ export function createNo996LlmAdapter({
         name: cached?.name || (model === 'auto' ? 'No996 Auto (smart routing · vision)' : model),
         context: { contextWindow: cached?.contextWindow || 128000 },
         inputModalities: cached?.inputModalities || (model === 'auto' ? ['text', 'image'] : ['text']),
-        reasoning: { efforts: [...DEFAULT_EFFORTS], defaultEffort: 'medium' },
+        ...(cached?.efforts?.length ? { reasoning: { efforts: cached.efforts.map(id => ({ id, name: EFFORT_NAMES[id] })) } } : {}),
       };
     },
     async prepareCall(provider, model, signal) {
@@ -347,7 +356,15 @@ export function createNo996LlmAdapter({
       const dshLlm = await loadDshLlm();
       const attr = typeof dshLlm?.attributionHeaders === 'function' ? dshLlm.attributionHeaders() : defaultAttributionHeaders();
       let bearer = await resolveBearer();
-      const payload = await serializeResponsesRequest(options, {
+      // A legacy session can still carry the old plugin's invented default. If the
+      // gateway publishes no tiers, use its automatic policy rather than send it.
+      const efforts = modelMetaCache.get(options.model || 'auto')?.efforts ?? [];
+      const selectedEffort = options.reasoningEffort;
+      if (selectedEffort && efforts.length && !efforts.includes(selectedEffort)) {
+        throw effortFailure({ param: 'reasoning_effort' }, options);
+      }
+      const requestOptions = efforts.length ? options : { ...options, reasoningEffort: undefined };
+      const payload = await serializeResponsesRequest(requestOptions, {
         resolveAttachments,
         resolveImageAccess,
         dshLlm,
@@ -379,6 +396,9 @@ export function createNo996LlmAdapter({
         const rawErr = await response.text().catch(() => '');
         let errJson = {};
         try { errJson = JSON.parse(rawErr || '{}'); } catch { /* ignore */ }
+        const requestId = response.headers?.get?.('x-request-id') || undefined;
+        const reasoningFailure = response.status === 400 ? effortFailure(errJson?.error || errJson, requestOptions, requestId) : null;
+        if (reasoningFailure) throw reasoningFailure;
         const message = String(errJson?.error?.message || errJson?.message || `不加班网关返回 HTTP ${response.status}`);
         const code = response.status === 401
           ? 'INVALID_CREDENTIAL'
@@ -389,7 +409,7 @@ export function createNo996LlmAdapter({
               : String(errJson?.error?.code || `HTTP_${response.status}`);
         throw makeLlmError(message, code, {
           status: response.status,
-          requestId: response.headers?.get?.('x-request-id') || undefined,
+          requestId,
           providerRetryAfterMs: parseRetryAfterMs(response.headers?.get?.('retry-after')),
         });
       }
@@ -525,11 +545,12 @@ export function createNo996LlmAdapter({
 
         if (type === 'response.failed' || type === 'error') {
           const err = data.error || data.response?.error || {};
+          const failure = effortFailure(err, requestOptions, response.headers?.get?.('x-request-id') || undefined);
           finishReason = {
             kind: 'error',
             failure: {
-              message: String(err.message || '不加班网关请求失败'),
-              code: String(err.code || 'PROVIDER_ERROR'),
+              message: failure?.message ?? String(err.message || '不加班网关请求失败'),
+              code: failure?.code ?? String(err.code || 'PROVIDER_ERROR'),
             },
           };
         }

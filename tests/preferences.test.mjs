@@ -76,8 +76,8 @@ test('balance cache helpers match 清流 available = permanent + period', async 
   assert.equal(cleared.cachedBalanceAt, '');
 });
 
-test('product catalog and onboarding copy cover four templates plus blank', () => {
-  for (const id of ['vibe-explainer', 'paper-texture', 'sketchnote', 'motion-styles', 'custom']) {
+test('product catalog and onboarding copy cover the built-in templates plus blank', () => {
+  for (const id of ['vibe-explainer', 'paper-texture', 'sketchnote', 'motion-styles', 'popup-book', 'popup-book-original', 'custom']) {
     const meta = productMeta(id);
     assert.ok(meta?.productTitle);
     assert.match(meta.productBlurb, /适合|首推/);

@@ -22,7 +22,7 @@ test('local library persists only recipe data and required assets', async t => {
   const value = { ...recipe };
   Object.defineProperty(value, RECIPE_ASSET_BYTES, { value: new Map([[recipe.assets[0].path, bytes]]) });
   await store.save(value);
-  assert.deepEqual(await store.list(), [{ id: 'local-test', title: 'Test recipe', description: 'Only a scene', canvas: recipe.canvas, scenes: 1, assets: 1, hasBgm: false, hasBrand: false, source: 'local' }]);
+  assert.deepEqual(await store.list(), [{ id: 'local-test', title: 'Test recipe', description: 'Only a scene', canvas: recipe.canvas, scenes: 1, assets: 1, slots: 0, hasBgm: false, hasBrand: false, source: 'local' }]);
   const loaded = await store.get('local-test');
   assert.deepEqual(loaded[RECIPE_ASSET_BYTES].get(recipe.assets[0].path), bytes);
   assert.deepEqual((await readdir(join(store.root, 'local-test'))).sort(), ['assets', 'recipe.json']);

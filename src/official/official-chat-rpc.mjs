@@ -29,6 +29,10 @@ export function createOfficialChatRpc(store, agent, options = {}) {
   // A turn's own log, as the panel's trace tab reads it. Absent when the Host
   // keeps no such record: the channel then stays refused, as before.
   const turnLog = typeof options.turnLog === 'function' ? options.turnLog : null;
+  // Which openers a fresh conversation offers. The Host decides from project
+  // facts; the page owns the words. Absent means the surface is simply not
+  // offered, never a guessed set.
+  const starters = typeof options.starters === 'function' ? options.starters : null;
   const inspect = async projectId => {
     if (!state) return { archived: false, available: false };
     const value = await state(projectId);
@@ -48,6 +52,12 @@ export function createOfficialChatRpc(store, agent, options = {}) {
         if (log === null || log === undefined) return null;
         if (typeof log !== 'object' || !Array.isArray(log.events)) throw failure();
         return log;
+      }
+      if (channel === 'chat:starters' && exact(payload, ['projectId'])) {
+        if (!starters) throw failure();
+        const ids = await starters(payload.projectId);
+        if (!Array.isArray(ids) || ids.length === 0 || ids.length > 4 || ids.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9-]{2,63}$/.test(id))) throw failure();
+        return { ids };
       }
       if (channel === 'chat:load' && exact(payload, ['projectId'])) {
         const loaded = await store.load(payload.projectId);

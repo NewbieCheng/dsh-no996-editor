@@ -11,7 +11,12 @@ function makeProject() {
   return { projectId: 'proj_abc123', path };
 }
 
-function createFakeCtx({ holdTurn = false } = {}) {
+function createFakeCtx({ holdTurn = false, models } = {}) {
+  const catalogModels = models ?? [{
+    id: 'deepseek-chat',
+    name: 'DeepSeek Chat',
+    reasoning: { defaultEffort: 'medium', efforts: ['low', 'medium', 'high'] },
+  }];
   const created = [];
   const prompts = [];
   const selectedModels = [];
@@ -50,16 +55,8 @@ function createFakeCtx({ holdTurn = false } = {}) {
     },
     async modelCatalog() {
       return {
-        groups: [{
-          id: 'deepseek-official',
-          name: 'DeepSeek',
-          models: [{
-            id: 'deepseek-chat',
-            name: 'DeepSeek Chat',
-            reasoning: { defaultEffort: 'medium', efforts: ['low', 'medium', 'high'] },
-          }],
-        }],
-        default: { provider: 'deepseek-official', model: 'deepseek-chat' },
+        groups: [{ id: 'deepseek-official', name: 'DeepSeek', models: catalogModels }],
+        default: { provider: 'deepseek-official', model: catalogModels[0].id },
       };
     },
     async selectModel(req) {
@@ -173,6 +170,12 @@ test('a reloaded page adopts the turn still running instead of prompting it agai
     meta: { turnId: 'turn-9', projectTitle: '示例片', sessionId: 'conv-1', agent: 'deepseek', prompt: '剪一支片', turnNo: 2, startedAt: 1, turn: { id: 'turn-9', status: 'generating' } },
   });
   // The page reloads: a new page key attaches while the turn is still running.
+  // Wait for the turn to be running, so this asserts the reload case rather than
+  // whichever coroutine happened to reach the prompt first.
+  for (let i = 0; i < 200 && service.running(project.projectId).length === 0; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(service.running(project.projectId).length, 1);
   const attached = await service.attach(project.projectId, 'conv-1', { key: 'page-2' });
   assert.equal(attached.key, 'page-1', 'the running turn keeps the key its events carry');
   assert.equal(attached.activeTurn?.turnId, 'turn-9');
@@ -250,12 +253,67 @@ test('native agent creates preset-bound sessions per conversation, streams frame
     assert.equal(store.all().length, 2);
 
     // Thinking & model switching
+    // A fresh video-creation conversation prefers the deepest advertised tier.
     const thinking = await service.thinkingOption(project.projectId, '');
-    assert.equal(thinking?.currentValue, '__no996_default__');
+    assert.equal(thinking?.currentValue, 'high');
     assert.equal(thinking?.options[0].name, 'Default (Medium)');
+    assert.equal(selectedModels[0].reasoningEffort, 'high');
     await service.selectThinking(project.projectId, 'high', '');
     await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'deepseek-chat' }, '');
     assert.equal(selectedModels.at(-1).reasoningEffort, 'high');
+  } finally {
+    await service.close();
+  }
+});
+
+test('video creation prefers High only when the model advertises it', async () => {
+  const project = makeProject();
+  const { ctx, selectedModels } = createFakeCtx({ models: [{
+    id: 'mid-only', name: 'Mid only', reasoning: { defaultEffort: 'medium', efforts: ['low', 'medium'] },
+  }] });
+  const service = createDshNativeAgentService({
+    ctx,
+    verifier: async id => (id === project.projectId ? project : null),
+    store: createDshSessionStore(),
+    emit: async () => true,
+    defaultSelection: () => ({ provider: 'deepseek-official', model: 'mid-only' }),
+  });
+  try {
+    await service.send(project.projectId, { conversation: '', key: 'k', text: '剪一下' });
+    assert.equal(selectedModels[0].reasoningEffort, undefined, 'an unsupported High is never invented');
+    const thinking = await service.thinkingOption(project.projectId, '');
+    assert.equal(thinking?.currentValue, '__no996_default__');
+  } finally {
+    await service.close();
+  }
+});
+
+test('an explicit follow choice survives a later model switch, and older records are left alone', async () => {
+  const project = makeProject();
+  const { ctx, selectedModels } = createFakeCtx();
+  const store = createDshSessionStore();
+  const service = createDshNativeAgentService({
+    ctx,
+    verifier: async id => (id === project.projectId ? project : null),
+    store,
+    emit: async () => true,
+    defaultSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+  });
+  try {
+    await service.send(project.projectId, { conversation: 'follow', key: 'k1', text: '第一条' });
+    assert.equal(selectedModels.at(-1).reasoningEffort, 'high');
+    await service.selectThinking(project.projectId, '__no996_default__', 'follow');
+    assert.deepEqual(store.getSelection(project.projectId, 'follow'), {
+      provider: 'deepseek-official', model: 'deepseek-chat', follow: true,
+    });
+    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'deepseek-chat' }, 'follow');
+    assert.equal(selectedModels.at(-1).reasoningEffort, undefined, 'follow is a choice, not a missing value');
+
+    // A conversation remembered by an older build without any effort choice is
+    // not silently migrated to High.
+    store.setSelection(project.projectId, 'legacy', { provider: 'deepseek-official', model: 'deepseek-chat' });
+    await service.attach(project.projectId, 'legacy', { key: 'k2' });
+    assert.equal(store.getSelection(project.projectId, 'legacy').reasoningEffort, undefined);
   } finally {
     await service.close();
   }
@@ -285,6 +343,28 @@ test('native agent resumes existing sessionId from store when projections finds 
   } finally {
     await service.close();
   }
+});
+
+test('physically moved projects keep the old session binding but cannot execute in a stale folder', async t => {
+  const project = makeProject();
+  const moved = makeProject();
+  const { ctx, created, prompts } = createFakeCtx();
+  const seeded = await ctx.sessionController.create({ cwd: project.path, agentPreset: 'openfilm-video-editing' });
+  const store = createDshSessionStore();
+  store.setSession(project.projectId, 'existing', { sessionId: seeded.sessionId, cwd: project.path });
+  let folder = moved.path;
+  const service = createDshNativeAgentService({ ctx, verifier: async () => ({ ...project, path: folder }), store, emit: async () => true });
+  t.after(() => service.close());
+  await service.attach(project.projectId, 'existing', { key: 'k1' });
+  await assert.rejects(service.send(project.projectId, { conversation: 'existing', text: '续聊' }), { code: 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' });
+  assert.equal(prompts.length, 0);
+  assert.equal(created.length, 1);
+  assert.equal(store.getSession(project.projectId, 'existing').sessionId, seeded.sessionId);
+  assert.equal(store.getSession(project.projectId, 'existing').cwd, project.path);
+  folder = project.path;
+  await service.send(project.projectId, { conversation: 'existing', text: '恢复原目录后续聊' });
+  assert.equal(prompts[0].sessionId, seeded.sessionId);
+  assert.equal(created.length, 1);
 });
 
 test('attach binds page key and pushes usage before any prompt', async () => {

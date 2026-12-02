@@ -72,6 +72,15 @@ test('a write the disk refuses is reported instead of looking saved', () => {
   assert.equal(prefs.getSession('proj_ABC123', 'sess_XYZ789').title, '对话');
 });
 
+test('the strict project rename keeps the previous title and pin on write failure', () => {
+  const prefs = createEditingPrefs({ file: join(tmpdir(), 'editing-prefs-denied', 'prefs.json'), fs: {
+    readFileSync: () => JSON.stringify({ version: 1, projects: { project1: { pinned: true, title: '之前的名字' } } }),
+    mkdirSync() {}, writeFileSync() {}, renameSync() { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
+  } });
+  assert.equal(prefs.setProjectTitle('project1', '没有保存的新名字').ok, false);
+  assert.deepEqual(prefs.get('project1'), { title: '之前的名字', pinned: true });
+});
+
 test('the store persists to its file and survives a reload', () => {
   const dir = mkdtempSync(join(tmpdir(), 'editing-prefs-'));
   const file = join(dir, 'editing-prefs.json');

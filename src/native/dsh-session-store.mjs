@@ -60,6 +60,9 @@ export function createDshSessionStore({ file, fs } = {}) {
         provider: raw.provider,
         model: raw.model,
         ...(typeof raw.reasoningEffort === 'string' && raw.reasoningEffort ? { reasoningEffort: raw.reasoningEffort } : {}),
+        // Explicit "follow the service" is a choice, not the absence of one:
+        // a default effort must never overwrite it on a later model change.
+        ...(raw.follow === true ? { follow: true } : {}),
       };
     }
     // Legacy project-level "provider/model" string from older builds.
@@ -81,6 +84,7 @@ export function createDshSessionStore({ file, fs } = {}) {
       ...(typeof selection.reasoningEffort === 'string' && selection.reasoningEffort
         ? { reasoningEffort: selection.reasoningEffort }
         : {}),
+      ...(selection.follow === true ? { follow: true } : {}),
     };
   };
   return {

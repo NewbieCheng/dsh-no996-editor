@@ -1,11 +1,13 @@
 // A deliberately small body-HTML sanitizer for template recipes. It keeps
 // editable DOM/SVG structure, replaces visible copy with placeholders, and
 // never keeps scripts, event handlers, external URLs, or arbitrary CSS.
-const TAGS = new Set(['main', 'section', 'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'b', 'strong', 'em', 'i', 'small', 'header', 'footer', 'nav', 'ul', 'ol', 'li', 'br', 'hr', 'img', 'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'defs', 'pattern', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask']);
+const TAGS = new Set(['main', 'section', 'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'b', 'strong', 'em', 'i', 'small', 'header', 'footer', 'nav', 'ul', 'ol', 'li', 'br', 'hr', 'img', 'video', 'audio', 'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'defs', 'pattern', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask']);
 const VOID = new Set(['br', 'hr', 'img']);
-const ATTRS = new Set(['class', 'id', 'data-element-id', 'style', 'width', 'height', 'src', 'alt', 'role', 'aria-label', 'viewbox', 'preserveaspectratio', 'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'ry', 'cx', 'cy', 'r', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'transform', 'transform-origin', 'gradientunits', 'patternunits', 'offset', 'stop-color', 'stop-opacity', 'clip-path', 'mask']);
+const ATTRS = new Set(['class', 'id', 'data-element-id', 'style', 'width', 'height', 'src', 'alt', 'role', 'poster', 'aria-label', 'viewbox', 'preserveaspectratio', 'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'ry', 'cx', 'cy', 'r', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'transform', 'transform-origin', 'gradientunits', 'patternunits', 'offset', 'stop-color', 'stop-opacity', 'clip-path', 'mask']);
 const CSS_PROPS = new Set(['color', 'background', 'background-color', 'background-image', 'background-size', 'background-position', 'font', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-decoration', 'text-decoration-color', 'text-decoration-thickness', 'text-transform', 'white-space', 'word-break', 'overflow-wrap', 'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'position', 'top', 'right', 'bottom', 'left', 'inset', 'display', 'flex', 'flex-direction', 'flex-wrap', 'grid', 'grid-template-columns', 'grid-template-rows', 'gap', 'row-gap', 'column-gap', 'align-items', 'align-self', 'justify-content', 'justify-items', 'place-items', 'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-color', 'border-width', 'border-style', 'border-radius', 'box-shadow', 'opacity', 'overflow', 'overflow-x', 'overflow-y', 'object-fit', 'object-position', 'transform', 'transform-origin', 'writing-mode', 'vertical-align', 'aspect-ratio', 'list-style', 'list-style-type', 'isolation', 'z-index']);
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
+const MEDIA_EXT = { video: new Set(['mp4', 'mov', 'webm', 'm4v']), audio: new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a']) };
+const LOCAL_MEDIA = /^(?!\/)(?![A-Za-z][A-Za-z0-9+.-]*:)(?:\.{1,2}\/)?[A-Za-z0-9_@%+.,~()\/-]+\.(mp4|mov|webm|m4v|mp3|wav|flac|ogg|m4a)(?:[?#][^\s"<>]*)?$/i;
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const LOCAL_IMAGE = /^(?!\/)(?![A-Za-z][A-Za-z0-9+.-]*:)(?:\.{1,2}\/)?[A-Za-z0-9_@%+.,~()/-]+\.(png|jpe?g|webp|gif)(?:[?#][^\s"<>]*)?$/i;
 const bad = message => Object.assign(new Error(message), { code: 'RECIPE_HTML_INPUT' });
@@ -144,8 +146,24 @@ export function sanitizeRecipeScene(html, { prefix = 'scene', resolveAsset } = {
     assets.set(ref, target);
     return target;
   };
+  /** A local, hash-named media file; same canonical rules as images, other
+   * extensions. External URLs, data URIs and absolute paths never qualify. */
+  const media = (ref, kind) => {
+    if (typeof ref !== 'string' || !LOCAL_MEDIA.test(ref)) throw bad('Only local media files can be template assets');
+    const path = ref.split(/[?#]/)[0];
+    const ext = path.split('.').pop().toLowerCase();
+    if (!MEDIA_EXT[kind].has(ext)) throw bad('Unsupported media type');
+    if (assets.has(ref)) return assets.get(ref);
+    const target = typeof resolveAsset === 'function' ? resolveAsset(ref) : /^assets\/[a-f0-9]{64}\.(?:mp4|mov|webm|m4v|mp3|wav|flac|ogg|m4a)$/.test(ref) ? ref : `assets/${prefix}-${assets.size}.${ext}`;
+    const valid = typeof resolveAsset === 'function'
+      ? /^assets\/[a-f0-9]{64}\.(?:mp4|mov|webm|m4v|mp3|wav|flac|ogg|m4a)$/.test(target)
+      : /^assets\/[A-Za-z0-9_-]+\.(?:mp4|mov|webm|m4v|mp3|wav|flac|ogg|m4a)$/.test(target);
+    if (typeof target !== 'string' || !valid) throw bad('Invalid recipe media path');
+    assets.set(ref, target);
+    return target;
+  };
   const ensureId = (tag, attrs) => {
-    if (!['div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img', 'svg', 'g', 'text'].includes(tag)) return;
+    if (!['div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img', 'video', 'audio', 'svg', 'g', 'text'].includes(tag)) return;
     let id = cleanId(attrs.get('data-element-id')) || cleanId(attrs.get('id'));
     if (!id) { id = `${prefix}-${ids.size + 1}`; }
     if (ids.has(id)) throw bad(`Duplicate editable id: ${id}`);
@@ -203,6 +221,12 @@ export function sanitizeRecipeScene(html, { prefix = 'scene', resolveAsset } = {
       if (!ref) throw bad('Image layer has no source');
       attrs.set('src', asset(ref));
       attrs.set('alt', attrs.get('alt') ? '模板图片' : '');
+    }
+    if (name === 'video' || name === 'audio') {
+      const ref = attrs.get('src');
+      if (!ref) throw bad('Media layer has no source');
+      attrs.set('src', media(ref, name));
+      if (name === 'video' && attrs.has('poster')) attrs.set('poster', asset(attrs.get('poster')));
     }
     if (attrs.has('style')) attrs.set('style', cssDeclarations(attrs.get('style'), asset));
     const rendered = [...attrs].filter(([, value]) => value !== '').map(([key, value]) => ` ${key}="${escape(value)}"`).join('');

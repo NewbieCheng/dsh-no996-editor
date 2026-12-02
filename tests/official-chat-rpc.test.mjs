@@ -13,10 +13,11 @@ function store() {
   };
 }
 
-function rpc({ archived = false, available = true, fail, turnLog } = {}) {
+function rpc({ archived = false, available = true, fail, turnLog, starters } = {}) {
   const fake = store();
   const dispatch = createOfficialChatRpc(fake, null, {
     ...(turnLog ? { turnLog } : {}),
+    ...(starters ? { starters } : {}),
     state: async projectId => {
       if (fail) throw new Error('unavailable');
       return { projectId, archived, available, sessionId: 'session-a' };
@@ -26,6 +27,16 @@ function rpc({ archived = false, available = true, fail, turnLog } = {}) {
   });
   return { fake, dispatch, isArchived: () => archived };
 }
+
+test('starters come from the Host or not at all', async () => {
+  const refused = rpc();
+  await assert.rejects(refused.dispatch('chat:starters', { projectId: 'project1' }), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
+  const served = rpc({ starters: async () => ['start-brief', 'explore-kinds', 'from-template'] });
+  assert.deepEqual(await served.dispatch('chat:starters', { projectId: 'project1' }), { ids: ['start-brief', 'explore-kinds', 'from-template'] });
+  const broken = rpc({ starters: async () => ['../etc/passwd'] });
+  await assert.rejects(broken.dispatch('chat:starters', { projectId: 'project1' }), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
+  await assert.rejects(served.dispatch('chat:starters', { projectId: 'project1', extra: 1 }), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
+});
 
 test('an archived conversation hides history but keeps its revision', async () => {
   const { dispatch } = rpc({ archived: true });

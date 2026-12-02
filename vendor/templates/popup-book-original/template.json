@@ -1,0 +1,10 @@
+{
+  "kit": "popupbook-original",
+  "wallTitle": "立体翻页书 · 原作完整版",
+  "wallBackdrop": "#120c08",
+  "sectionTitle": "原作 · 完整 38.2 秒",
+  "audioTracks": [
+    { "id": "paper-foley", "title": "原作纸艺拟音", "clips": [{ "src": "assets/audio/foley.wav", "at": 0, "duration": 38.2 }] },
+    { "id": "music-box", "title": "原作八音盒配乐", "clips": [{ "src": "assets/audio/musicbox.wav", "at": 0, "duration": 38.2 }] }
+  ]
+}

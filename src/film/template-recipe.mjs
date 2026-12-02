@@ -7,15 +7,55 @@ import { brandForScene, isBrandPresentationClip } from './project-brand.mjs';
 
 export const RECIPE_FILE = 'recipe.json';
 export const RECIPE_VERSION = 1;
+/** Version 2 adds optional replaceable slots; a v1 recipe stays valid and usable. */
+export const RECIPE_VERSION_SLOTS = 2;
+export const SLOT_KINDS = Object.freeze(['text', 'image', 'video', 'audio']);
+const MEDIA_EXT = { image: new Set(['png', 'jpg', 'webp', 'gif']), video: new Set(['mp4', 'mov', 'webm', 'm4v']), audio: new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a']) };
 export const RECIPE_ASSET_BYTES = Symbol('recipeAssetBytes');
 const ID = /^[a-z][a-z0-9-]{2,63}$/;
-const EXT = new Set(['png', 'jpg', 'webp', 'gif', 'mp3', 'wav', 'flac', 'ogg']);
+const EXT = new Set(['png', 'jpg', 'webp', 'gif', 'mp3', 'wav', 'flac', 'ogg', 'mp4', 'mov', 'webm', 'm4v', 'm4a']);
 const bad = code => Object.assign(new Error(code), { code });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const localPath = value => typeof value === 'string' && value.length < 300 && !value.startsWith('/') && !/^[A-Za-z]:/.test(value) && !value.includes('\\') && !value.includes('\0') && !value.split('/').includes('..');
 
+/** A slot says what a person may replace; it never carries the replacement. */
+function normalizeSlots(input, scenes) {
+  if (!Array.isArray(input) || input.length > 32) throw bad('RECIPE_SLOT_INPUT');
+  const seen = new Set();
+  const labelled = new Set(scenes.flatMap(scene => Object.keys(scene.labels)));
+  const byScene = new Map(scenes.map(scene => [scene.id, scene]));
+  return input.map(slot => {
+    if (!slot || typeof slot !== 'object' || !/^[a-z][a-z0-9-]{2,63}$/.test(slot.id) || seen.has(slot.id)) throw bad('RECIPE_SLOT_INPUT');
+    seen.add(slot.id);
+    const kind = slot.kind;
+    if (!SLOT_KINDS.includes(kind)) throw bad('RECIPE_SLOT_INPUT');
+    if (typeof slot.label !== 'string' || !slot.label.trim() || slot.label.length > 40) throw bad('RECIPE_SLOT_INPUT');
+    if (typeof slot.elementId !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(slot.elementId)) throw bad('RECIPE_SLOT_INPUT');
+    const output = { id: slot.id, kind, label: slot.label.trim(), elementId: slot.elementId, required: slot.required === true };
+    if (kind === 'text') {
+      if (!labelled.has(slot.elementId)) throw bad('RECIPE_SLOT_TARGET');
+      return output;
+    }
+    const scene = typeof slot.sceneId === 'string' ? byScene.get(slot.sceneId) : undefined;
+    // A media slot must point at media: an h1 that merely shares the id is a
+    // mistaken declaration, not a replaceable picture.
+    if (!scene || !new RegExp(`<(?:img|video|audio|source)\\b[^>]*data-element-id=["']${output.elementId}["']`).test(scene.html)) throw bad('RECIPE_SLOT_TARGET');
+    output.sceneId = scene.id;
+    if (slot.ratio !== undefined) {
+      if (!['9:16', '16:9', '1:1', 'any'].includes(slot.ratio)) throw bad('RECIPE_SLOT_INPUT');
+      output.ratio = slot.ratio;
+    }
+    if (slot.placeholder !== undefined) {
+      if (typeof slot.placeholder !== 'string' || typeof slot.placeholder !== 'string' || !localPath(slot.placeholder)) throw bad('RECIPE_SLOT_INPUT');
+      output.placeholder = slot.placeholder;
+    }
+    return output;
+  });
+}
+
 export function normalizeRecipe(input) {
-  if (!input || input.version !== RECIPE_VERSION || !ID.test(input.id) || typeof input.title !== 'string' || !input.title.trim() || input.title.length > 80 ||
+  const version = input?.version;
+  if (!input || (version !== RECIPE_VERSION && version !== RECIPE_VERSION_SLOTS) || !ID.test(input.id) || typeof input.title !== 'string' || !input.title.trim() || input.title.length > 80 ||
     typeof input.description !== 'string' || input.description.length > 400 || !Array.isArray(input.scenes) || !input.scenes.length || input.scenes.length > 32 ||
     !Number.isInteger(input.canvas?.w) || !Number.isInteger(input.canvas?.h) || input.canvas.w < 16 || input.canvas.h < 16 || input.canvas.w > 8192 || input.canvas.h > 8192 ||
     !['9:16', '16:9', '1:1'].includes(input.canvas.ratio) || !Array.isArray(input.assets) || input.assets.length > 128 ||
@@ -33,17 +73,34 @@ export function normalizeRecipe(input) {
   const assets = input.assets.map(asset => {
     const ext = asset?.path?.split('.').pop()?.toLowerCase();
     if (!asset || !localPath(asset.path) || !asset.path.startsWith('assets/') || !EXT.has(ext) || !/^[a-f0-9]{64}$/.test(asset.sha256) || asset.bytes < 1 || asset.bytes > 32 * 1024 * 1024 ||
-      (asset.kind === 'image' && !['png', 'jpg', 'webp', 'gif'].includes(ext)) || (asset.kind === 'audio' && !['mp3', 'wav', 'flac', 'ogg'].includes(ext))) throw bad('RECIPE_INPUT');
+      !['image', 'audio', 'video'].includes(asset.kind) ||
+      (asset.kind === 'image' && !MEDIA_EXT.image.has(ext)) || (asset.kind === 'audio' && !MEDIA_EXT.audio.has(ext)) || (asset.kind === 'video' && !MEDIA_EXT.video.has(ext))) throw bad('RECIPE_INPUT');
     return { path: asset.path, sha256: asset.sha256, bytes: asset.bytes, kind: asset.kind };
   });
   if (new Set(assets.map(asset => asset.path)).size !== assets.length) throw bad('RECIPE_INPUT');
   const paths = new Set(assets.map(asset => asset.path));
   for (const scene of scenes) for (const path of Object.values(scene.assets)) if (!paths.has(path)) throw bad('RECIPE_INPUT');
-  const output = { version: RECIPE_VERSION, id: input.id, title: input.title.trim(), description: input.description.trim(), canvas: { ...input.canvas }, scenes, assets };
+  const slots = version === RECIPE_VERSION_SLOTS ? normalizeSlots(input.slots ?? [], scenes) : undefined;
+  const output = { version, id: input.id, title: input.title.trim(), description: input.description.trim(), canvas: { ...input.canvas }, scenes, assets };
+  if (slots) output.slots = slots;
   if (input.bgm) {
     const b = input.bgm;
     if (!paths.has(b.path) || !Number.isFinite(b.volume) || b.volume < 0 || b.volume > 1 || !Number.isFinite(b.duration) || b.duration <= 0 || b.duration > 86400 || !Array.isArray(b.beats) || b.beats.length > 10000 || b.beats.some(t => !Number.isFinite(t) || t < 0)) throw bad('RECIPE_INPUT');
     output.bgm = { path: b.path, volume: b.volume, duration: b.duration, beats: [...b.beats] };
+  }
+  // Where a template came from, and how much of it we could honour. Optional so
+  // every existing recipe keeps its exact shape.
+  if (input.source !== undefined && input.source !== null) {
+    const s = input.source;
+    if (typeof s !== 'object' || Array.isArray(s) || !['motion', 'project', 'video', 'market'].includes(s.kind)) throw bad('RECIPE_INPUT');
+    const license = s.license && typeof s.license === 'object'
+      ? { code: String(s.license.code ?? '').slice(0, 80), assets: String(s.license.assets ?? '').slice(0, 80) } : null;
+    output.source = {
+      kind: s.kind,
+      ...(typeof s.id === 'string' && s.id ? { id: s.id.slice(0, 80) } : {}),
+      ...(typeof s.fidelity === 'string' && ['L1', 'L2', 'L3', 'L4'].includes(s.fidelity) ? { fidelity: s.fidelity } : {}),
+      ...(license && (license.code || license.assets) ? { license } : {}),
+    };
   }
   if (input.brand?.enabled) {
     if (typeof input.brand.name !== 'string' || input.brand.name.length > 80 || !['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(input.brand.placement) ||
@@ -123,7 +180,8 @@ export async function extractRecipe({ film, projectPath, selected, title, descri
     const logo = visibleBrand.logo ? await addAsset(visibleBrand.logo, 'image') : null;
     recipe.brand = { enabled: true, name: visibleBrand.name, placement: visibleBrand.placement, logo };
   }
-  recipe.assets = [...assets.values()].map(({ bytes, ...meta }) => meta);
+  // `bytes` here is the file body; the recipe keeps its size, never the Buffer.
+  recipe.assets = [...assets.values()].map(({ bytes, ...meta }) => ({ ...meta, bytes: bytes.length }));
   const normalized = normalizeRecipe(recipe);
   const result = { ...normalized, id: `local-${hash(Buffer.from(JSON.stringify(normalized))).slice(0, 12)}` };
   Object.defineProperty(result, RECIPE_ASSET_BYTES, { value: new Map([...assets].map(([path, asset]) => [path, asset.bytes])) });
@@ -144,15 +202,61 @@ export function recipeProjectFiles(recipe, { motionRuntime, title } = {}) {
   for (const scene of wall) { scene.start = cursor; cursor += scene.duration; }
   for (const scene of safe.scenes) {
     const source = fillLabels(scene.html, scene.labels);
+    // A template's video is data; playing it is the compiler's job, so recipes
+    // stay free of valueless attributes the sanitizer would drop.
+    const playMedia = 'for (const media of document.querySelectorAll(\'video,audio\')) { if (media.tagName === \'VIDEO\') { media.muted = true; media.loop = true; media.playsInline = true; } media.play?.().catch(() => {}); }';
     files.set(`pages/${scene.id}.html`, page({ title: scene.title, size: [safe.canvas.w, safe.canvas.h], scripts: ['../assets/motion.js'],
       body: `<main data-recipe-scene="${scene.id}">${source}</main>`,
-      script: `window.film={width:${safe.canvas.w},height:${safe.canvas.h},duration:${scene.duration},ready:Promise.resolve(document.fonts?.ready),frame:function(){}};` }));
+      script: `window.film={width:${safe.canvas.w},height:${safe.canvas.h},duration:${scene.duration},ready:Promise.resolve(document.fonts?.ready),frame:function(){}};\n${playMedia}` }));
   }
   const audio = safe.bgm ? [{ id: 'bgm', title: '背景音乐', clips: [{ src: safe.bgm.path, at: 0, duration: Math.min(cursor, safe.bgm.duration), volume: safe.bgm.volume }] }] : [];
   files.set('film.html', shotWall({ title: title || safe.title, size: [safe.canvas.w, safe.canvas.h], shots: wall, audioTracks: audio, sectionTitle: `${safe.title} · 配方` }));
   files.set('.film/recipe.json', `${JSON.stringify(safe, null, 2)}\n`);
   if (safe.bgm) files.set('.film/rhythm.json', `${JSON.stringify({ version: 1, source: safe.bgm.path, analysis: { beats: safe.bgm.beats.map(t => t * 1000) } }, null, 2)}\n`);
   return files;
+}
+
+/** Values a person supplies for a template's slots. Text fills the scene's
+ * label; media swaps the element's source for a project-relative asset the
+ * caller already imported. Nothing here writes, signs or fetches anything. */
+export function applySlotValues(recipe, values = {}) {
+  const safe = normalizeRecipe(recipe);
+  const slots = safe.slots ?? [];
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw bad('RECIPE_SLOT_INPUT');
+  const known = new Set(slots.map(slot => slot.id));
+  for (const id of Object.keys(values)) if (!known.has(id)) throw bad('RECIPE_SLOT_INPUT');
+  const scenes = safe.scenes.map(scene => ({ ...scene, labels: { ...scene.labels }, html: scene.html }));
+  const byId = new Map(scenes.map(scene => [scene.id, scene]));
+  for (const slot of slots) {
+    const value = values[slot.id];
+    if (value === undefined || value === null || value === '') {
+      if (slot.required) throw bad('RECIPE_SLOT_REQUIRED');
+      continue;
+    }
+    if (slot.kind === 'text') {
+      if (typeof value !== 'string' || value.length > 400) throw bad('RECIPE_SLOT_INPUT');
+      for (const scene of scenes) if (Object.hasOwn(scene.labels, slot.elementId)) scene.labels[slot.elementId] = value;
+      continue;
+    }
+    const media = typeof value === 'string' ? { path: value } : value;
+    const target = media?.path;
+    if (typeof target !== 'string' || !localPath(target) || !target.startsWith('assets/')) throw bad('RECIPE_SLOT_INPUT');
+    const ext = target.split('.').pop()?.toLowerCase();
+    if (!MEDIA_EXT[slot.kind]?.has(ext)) throw bad('RECIPE_SLOT_INPUT');
+    const scene = byId.get(slot.sceneId);
+    const pattern = new RegExp(`<(?:img|video|audio|source)\\b[^>]*data-element-id=["']${slot.elementId}["'][^>]*>`, 'i');
+    if (!pattern.test(scene.html)) throw bad('RECIPE_SLOT_TARGET');
+    scene.html = scene.html.replace(pattern, tag => tag.replace(/\bsrc=["'][^"']*["']/i, `src="${target}"`));
+    // The compiled project must be self-contained: the replacement asset has to
+    // travel with the recipe, not merely be named in an element's src.
+    if (!media.sha256 || !/^[a-f0-9]{64}$/.test(media.sha256) || !Number.isInteger(media.bytes) || media.bytes < 1 || media.bytes > 32 * 1024 * 1024) throw bad('RECIPE_SLOT_ASSET');
+    const entry = { path: target, sha256: media.sha256, bytes: media.bytes, kind: slot.kind };
+    const existing = safe.assets.find(asset => asset.path === target);
+    if (existing && (existing.sha256 !== entry.sha256 || existing.kind !== entry.kind)) throw bad('RECIPE_SLOT_ASSET');
+    if (!existing) safe.assets.push(entry);
+    scene.assets[target] = target;
+  }
+  return { ...safe, scenes };
 }
 
 /** Share is a separate, private-by-default projection of the same data recipe. */

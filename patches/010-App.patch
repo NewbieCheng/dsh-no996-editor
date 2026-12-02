@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 26575ee..2ef9357 100644
+index 26575ee..53921fe 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
-@@ -6,7 +6,7 @@
+@@ -6,15 +6,19 @@
   * (lib/local-agent-run's saved turns).
   */
  import React from 'react';
@@ -11,7 +11,8 @@ index 26575ee..2ef9357 100644
  import { buildPromptDisplay, type Turn } from '@openfilm/shared';
  import { useT, useUiLocale } from '@/i18n';
  import { ConversationBar } from '@/components/ConversationSessionBar';
-@@ -14,7 +14,10 @@ import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/c
+ import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
++import { StarterPrompts } from '@/components/StarterPrompts';
  import type { ProjectVersion } from '@/components/project-version';
  import { ProjectStarters } from '@/components/ProjectStarters';
  import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
@@ -22,7 +23,7 @@ index 26575ee..2ef9357 100644
  import { Popover } from '@/components/Popover';
  import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
  import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
-@@ -24,7 +27,9 @@ import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
+@@ -24,7 +28,9 @@ import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
  import { Tooltip } from '@/components/Tooltip';
  import { StickToBottomContext, useStickToBottom, useTailSpacer } from '@/components/useStickToBottom';
  import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferenceId, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
@@ -32,7 +33,7 @@ index 26575ee..2ef9357 100644
  import { PROMPT_PICTURES_MAX, attachedPictures, attachmentBlocker, formatFileSize, turnAttachments, useDesktopAttachments } from '@/lib/desktop-attachments';
  import { attachmentPill, attachmentsInText, attachmentWords, isAttachmentPill, projectFilePath, sentPill } from '@/lib/attachment-pills';
  import { deriveProjectTurns } from '@/lib/project-versions';
-@@ -33,6 +38,7 @@ import { isEmptyBackgroundTurn } from '@/lib/unprompted';
+@@ -33,6 +39,7 @@ import { isEmptyBackgroundTurn } from '@/lib/unprompted';
  import {
    answerLocalAgentPermission,
    answerLocalAgentQuestion,
@@ -40,7 +41,7 @@ index 26575ee..2ef9357 100644
    cancelLocalAgentTurn,
    canSteer,
    createLocalAgentTurn,
-@@ -43,6 +49,7 @@ import {
+@@ -43,6 +50,7 @@ import {
    onUnpromptedTurn,
    recoverLocalAgentTurns,
    registerRunningLocalTurn,
@@ -48,7 +49,7 @@ index 26575ee..2ef9357 100644
    runLocalAgentTurn,
    runningLocalTurns,
    recoverLoggedTurns,
-@@ -67,9 +74,11 @@ import { accountName, accountTrouble } from '@/lib/account-trouble';
+@@ -67,9 +75,11 @@ import { accountName, accountTrouble } from '@/lib/account-trouble';
  import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
  import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-film';
  import { studioRefsFromTransfer, transferHasStudioRefs } from '@/lib/studio-transfer';
@@ -61,7 +62,7 @@ index 26575ee..2ef9357 100644
  import type { ProjectSessionItem } from '@/lib/project-sessions';
  import { conversationAgent, conversationPrefs, keptPrefs } from '@/lib/conversation-agent';
  import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
-@@ -98,6 +107,12 @@ const CONTEXT_NOTICE_SHARE = 0.85;
+@@ -98,6 +108,12 @@ const CONTEXT_NOTICE_SHARE = 0.85;
  /* between the chat's root (the add-skill dialog) and the project's chat: a skill added, a skill to make */
  const MAKE_SKILL = 'openfilm:make-skill';
  
@@ -74,7 +75,7 @@ index 26575ee..2ef9357 100644
  export function App({ initialProject, initialSelection, initialFfmpeg }: {
    initialProject: Project | null;
    initialSelection: StudioSelection | null;
-@@ -132,6 +147,19 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -132,6 +148,19 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  
    /* the project's chat record, read from its folder before its conversation shows */
    const chatReady = useProjectChat(project);
@@ -94,7 +95,7 @@ index 26575ee..2ef9357 100644
    const ffState = typeof ffmpeg === 'object' && ffmpeg ? ffmpeg : null;
    /* what Studio and its tools tell, as notices on the composer: each closed stays closed for what it said */
    const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
-@@ -152,15 +180,17 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -152,15 +181,17 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
    const onProject = Boolean(project) && /^\/projects\//.test(location.pathname);
    return (
      <div className={`relative flex h-full flex-col ${assetsOverlay ? '' : 'bg-[var(--bg-app)]'}`}>
@@ -113,7 +114,7 @@ index 26575ee..2ef9357 100644
            ? <ChatPane key={`${project.id}:${project.path}`} project={project} banners={banners} selection={selection && selection.projectId === project.id ? selection : null} assetsOpen={assetsOpen} assetsOverlay={assetsOverlay} />
            : (
              <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)]">
-@@ -183,12 +213,82 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -183,12 +214,82 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* ── sessions ── */
    const [sessions, setSessions] = React.useState<ProjectSessionItem[]>(() => loadSessions(projectKey));
@@ -199,7 +200,31 @@ index 26575ee..2ef9357 100644
    const touchSession = React.useCallback((id: string, patch: (s: ProjectSessionItem) => Partial<ProjectSessionItem>) => {
      setSessions((list) => {
        const now = new Date().toISOString();
-@@ -386,6 +486,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -326,6 +427,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+   const [scrolled, setScrolled] = React.useState(false);
+   const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
+   const composerRef = React.useRef<PromptEditorHandle>(null);
++  /* The Studio page can hand a request to this chat ("design the whole cover",
++     "fix these missing media"). It becomes a draft in the composer: the person
++     still presses send, so a click inside the editor never spends anything. */
++  React.useEffect(() => {
++    const onAsk = (event: MessageEvent) => {
++      if (event.origin !== window.location.origin) return;
++      const data = event.data as { type?: string; version?: number; text?: unknown } | null;
++      if (!data || data.type !== 'no996-openfilm:ask' || data.version !== 1) return;
++      if (typeof data.text !== 'string' || !data.text.trim()) return;
++      const editor = composerRef.current;
++      if (!editor) return;
++      editor.setText(data.text.trim().slice(0, 4000));
++      editor.focus();
++    };
++    window.addEventListener('message', onAsk);
++    return () => window.removeEventListener('message', onAsk);
++  }, []);
+   /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
+      are open, the drawer above meeting it */
+   const composerBlockRef = React.useRef<HTMLDivElement>(null);
+@@ -386,6 +504,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /* Skills and references open as typing `/` and `@` does, where the caret is */
    const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
    const [dropping, setDropping] = React.useState(false);
@@ -208,7 +233,7 @@ index 26575ee..2ef9357 100644
    /** files of the project pointed at with @ (their pills turn back into their paths when sent) */
    const [fileRefs, setFileRefs] = React.useState<PromptReference[]>([]);
    const followUpFilled = followUp.trim().length > 0;
-@@ -412,10 +514,63 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -412,10 +532,63 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    }, [attachmentOf]);
    const opensPill = React.useCallback((pill: PromptReference) => isAttachmentPill(pill.id), []);
    /** what the card takes from a drag: files from the disk, Studio's things */
@@ -272,7 +297,7 @@ index 26575ee..2ef9357 100644
  
    /* ── the @ menu: this moment in Studio, and the project's files (asked for when the menu opens) ── */
    const [mentionFiles, setMentionFiles] = React.useState<Array<{ path: string; kind: string; size: number }>>([]);
-@@ -441,6 +596,47 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -441,6 +614,47 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      });
      return pills;
    }, []);
@@ -320,7 +345,7 @@ index 26575ee..2ef9357 100644
    /* how full the agent's context is in this conversation: said only once it is nearly full */
    const agentContext = useAgentContext(projectKey, sessionId, agent);
    const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-@@ -733,7 +929,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -733,7 +947,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const summary = agentModelSummary(options, prefs);
      /* how hard it thinks, as the menu offers it */
      const effortOption = options?.find((o) => o.category === 'thought_level');
@@ -331,7 +356,7 @@ index 26575ee..2ef9357 100644
      const modelLabel = [summary.model, effort].filter(Boolean).join(' · ');
      const started: Turn = {
        ...makePlaceholder(id, 'video', instruction, { projectId: projectKey, sessionId }),
-@@ -900,7 +1098,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -900,7 +1116,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    React.useEffect(() => { if (active) setUndoAsk(null); }, [active]);
  
    function submitFollowUp(): void {
@@ -340,7 +365,7 @@ index 26575ee..2ef9357 100644
      /* while a turn runs: into it, for an agent that takes that; else it waits for the turn to end */
      const steer = active && asset ? canSteer(asset.id) : false;
      if (active && !steer) { setQueued(sessionId); return; }
-@@ -1002,6 +1200,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1002,6 +1218,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /* each conversation's agent at work whichever is shown: a new one, or another, any time; none while
       the one shown is new itself (false) */
    const onNewSession = (): boolean => {
@@ -348,7 +373,7 @@ index 26575ee..2ef9357 100644
      if (blank && !running.has(sessionId)) { composerRef.current?.focus(); return false; }
      setSessionId(newSession().id);
      composerRef.current?.focus();
-@@ -1011,6 +1210,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1011,6 +1228,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const onSelectSession = (id: string) => { setSessionId(id); composerRef.current?.focus(); };
    const onRenameSession = (id: string, title: string) => editSession(id, { title });
    const onPinSession = (id: string, pinned: boolean) => editSession(id, { pinned });
@@ -362,7 +387,7 @@ index 26575ee..2ef9357 100644
    /* the conversation shown, archived: a new one in its place */
    const onArchiveSession = (id: string, archived: boolean) => {
      if (archived && running.has(id)) return;
-@@ -1041,8 +1247,134 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1041,8 +1265,140 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    };
    const wasName = agentWas === 'byok' ? t('composer.agentOwnKey') : agentWas ? la.roster?.find((a) => a.id === agentWas)?.name ?? AGENT_DEFINITIONS[agentWas]?.name ?? agentWas : '';
  
@@ -489,6 +514,12 @@ index 26575ee..2ef9357 100644
 +
    const editComposerCard = (
      <div className="flex flex-col gap-1">
++      {blank ? (
++        <StarterPrompts
++          projectId={project.id}
++          onPick={(text) => { composerRef.current?.setText(text); composerRef.current?.focus(); }}
++        />
++      ) : null}
 +      {dropping ? (
 +        <p className="px-0.5 text-[12px] font-medium leading-snug transition-colors duration-120" style={{ color: '#FF6400' }}>
 +          {t('editor.dropActive')}
@@ -497,7 +528,7 @@ index 26575ee..2ef9357 100644
        <div
          /* a file from the disk dropped on the card is brought along, a pill where it was let go (on the words) or at
             the cursor; Studio's things dropped on it become pills too */
-@@ -1075,9 +1407,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1075,9 +1431,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            attachFiles(filesFromTransfer(event.dataTransfer), { x: event.clientX, y: event.clientY });
          }}
          data-prompt-shell=""
@@ -510,7 +541,7 @@ index 26575ee..2ef9357 100644
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
          <div className="flex items-end gap-1.5 py-2.5 pl-2 pr-2">
-@@ -1123,6 +1456,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1123,6 +1480,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
              />
            </div>
@@ -541,7 +572,7 @@ index 26575ee..2ef9357 100644
            {/* while it works: Stop, or Send once something is written (it goes into the turn, or after it); Esc stops */}
            <Tooltip label={stopping ? t('project.stop') : t('project.sendFollowUp')} shortcut={stopping ? 'Esc' : 'Enter'}>
              <button
-@@ -1136,9 +1493,38 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1136,9 +1517,38 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
              </button>
            </Tooltip>
          </div>
@@ -580,7 +611,7 @@ index 26575ee..2ef9357 100644
            placement="top"
            align="start"
            agent={agent}
-@@ -1146,7 +1532,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1146,7 +1556,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
          />
@@ -591,7 +622,7 @@ index 26575ee..2ef9357 100644
          <input
            ref={attachInputRef}
            type="file"
-@@ -1154,14 +1543,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1154,14 +1567,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            hidden
            onChange={(event) => { attachFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
          />
@@ -606,7 +637,7 @@ index 26575ee..2ef9357 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <LibraryBig size={16} strokeWidth={1.75} />
-@@ -1181,8 +1562,40 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1181,8 +1586,40 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset]);
  
@@ -647,7 +678,7 @@ index 26575ee..2ef9357 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1200,6 +1613,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1200,6 +1637,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}

@@ -51,7 +51,9 @@ export function createLocalTemplateStore({ root }) {
         try {
           const recipe = await readRecipe(base, entry.name);
           items.push({ id: recipe.id, title: recipe.title, description: recipe.description, canvas: recipe.canvas,
-            scenes: recipe.scenes.length, assets: recipe.assets.length, hasBgm: Boolean(recipe.bgm), hasBrand: Boolean(recipe.brand), source: 'local' });
+            scenes: recipe.scenes.length, assets: recipe.assets.length, slots: (recipe.slots ?? []).length,
+            hasBgm: Boolean(recipe.bgm), hasBrand: Boolean(recipe.brand), source: 'local',
+            ...(recipe.source ? { origin: recipe.source.kind, ...(recipe.source.fidelity ? { fidelity: recipe.source.fidelity } : {}), ...(recipe.source.license?.code ? { license: recipe.source.license.code } : {}) } : {}) });
         } catch { /* One damaged recipe must not hide the rest of the library. */ }
       }
       return items.sort((a, b) => a.title.localeCompare(b.title));

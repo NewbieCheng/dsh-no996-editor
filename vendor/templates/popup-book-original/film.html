@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, height=1080">
+  <title>立体翻页书 · 原作完整版</title>
+  <style>
+    /* 本机直开时显示镜头墙；OpenFilm 读取下方 iframe 的 at 与 #t 时间。 */
+    body > #shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+    body:has(> #shots) { margin: 18px; background: #120c08; }
+    #shots > iframe { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; }
+  </style>
+</head>
+<body>
+  <section id="shots" title="原作 · 完整 38.2 秒">
+    <iframe id="shot-01" title="01 · 原作完整版" src="pages/shot-01.html#t=0,38.2" at="0.000"></iframe>
+  </section>
+  <section id="paper-foley" title="原作纸艺拟音">
+    <audio src="assets/audio/foley.wav#t=0,38.2"></audio>
+  </section>
+  <section id="music-box" title="原作八音盒配乐">
+    <audio src="assets/audio/musicbox.wav#t=0,38.2"></audio>
+  </section>
+</body>
+</html>

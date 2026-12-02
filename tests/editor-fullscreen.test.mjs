@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as httpRequest } from 'node:http';
 import { runInNewContext } from 'node:vm';
 import { startStudioProxy } from '../src/studio/studio-proxy.mjs';
+import { createEditingPrefs } from '../src/project/editing-prefs.mjs';
 
 /*
  * The preview's fullscreen button is inside the vendored editor frame and only
@@ -35,9 +36,9 @@ function get(origin, path) {
   });
 }
 
-async function boot() {
+async function boot({ editorHandler, ...proxyOptions } = {}) {
   const html = '<!doctype html><html><head><meta charset="utf-8"><script id="app" src="' + APP + '"></script></head><body><div id="root"></div></body></html>';
-  const editorUp = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(html); });
+  const editorUp = createServer(editorHandler ?? ((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(html); }));
   const filmUp = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(''); });
   const editorPort = await listen(editorUp);
   const filmPort = await listen(filmUp);
@@ -50,6 +51,7 @@ async function boot() {
       authenticateBrowser: () => true,
       webOrigin: 'http://127.0.0.1:5999',
       officialShell: true,
+      ...proxyOptions,
     });
   } finally {
     if (previous === undefined) delete process.env.NO996_OPENFILM_EDITOR_PORT;
@@ -99,6 +101,42 @@ function runShim(html, { doc, Document, onNote }) {
   return Element;
 }
 
+test('project rename persists a display title and never forwards a folder rename', async t => {
+  const project = { id: 'project1', name: '原目录', path: 'F:/films/原目录' };
+  const prefs = createEditingPrefs();
+  const upstream = [];
+  const studio = await boot({
+    projectTitles: prefs,
+    authorizeOfficialProject: async (_req, id) => id === project.id,
+    editorHandler(req, res) {
+      upstream.push([req.method, req.url]);
+      const data = req.url === '/api/projects' ? { projects: [project] } : { project, rev: 'rev1' };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+    },
+  });
+  t.after(() => studio.close());
+  const patch = (name, id = 'project1', origin = studio.origin) => fetch(studio.origin + '/api/projects/' + id, {
+    method: 'PATCH', headers: { origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+  });
+  let reply = await patch('另一个项目', 'project2');
+  assert.equal(reply.status, 403);
+  reply = await patch('跨来源', project.id, 'http://example.invalid');
+  assert.equal(reply.status, 403);
+  assert.equal(upstream.length, 0);
+  reply = await patch(' ');
+  assert.equal(reply.status, 400);
+  reply = await patch(' 新名称 / v2 ', '%70roject1');
+  assert.equal(reply.status, 200);
+  const renamed = { ...project, name: '新名称 / v2' };
+  assert.deepEqual((await reply.json()).project, renamed);
+  assert.deepEqual(prefs.get(project.id), { pinned: false, title: renamed.name });
+  assert.deepEqual(JSON.parse((await get(studio.origin, '/api/projects/project1')).body).project, renamed);
+  assert.deepEqual(JSON.parse((await get(studio.origin, '/api/projects')).body).projects, [renamed]);
+  assert.deepEqual(await studio.proxy.listProjects(), [renamed]);
+  assert.equal(project.name, '原目录');
+  assert.ok(upstream.every(([method]) => method === 'GET'));
+});
+
 test('missing media probes keep the 404, report once per project, and leave the global banner for other failures', async (t) => {
   const studio = await boot();
   t.after(() => studio.close());
@@ -135,6 +173,83 @@ test('missing media probes keep the 404, report once per project, and leave the 
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(reported.map(entry => entry.code), ['MEDIA_PROBE_MISSING', 'MEDIA_PROBE_MISSING', 'HTTP_404', 'HTTP_503']);
   assert.deepEqual(bannerChecks, ['no996-diag', 'no996-diag']);
+});
+
+test('missing waveform 404s offer recovery for the active project without sending or replacing a draft', async (t) => {
+  const studio = await boot();
+  t.after(() => studio.close());
+  const page = await get(studio.origin, '/projects/project1');
+  const marker = page.body.indexOf('globalThis.__no996Diag)return');
+  assert.ok(marker > 0);
+  const script = page.body.slice(page.body.lastIndexOf('<script>', marker) + '<script>'.length, page.body.indexOf('</script>', marker));
+  const entries = [], banners = [], drafts = [], copied = [];
+  let editor;
+  class Element {
+    style = {};
+    children = [];
+    attrs = {};
+    setAttribute(name, value) { this.attrs[name] = value; }
+    append(...children) { for (const child of children) { child.parent = this; this.children.push(child); } }
+    querySelector(name) {
+      return this.children.find(child => Object.hasOwn(child.attrs, name.slice(1, -1))) || this.children.map(child => child.querySelector(name)).find(Boolean);
+    }
+    remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
+  }
+  const body = new Element();
+  const document = {
+    body, createElement: () => new Element(), querySelector: () => editor,
+    getElementById(id) { banners.push(id); return null; },
+  };
+  const window = {
+    document, location: { pathname: '/projects/project1' },
+    openfilmHost: { ask: draft => drafts.push(draft) },
+    navigator: { clipboard: { async writeText(text) { copied.push(text); } } },
+  };
+  let status = 404;
+  const sandbox = { Headers, URLSearchParams, window, document, console: { error() {} }, addEventListener() {}, setTimeout() {},
+    fetch: async (url, init) => {
+      if (url === '/__dsh/client-diag') { entries.push(JSON.parse(init.body)); return new Response(null, { status: 204 }); }
+      const path = new URL(url, 'http://local').searchParams.get('path');
+      return Response.json(status === 200 ? { peaks: [0.5] } : { error: path === 'unknown' ? 'project not found' : path + ' is not there' }, { status });
+    },
+  };
+  runInNewContext(script, sandbox);
+  const wave = '/api/projects/project1/media?what=wave&path=';
+  const first = wave + 'assets%2Faudio%2Fbgm-1202.wav';
+  const second = wave + 'assets%2Faudio%2Fsfx-1202.wav';
+  const waitUntil = async (check) => {
+    for (let n = 0; n < 80 && !check(); n++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(check());
+  };
+  for (const url of [first, first, second, second]) {
+    const response = await sandbox.fetch(url);
+    assert.equal(response.status, 404);
+    assert.match((await response.json()).error, /is not there/);
+  }
+  await waitUntil(() => body.children[0]?.querySelector('[data-media-paths]')?.textContent.includes('sfx-1202.wav'));
+  assert.deepEqual(entries.map(entry => entry.code), ['MEDIA_PROBE_MISSING']);
+  assert.equal(banners.length, 0);
+  assert.equal(body.children.length, 1);
+  const button = body.children[0].children.find(child => child.textContent === 'AI 帮我修');
+  button.onclick();
+  assert.equal(drafts.length, 1);
+  assert.ok(drafts[0].text.includes('"assets/audio/bgm-1202.wav"'));
+  assert.ok(drafts[0].text.includes('"assets/audio/sfx-1202.wav"'));
+  editor = { textContent: '我还没写完', querySelector: () => null };
+  button.onclick();
+  await waitUntil(() => copied.length === 1);
+  assert.equal(drafts.length, 1, 'the existing draft is not overwritten');
+  await sandbox.fetch(wave + 'unknown');
+  await waitUntil(() => banners.length === 1);
+  assert.equal(entries.at(-1).code, 'HTTP_404');
+  status = 200;
+  await sandbox.fetch(first);
+  await sandbox.fetch(second);
+  assert.equal(body.children.length, 0);
+  window.location.pathname = '/projects/project2';
+  sandbox.__no996SyncMissingMedia();
+  button.onclick();
+  assert.equal(drafts.length, 1, 'a stale button cannot draft into another project');
 });
 
 test('a refused fullscreen becomes an in-place zoom instead of an error', async (t) => {

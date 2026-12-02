@@ -18,7 +18,8 @@ import {
 import { createToolInstaller } from '../tools/tool-installer.mjs';
 import { augmentPath } from '../host/download-sources.mjs';
 import { applyStudioLibraryPatch } from './studio-library-patch.mjs';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { readFilmFile } from '../../vendor/film-doc.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
@@ -43,6 +44,7 @@ import { createDshAskAgent } from '../host/dsh-ai.mjs';
 import { reportPresetStatus } from '../host/preset-report.mjs';
 import { createGuideTool } from '../tools/guide-tool.mjs';
 import { createStoryboardTool } from '../tools/storyboard-tool.mjs';
+import { createTemplateTool } from '../tools/template-tool.mjs';
 import { createBrandTool } from '../tools/brand-tool.mjs';
 import { createLocalTemplateStore } from '../official/local-template-store.mjs';
 import { createTemplateRecipeRpc, RECIPE_RPC_CHANNELS } from './template-recipe-rpc.mjs';
@@ -77,6 +79,7 @@ import { createOfficialChatRpc } from '../official/official-chat-rpc.mjs';
 import { createOfficialEventHub } from '../official/official-event-hub.mjs';
 import { createOfficialApprovals } from '../official/official-approvals.mjs';
 import { createDshNativeAgentService } from '../native/dsh-native-agent-service.mjs';
+import { starterPromptsFor } from '../native/starter-prompts.mjs';
 import { createDshSessionStore } from '../native/dsh-session-store.mjs';
 import { createEditingPrefs } from '../project/editing-prefs.mjs';
 import { createProjectTrash } from '../project/project-trash.mjs';
@@ -1032,6 +1035,20 @@ export function createStudioController(ctx, createProxy, {
       unarchive: async projectId => { const current = await archiveState(projectId); await archive.unarchive(current.sessionId); },
       // The trace tab's reading: what this turn called and what came back.
       turnLog: turnLogOf,
+      // Openers for an empty conversation: only public project facts (clips,
+      // storyboard) decide, and only the ids cross the wire.
+      starters: async projectId => {
+        const path = await projectPathOf(projectId);
+        if (!path) return [];
+        try {
+          const film = readFilmFile(readFileSync(join(path, 'film.html'), 'utf8'));
+          const clips = (film?.doc?.tracks ?? []).flatMap(track => track.clips ?? []).filter(clip => !clip.disabled);
+          return starterPromptsFor({
+            hasClips: clips.length > 0,
+            hasStoryboard: existsSync(join(path, '.film', 'storyboard.json')),
+          });
+        } catch { return []; }
+      },
       // A degraded optional surface (the thinking menu) says why here instead of
       // raising a 503 the person has to read.
       log: (event, fields) => { void log.info(event, fields); },
@@ -1240,6 +1257,7 @@ export function createStudioController(ctx, createProxy, {
     // Plan before cutting: the storyboard is the contract the timeline follows, and
     // "from-script" turns a transcript into shots on sentence boundaries.
     createStoryboardTool({ isProjectAgent, projectOf: projectOfAgent }),
+    createTemplateTool({ isProjectAgent, store: localTemplates }),
     createBrandTool({ isProjectAgent, projectOf: projectOfAgent, verifyProject: verifyOfficialProject }),
     createGetTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp, prepareVoice: voiceSettings.prepare }),
 
@@ -1444,7 +1462,7 @@ export function createStudioController(ctx, createProxy, {
           return { version: 1, providers: [{ id: 'no996', name: '不加班', models: [{ id: 'workbench-tts', name: '不加班配音' }] }], voices: [] };
         }
       },
-      ...(officialShell ? { officialRpc, authorizeOfficialProject, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open } : {}),
+      ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open } : {}),
     })).then(async next => {
       if (!next || typeof next.bootstrap !== 'function' || typeof next.close !== 'function' || typeof next.editorOrigin !== 'string' || disposed) {
         await next?.close?.();
@@ -1691,7 +1709,7 @@ export function createStudioController(ctx, createProxy, {
             return { version: 1, providers: [{ id: 'no996', name: '不加班', models: [{ id: 'workbench-tts', name: '不加班配音' }] }], voices: [] };
           }
         },
-        ...(officialShell ? { officialRpc, authorizeOfficialProject, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open } : {}),
+        ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open } : {}),
       };
     };
   }
