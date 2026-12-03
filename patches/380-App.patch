@@ -1,0 +1,62 @@
+diff --git a/packages/openfilm/studio/ui/src/App.tsx b/packages/openfilm/studio/ui/src/App.tsx
+index e4c854c..99f255c 100644
+--- a/packages/openfilm/studio/ui/src/App.tsx
++++ b/packages/openfilm/studio/ui/src/App.tsx
+@@ -14,6 +14,7 @@ import { useT } from './i18n';
+ import { ProjectPage } from './components/ProjectPage';
+ import { BrandLoadingScreen } from './components/BrandLoadingScreen';
+ import { ProjectsPopover } from './components/ProjectsLibrary';
++import { VisionUpgradeNotice } from './components/VisionUpgradeNotice';
+ import { DesktopHome } from './shell/desktop-home';
+ import { studioHost } from './lib/host';
+ import { go } from './lib/navigate';
+@@ -29,7 +30,7 @@ export function App() {
+   /* the app's tabs, when Studio is a tab of an app's window */
+   const tabs = studioHost?.tabs ?? null;
+   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
+-  const [path, setPath] = useState(location.pathname);
++  const [path, setPath] = useState(() => location.pathname + location.search);
+ 
+   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
+   useEffect(() => { sourcesApi.preload(); }, []);
+@@ -43,9 +44,12 @@ export function App() {
+     }
+   }, [librariesOn]);
+   const id = projectIn(path);
++  /* Explicit library / login-preview home: stay on the projects window even when a recent project exists. */
++  const homeParams = new URLSearchParams(path.includes('?') ? path.slice(path.indexOf('?')) : location.search);
++  const forceLibrary = !id && (homeParams.get('library') === '1' || homeParams.get('loginPreview') === '1');
+ 
+   useEffect(() => {
+-    const onPop = () => setPath(location.pathname);
++    const onPop = () => setPath(location.pathname + location.search);
+     window.addEventListener('popstate', onPop);
+     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
+     const stop = listen('events', (event) => {
+@@ -61,6 +65,8 @@ export function App() {
+   const [none, setNone] = useState(false);
+   useEffect(() => {
+     if (id || tabs) return;
++    /* Explicit library / login-preview home: stay on the projects window even when a recent project exists. */
++    if (forceLibrary) { setNone(true); return; }
+     let alive = true;
+     /* the list not read (refused, or no answer in time): the Projects window, which says so and tries again */
+     void within(api.projects(), LIST_WAIT_MS).then((projects) => {
+@@ -70,7 +76,7 @@ export function App() {
+       else setNone(true);
+     }, () => { if (alive) setNone(true); });
+     return () => { alive = false; setNone(false); };
+-  }, [id]);
++  }, [id, forceLibrary]);
+ 
+   const page = id ? <ProjectPage key={id} projectId={id} />
+     : tabs ? <DesktopHome />
+@@ -80,7 +86,7 @@ export function App() {
+           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
+         </div>
+       );
+-  return <>{page}<ConnectionNotice /><WhatsNew /></>;
++  return <>{page}<ConnectionNotice /><WhatsNew /><VisionUpgradeNotice /></>;
+ }
+ 
+ /**

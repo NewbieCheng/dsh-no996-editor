@@ -104,7 +104,7 @@ async function fetchMarketZip(url, expectedSha256, fetchImpl) {
   return bytes;
 }
 
-export function createTemplateRecipeRpc({ store, preferences, verifyProject, projectParent, createProject, drawCover, fetchImpl = globalThis.fetch }) {
+export function createTemplateRecipeRpc({ store, preferences, verifyProject, projectParent, createProject, drawCover, fetchImpl = globalThis.fetch, now = Date.now }) {
   const pending = new Map();
   return async (channel, payload, projectContext) => {
     if (channel === 'template:local-list') return { templates: await store.list() };
@@ -249,13 +249,16 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       });
       const brand = await readProjectBrand(root).catch(() => null);
       const previewToken = randomBytes(18).toString('hex');
-      for (const [key, value] of pending) if (value.expiresAt <= Date.now()) pending.delete(key);
+      const timestamp = now();
+      for (const [key, value] of pending) if (value.expiresAt <= timestamp) pending.delete(key);
       if (pending.size >= 8) throw bad('RECIPE_PREVIEW_BUSY');
-      pending.set(previewToken, { projectId: project.projectId, hash, expiresAt: Date.now() + 5 * 60_000 });
+      pending.set(previewToken, { projectId: project.projectId, hash, expiresAt: timestamp + 5 * 60_000 });
       return { projectId: project.projectId, previewToken, canvas: film.doc.stage, clips, brand: brand?.mode === 'snapshot' && brand.enabled ? { name: brand.name, placement: brand.placement, hasLogo: Boolean(brand.logo) } : null };
     }
     const expected = pending.get(payload?.previewToken);
-    if (!expected || expected.projectId !== project.projectId || expected.hash !== hash) throw bad('RECIPE_PREVIEW_STALE');
+    const expired = expected && expected.expiresAt <= now();
+    if (expired) pending.delete(payload.previewToken);
+    if (!expected || expired || expected.saving || expected.projectId !== project.projectId || expected.hash !== hash) throw bad('RECIPE_PREVIEW_STALE');
     const selected = payload.selected;
     if (!Array.isArray(selected) || !selected.length || selected.length > 32 || new Set(selected).size !== selected.length || selected.some(id => typeof id !== 'string')) throw bad('RECIPE_SELECTION');
     if (typeof payload.title !== 'string' || !payload.title.trim() || payload.title.length > 80 || typeof payload.description !== 'string' || payload.description.length > 400) throw bad('RECIPE_INPUT');
@@ -265,12 +268,20 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       const draft = suggestFromRecipe(base, { title: payload.title.trim(), description: payload.description.trim() });
       return { slots: draft.recipe.slots, sections: draft.sections, notRecoverable: draft.notRecoverable };
     }
+    // Lock this token while reading; a pre-write failure is safe to retry, but a
+    // store failure may have committed and must never silently create a duplicate.
+    expected.saving = true;
+    let recipe;
+    try {
+      const base = await extractRecipe({ film, projectPath: root, selected, title: payload.title.trim(), description: payload.description.trim(),
+        readLocal: projectReader(root), brand: payload.includeBrand === true ? await readProjectBrand(root) : null, bgm: await selectedBgm(film, root, payload) });
+      const draft = suggestFromRecipe(base, { title: payload.title.trim(), description: payload.description.trim() });
+      recipe = { ...draft.recipe, [RECIPE_ASSET_BYTES]: base[RECIPE_ASSET_BYTES] };
+    } catch (error) {
+      expected.saving = false;
+      throw error;
+    }
     pending.delete(payload.previewToken);
-    const base = await extractRecipe({ film, projectPath: root, selected, title: payload.title.trim(), description: payload.description.trim(),
-      readLocal: projectReader(root), brand: payload.includeBrand === true ? await readProjectBrand(root) : null, bgm: await selectedBgm(film, root, payload) });
-    // Every saved template carries the slots its own structure proves.
-    const draft = suggestFromRecipe(base, { title: payload.title.trim(), description: payload.description.trim() });
-    const recipe = { ...draft.recipe, [RECIPE_ASSET_BYTES]: base[RECIPE_ASSET_BYTES] };
     await store.save(recipe);
     return { id: recipe.id, scenes: recipe.scenes.length, assets: recipe.assets.length, slots: recipe.slots.length };
   };

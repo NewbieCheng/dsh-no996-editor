@@ -56,6 +56,34 @@ test('the settings section factory builds a component without a browser', () => 
   assert.equal(typeof injectSettingsCss, 'function');
 });
 
+test('settings show No996 branding instead of exposing legacy identifiers', () => {
+  const data = {
+    preset: { id: 'openfilm-video-editing', ok: true },
+    skills: { isolated: [{ id: 'openfilm-director', name: 'openfilm-director', description: 'OpenFilm 导演说明' }] },
+    tools: [{ name: 'openfilm_frame', description: 'OpenFilm 抽帧说明' }],
+  };
+  let suppliedData = false;
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState(initial) {
+      const value = suppliedData ? initial : data;
+      suppliedData = true;
+      return [value, () => {}];
+    },
+    useEffect: () => {},
+    useCallback: fn => fn,
+  };
+  const view = JSON.stringify(createNo996SettingsSection(React)());
+  assert.match(view, /不加班剪辑预设/);
+  assert.match(view, /不加班内置技能（1）/);
+  assert.match(view, /不加班 · 剪辑导演/);
+  assert.match(view, /不加班剪辑工具（1）/);
+  assert.match(view, /no996_frame/);
+  assert.doesNotMatch(view, /openfilm/i);
+  assert.equal(data.preset.id, 'openfilm-video-editing');
+  assert.equal(data.tools[0].name, 'openfilm_frame');
+});
+
 test('styles go through the document, never through ctx.styles', () => {
   assert.doesNotMatch(codeOf('src/ui/settings-section.mjs'), /ctx\.styles/);
   assert.doesNotMatch(codeOf('src/ui/settings-section.mjs'), /createPortal|react-dom/);

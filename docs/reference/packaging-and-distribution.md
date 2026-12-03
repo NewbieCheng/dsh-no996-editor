@@ -2,13 +2,15 @@
 id: reference-packaging-and-distribution
 reader: 打包发布者、排查坏包或跨平台环境问题的开发者
 fact-source: package.json, scripts/build-official-shell.mjs, scripts/release-check.mjs, src/host/download-sources.mjs, src/host/download-stall.mjs, src/tools/tool-installer.mjs, cordis.patch.yml
-checked: 0.22.0
+checked: 0.24.0
 rot-if: 修改 bundledDependencies/optionalDependencies、打包脚本、下载源或跨平台工具配置
 -->
 
 # 打包、分发与跨平台环境保障
 
 本文说明 OpenFilm 源码如何构建进插件包、发布包如何避免缺依赖变成"坏包"，以及 FFmpeg / SenseVoice 模型的多源切换与 Windows / macOS 适配边界。
+
+0.24.0/npm 主包实测、用户兼容与后续开发要求见[包体与升级指南](../topics/package-size-plan.md)。
 
 **安装 / 更新 / 发版步骤**不在这里——只认 [`playbooks/publish.md`](../playbooks/publish.md)。
 
@@ -33,7 +35,7 @@ rot-if: 修改 bundledDependencies/optionalDependencies、打包脚本、下载�
 
 | 类别 | 包含项 | 分发方式 | 说明 |
 |---|---|---|---|
-| 核心运行引擎与契约 | `openfilm@0.4.0`、`zod` | `bundledDependencies` | 随包内置，用户装插件时无需再拉这两个 npm 包 |
+| 核心运行引擎与契约 | `openfilm@0.5.2`、`playwright-core@1.64.1`、`zod` | `bundledDependencies` | 随包内置，用户装插件时无需再拉这两个 npm 包 |
 | 可复用创作包 | `packages/no996-scene-kit`、`packages/no996-motion-runtime` | 主包 `files` 携带源码与浏览器产物 | 模板构建使用同一实现；当前未作为独立 npm 包发布 |
 | 插件壳与预设资产 | `index.js`、`client.js`、`src/`、`vendor/official-shell/ui/`、`vendor/templates/`、`vendor/providers/no996/`、`skills/`、`assets/`、`locale/`、`cordis.patch.yml` | `package.json` `files` | `vendor/official-shell/ui/` 带 `manifest.json` sha256 校验 |
 | 媒体与本地语音原生包 | `ffmpeg-static`、`ffprobe-static`、`sherpa-onnx-node` | `optionalDependencies` | 设为可选依赖，防止某平台缺少预编译二进制时阻塞整个插件安装 |
@@ -46,7 +48,7 @@ rot-if: 修改 bundledDependencies/optionalDependencies、打包脚本、下载�
 
 | 资源 | 探测顺序 | 自动切换下载源 | 保护机制 |
 |---|---|---|---|
-| **FFmpeg / FFprobe** | 1. 随包 `ffmpeg-static` / `ffprobe-static`<br>2. 系统已装（Windows: WinGet / Scoop / Chocolatey；macOS: `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin`）<br>3. `$DSH_HOME` 私有工具目录 | 国内镜像 `npmmirror` → 官方源 `github` / `npm` | `download-stall.mjs` 连接/空闲卡死看门狗，超时自动中断并切换备用源 |
+| **FFmpeg / FFprobe** | 1. 目标平台安装的可选依赖 `ffmpeg-static` / `ffprobe-static`<br>2. 系统已装（Windows: WinGet / Scoop / Chocolatey；macOS: `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin`）<br>3. `$DSH_HOME` 私有工具目录 | 国内镜像 `npmmirror` → 官方源 `github` / `npm` | `download-stall.mjs` 连接/空闲卡死看门狗，超时自动中断并切换备用源 |
 | **SenseVoice 口播模型**（约 228 MB） | `$DSH_HOME` 本地模型目录 | 国内镜像 `hf-mirror` → 官方 `huggingface`（支持 `NO996_OPENFILM_ASR_BASE_URL` 覆盖） | 未下载时不阻塞其余所有剪辑与对话功能 |
 
 ## 4. Windows 与 macOS 适配边界

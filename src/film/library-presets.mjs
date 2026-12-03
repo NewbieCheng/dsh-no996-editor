@@ -8,7 +8,8 @@
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { offlineAssetLibrary } from './offline-asset-store.mjs';
 
 const require = createRequire(import.meta.url);
 const LOOK_FILTER_ID = 'openfilm-look';
@@ -21,10 +22,22 @@ const lerp = (a, b, k) => a + (b - a) * k;
 
 let cachedLibraryModule;
 
+/** Use the packaged offline catalog with the unmodified 0.5.2 kernel. The
+ * upstream override is Host configuration; never accept it from a request. */
+export function configureOfflineLibrary() {
+  if (require('openfilm/package.json').version !== '0.5.2') return;
+  const bundled = fileURLToPath(new URL('../../vendor/openfilm-offline-library/', import.meta.url));
+  // A lightweight build uses the kernel's own library rather than pointing
+  // it at a nonexistent bundled catalog.
+  const library = offlineAssetLibrary() ?? (existsSync(join(bundled, 'index.json')) ? bundled : undefined);
+  if (library) process.env.OPENFILM_BUILT_IN_LIBRARY ??= library;
+}
+
 /** Resolve the pinned `openfilm` server library module (`studio/server/library.mjs`). */
 export async function loadBuiltInLibraryModule() {
   if (cachedLibraryModule !== undefined) return cachedLibraryModule;
   try {
+    configureOfflineLibrary();
     const pkg = dirname(require.resolve('openfilm/package.json'));
     const mod = await import(pathToFileURL(join(pkg, 'studio', 'server', 'library.mjs')).href);
     cachedLibraryModule = typeof mod.libraryIndex === 'function' ? mod : null;

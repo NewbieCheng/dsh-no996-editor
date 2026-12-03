@@ -36,6 +36,20 @@ test('the key and the query travel, and JSON comes back parsed', async () => {
   assert.equal(calls[0].init.redirect, 'error');
 });
 
+test('0.5.2 sends film mutations and export status to the film plugin only', async () => {
+  const { http, calls } = client(() => respond({ ok: true }), { studio: async () => ({ origin, key: 'secret-key', version: '0.5.2' }) });
+  await http.post('/api/projects/film123/edit', { body: { ops: [] } });
+  await http.get('/api/projects/film123/exports', { query: { view: 'queue' } });
+  await http.del('/api/projects/film123/exports/job');
+  await http.get('/api/projects/film123/media');
+  assert.deepEqual(calls.map(({ url, init }) => [init.method, new URL(url).pathname, new URL(url).search]), [
+    ['POST', '/api/plugins/film/projects/film123/edit', ''],
+    ['GET', '/api/plugins/film/projects/film123/exports', '?view=queue'],
+    ['DELETE', '/api/plugins/film/projects/film123/exports/job', ''],
+    ['GET', '/api/projects/film123/media', ''],
+  ]);
+});
+
 test('a POST carries a JSON body only when there is one', async () => {
   const { http, calls } = client(() => respond({ ok: true }));
   await http.post('/api/get', { body: { verb: 'tts', args: {} } });

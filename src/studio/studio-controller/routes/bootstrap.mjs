@@ -62,7 +62,7 @@ export function createBootstrapRoute({
         // OFFICIAL_SHELL_UNAVAILABLE belongs here: it is the one failure a person can
         // act on (the bundled shell does not match the pinned OpenFilm kernel), and
         // without it the log only ever said "OTHER".
-        const allowed = ['STUDIO_START', 'STUDIO_CLOSE', 'STUDIO_DEPENDENCY', 'OFFICIAL_SHELL_UNAVAILABLE', 'STUDIO_PROXY_LISTEN_FAILED'];
+        const allowed = ['STUDIO_START', 'STUDIO_CLOSE', 'STUDIO_DEPENDENCY', 'OFFICIAL_SHELL_UNAVAILABLE', 'STUDIO_PROXY_LISTEN_FAILED', 'RESTART_REQUIRED'];
         const code = allowed.includes(error?.code) ? error.code : 'OTHER';
         const traceId = code === 'STUDIO_PROXY_LISTEN_FAILED' && /^bind-[0-9a-f]{8}$/.test(error.traceId) ? error.traceId : '';
         log.warn('bootstrap-failed', { stage, code, desktop, ...(traceId ? { traceId } : {}), ms: Date.now() - bootStarted });

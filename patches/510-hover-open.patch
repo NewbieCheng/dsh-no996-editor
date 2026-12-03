@@ -1,0 +1,41 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/hover-open.ts b/packages/openfilm/studio/ui/src/lib/hover-open.ts
+index f1e86ab..bd64f06 100644
+--- a/packages/openfilm/studio/ui/src/lib/hover-open.ts
++++ b/packages/openfilm/studio/ui/src/lib/hover-open.ts
+@@ -10,11 +10,13 @@ const readDocked = () => { try { return localStorage.getItem(DOCKED_KEY) === '1'
+ const keepDocked = (docked: boolean) => { try { localStorage.setItem(DOCKED_KEY, docked ? '1' : '0'); } catch { /* private window */ } };
+ const CLOSE_MS = 220;
+ 
+-export function useHoverOpen() {
++export function useHoverOpen(opts?: { disabled?: boolean }) {
++  const disabled = opts?.disabled === true;
+   const corner = React.useRef<HTMLDivElement>(null);
+   const trigger = React.useRef<HTMLButtonElement>(null);
+   const drawer = React.useRef<HTMLElement>(null);
+-  const [mode, setMode] = React.useState<'preview' | 'docked' | null>(() => (readDocked() ? 'docked' : null));
++  // 不加班工作台（DSH 嵌入）：侧边收缩栏直接不要，始终收起，不读历史 docked。
++  const [mode, setMode] = React.useState<'preview' | 'docked' | null>(() => (disabled || !readDocked() ? null : 'docked'));
+   /* docked or put away in another project's page: the same here */
+   React.useEffect(() => {
+     const sync = (event: StorageEvent) => {
+@@ -43,10 +45,12 @@ export function useHoverOpen() {
+     setMode(previous => previous === 'preview' ? null : previous);
+   }, [clear]);
+   const showPreview = () => {
++    if (disabled) return;
+     clear();
+     setMode(previous => previous ?? 'preview');
+   };
+   const toggle = () => {
++    if (disabled) return;
+     keepDocked(!docked);
+     if (docked) dismiss();
+     else {
+@@ -55,6 +59,7 @@ export function useHoverOpen() {
+     }
+   };
+   const hover = (event: React.PointerEvent) => {
++    if (disabled) return;
+     if (event.pointerType !== 'mouse' || event.buttons || open || hoverSuppressed.current || timer.current !== null) return;
+     timer.current = window.setTimeout(() => {
+       timer.current = null;

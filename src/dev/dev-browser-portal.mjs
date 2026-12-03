@@ -19,10 +19,10 @@ function writeJson(res, status, cors, bodyObj) {
 }
 
 function loadingHtml() {
-  return '<!doctype html><meta charset="utf-8"><title>正在启动 OpenFilm Studio (Dev)…</title>'
+  return '<!doctype html><meta charset="utf-8"><title>正在启动不加班剪辑台 (Dev)…</title>'
     + '<meta http-equiv="refresh" content="1">'
     + '<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#141414;color:#e5e5e5;font:14px/1.6 system-ui,sans-serif}</style>'
-    + '<div>正在连接 DSH OpenFilm Studio，页面将在就绪后自动进入…</div>'
+    + '<div>正在连接不加班剪辑台，页面将在就绪后自动进入…</div>'
     + '<script>setTimeout(function(){location.reload()},700);</script>';
 }
 
@@ -238,7 +238,7 @@ export async function startDevBrowserPortal({
           return;
         }
         res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
-          .end('DSH OpenFilm Studio is starting…');
+          .end('不加班剪辑台正在启动…');
         return;
       }
 

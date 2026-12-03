@@ -1,0 +1,13 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/host.ts b/packages/openfilm/studio/ui/src/lib/host.ts
+index d645d38..e09950c 100644
+--- a/packages/openfilm/studio/ui/src/lib/host.ts
++++ b/packages/openfilm/studio/ui/src/lib/host.ts
+@@ -113,6 +113,8 @@ export interface StudioHost {
+    * (the examples' "Explain how it's made"). Sent only when the person sends it.
+    */
+   ask?: (request: { text: string; refs: Reference[] }) => void;
++  /** DSH-only: place a cover request as an authorized draft, never send it. */
++  askCover?: (request: { projectId: string; text: string; signal?: AbortSignal }) => Promise<boolean>;
+   /**
+    * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
+    * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside

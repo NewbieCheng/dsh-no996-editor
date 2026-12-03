@@ -1,0 +1,28 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx b/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
+index ca59f44..93a54be 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
+@@ -45,7 +45,7 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
+   );
+   return (
+     <nav className={styles.side} aria-label={t('projects.sideProjects')}>
+-      {showAccount && <AccountCard />}
++      {showAccount && !studioHost?.no996 && <AccountCard />}
+       <div className={styles.group}>
+         {row(<House {...ICON} />, t('projects.sideProjects'))}
+       </div>
+@@ -59,8 +59,12 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
+       </div>
+       <div className={styles.foot}>
+         {studioHost ? null : <DesktopCard />}
+-        <NewsCard />
+-        <VersionCard />
++        {studioHost?.no996 ? (
++          <button type="button" className={styles.versionButton} onClick={showWhatsNew}>
++            <strong>{language.startsWith('zh') ? '不加班工作台' : 'No996 Studio'}</strong>
++            <small>{t('projects.versionNotes')}</small>
++          </button>
++        ) : <><NewsCard /><VersionCard /></>}
+       </div>
+     </nav>
+   );

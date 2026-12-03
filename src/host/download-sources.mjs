@@ -105,12 +105,12 @@ export function knownBinaryDirs(platform = process.platform, env = process.env) 
 }
 
 /** Put those directories in front of this process's PATH, once. */
-export function augmentPath({ platform = process.platform, env = process.env } = {}) {
+export function augmentPath({ platform = process.platform, env = process.env, first = [] } = {}) {
   const current = String(env.PATH ?? env.Path ?? '');
   const parts = current.split(platform === 'win32' ? ';' : ':').filter(Boolean);
   const missing = knownBinaryDirs(platform, env).filter(dir => !parts.includes(dir));
-  if (missing.length === 0) return false;
-  const next = [...missing, ...parts].join(platform === 'win32' ? ';' : ':');
+  if (missing.length === 0 && first.length === 0) return false;
+  const next = [...new Set([...first, ...missing, ...parts])].join(platform === 'win32' ? ';' : ':');
   if (platform === 'win32') env.Path = next; else env.PATH = next;
   return true;
 }

@@ -1,0 +1,106 @@
+diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
+index c15006b..8f5eb10 100644
+--- a/apps/desktop/chat/src/lib/local-agent-run.ts
++++ b/apps/desktop/chat/src/lib/local-agent-run.ts
+@@ -605,6 +605,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+   );
+ }
+ 
++export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
++export type WorkPhase = 'chat' | 'design' | 'produce';
++export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
++
++const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
++const workModeByKey = new Map<string, WorkModeState>();
++const modeListeners = new Set<() => void>();
++const tellMode = () => { for (const listener of modeListeners) listener(); };
++
++function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
++  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' ? raw.mode : 'auto';
++  const effective: WorkPhase = raw?.effective === 'design' || raw?.effective === 'produce' || raw?.effective === 'chat'
++    ? (mode === 'auto' ? raw.effective : mode)
++    : (mode === 'auto' ? 'chat' : mode);
++  const autoExport = raw?.autoExport === true;
++  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
++  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
++  return { mode, effective, autoExport, reason, updatedAt };
++}
++
++function recordWorkMode(key: string, raw: Partial<WorkModeState> | undefined): void {
++  if (!key || !raw) return;
++  workModeByKey.set(key, normalizeWorkMode(raw));
++  tellMode();
++}
++
++export function useAgentWorkMode(projectId: string, conversation: string, agent: LocalAgentId): WorkModeState {
++  return React.useSyncExternalStore(
++    (listener) => { modeListeners.add(listener); return () => { modeListeners.delete(listener); }; },
++    () => {
++      const session = sessions.get(`${projectId}:${conversation}:${agent}`);
++      return (session ? workModeByKey.get(session.key) : undefined) ?? DEFAULT_WORK_MODE;
++    },
++    () => DEFAULT_WORK_MODE,
++  );
++}
++
++export async function setAgentWorkMode(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  mode: WorkMode,
++): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption) return null;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!target) {
++    return null;
++  }
++  const prev = workModeByKey.get(target.key);
++  const optimistic = normalizeWorkMode({
++    mode,
++    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode,
++    autoExport: prev?.autoExport ?? false,
++    updatedAt: Date.now(),
++  });
++  workModeByKey.set(target.key, optimistic);
++  tellMode();
++  const res = await bridge.setOption(target.key, 'work_mode', mode).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (res?.ok && settled) {
++    const normalized = normalizeWorkMode(settled);
++    workModeByKey.set(target.key, normalized);
++    tellMode();
++    return normalized;
++  }
++  return optimistic;
++}
++
++export async function setAgentAutoExport(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  autoExport: boolean,
++): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption) return null;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!target) return null;
++  const prev = workModeByKey.get(target.key) ?? DEFAULT_WORK_MODE;
++  const optimistic = normalizeWorkMode({ ...prev, autoExport, updatedAt: Date.now() });
++  workModeByKey.set(target.key, optimistic);
++  tellMode();
++  const res = await bridge.setOption(target.key, 'work_mode', { autoExport }).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (res?.ok && settled) {
++    const normalized = normalizeWorkMode(settled);
++    workModeByKey.set(target.key, normalized);
++    tellMode();
++    return normalized;
++  }
++  return optimistic;
++}
+ /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
+    command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
+    as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with

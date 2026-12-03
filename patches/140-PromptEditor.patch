@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx b/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
-index 011d900..9f06417 100644
+index 91081bc..c8aee6e 100644
 --- a/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
 +++ b/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
 @@ -15,6 +15,7 @@ import {
@@ -10,30 +10,18 @@ index 011d900..9f06417 100644
    $isRangeSelection,
    $isTextNode,
    $nodesOfType,
-@@ -33,7 +34,7 @@ import {
-   PromptReferenceContext,
-   PromptReferenceNode,
- } from './PromptReferenceNode';
--import { MentionMenuPlugin, type MentionMenuConfig } from './MentionMenuPlugin';
-+import { MentionMenuPlugin, suppressNextMention, type MentionMenuConfig } from './MentionMenuPlugin';
- import { $edgeCharacter, MovePillsPlugin, placeAtPoint } from './MovePillsPlugin';
- import { spacesAroundPill } from './pill-spacing';
- import type { PromptPillCard } from './PromptPill';
-@@ -63,6 +64,13 @@ export interface PromptEditorHandle {
+@@ -63,6 +64,10 @@ export interface PromptEditorHandle {
    removeReference: (id: string) => void;
    /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
    insertText: (text: string) => void;
-+  /**
-+   * Appends dictated text safely to the end of the live Lexical tree without
-+   * altering existing words, pills, or line breaks, waiting for any active IME
-+   * composition to finish, adding smart ASCII spacing, and committing as its
-+   * own discrete undo step. Never triggers `@`/`/` mention menus.
-+   */
++  /** Insert external draft text without overwriting existing text or moving browser focus. */
++  appendExternalDraft: (text: string, allowAppend: boolean) => 'inserted' | 'occupied' | 'unavailable';
++  /** Append recognized dictation text at the end (queued while composing). */
 +  appendDictation: (text: string) => void;
    /** Replaces everything with this text (with markers); pass an empty string to clear. */
-   setText: (text: string) => void;
+   setText: (text: string, references?: readonly PromptReference[]) => void;
    clear: () => void;
-@@ -450,6 +458,54 @@ const HandlePlugin = React.forwardRef<
+@@ -450,9 +455,83 @@ const HandlePlugin = React.forwardRef<
  >(
    function HandlePlugin({ lookupRef, autoFocus }, ref) {
      const [editor] = useLexicalComposerContext();
@@ -43,7 +31,6 @@ index 011d900..9f06417 100644
 +    const flushDictation = React.useCallback((raw: string) => {
 +      const cleaned = raw.trim();
 +      if (!cleaned) return;
-+      suppressNextMention(editor);
 +      editor.update(() => {
 +        const root = $getRoot();
 +        let lastChild = root.getLastChild();
@@ -88,11 +75,25 @@ index 011d900..9f06417 100644
  
      React.useImperativeHandle(ref, () => ({
        focus: () => editor.focus(),
-@@ -487,7 +543,15 @@ const HandlePlugin = React.forwardRef<
-         });
-         editor.focus();
-       },
--    }), [editor, lookupRef]);
++      appendExternalDraft: (text, allowAppend) => {
++        if (typeof text !== 'string' || !text.trim() || text.length > 4000 || editor.isComposing()) return 'unavailable';
++        let result: 'inserted' | 'occupied' = 'occupied';
++        editor.update(() => {
++          const root = $getRoot();
++          const occupied = !!root.getTextContent().trim();
++          if (occupied && !allowAppend) return;
++          const last = root.getLastChild();
++          const paragraph = $isParagraphNode(last) ? last : $createParagraphNode();
++          if (!paragraph.isAttached()) root.append(paragraph);
++          if (occupied) { paragraph.append($createLineBreakNode()); paragraph.append($createLineBreakNode()); }
++          text.trim().split('\n').forEach((line, index) => {
++            if (index) paragraph.append($createLineBreakNode());
++            if (line) paragraph.append($createTextNode(line));
++          });
++          result = 'inserted';
++        }, { discrete: true, tag: 'skip-dom-selection' });
++        return result;
++      },
 +      appendDictation: (text) => {
 +        if (typeof text !== 'string' || !text.trim()) return;
 +        if (composingRef.current || editor.isComposing()) {
@@ -101,7 +102,6 @@ index 011d900..9f06417 100644
 +        }
 +        flushDictation(text);
 +      },
-+    }), [editor, lookupRef, flushDictation]);
- 
-     React.useEffect(() => {
-       if (autoFocus) editor.focus();
+       setText: (text, references) => {
+         const given = new Map(references?.map((reference) => [reference.id, reference]));
+         editor.update(() => $renderValue(text, (id) => given.get(id) ?? lookupRef.current(id), true));

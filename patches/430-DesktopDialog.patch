@@ -1,0 +1,15 @@
+diff --git a/packages/openfilm/studio/ui/src/components/DesktopDialog.tsx b/packages/openfilm/studio/ui/src/components/DesktopDialog.tsx
+index 5aba122..b195f46 100644
+--- a/packages/openfilm/studio/ui/src/components/DesktopDialog.tsx
++++ b/packages/openfilm/studio/ui/src/components/DesktopDialog.tsx
+@@ -31,8 +31,8 @@ const FEATURES: { key: string; icon: React.ReactNode; fresh?: boolean }[] = [
+ /* the browser and the app side by side: the browser has the first alone */
+ const COMPARE = ['edit', 'chat', 'community', 'library', 'benches', 'projects', 'engine', 'setup'] as const;
+ const COMPARE_COLUMNS: React.CSSProperties = { gridTemplateColumns: 'minmax(0, 1fr) 72px 72px' };
+-/** The brand's colours as a fill, with the dark ink that reads on them (the New mark; the browser's way to the app). */
+-export const BRAND_FILL: React.CSSProperties = { background: 'linear-gradient(90deg, var(--brand-wind-from), var(--brand-wind-to))', color: '#06231a' };
++/** 不加班品牌填充：橙色渐变 + 白字（替换上游绿青品牌色）。 */
++export const BRAND_FILL: React.CSSProperties = { background: 'linear-gradient(90deg, #ff6400, #ff8a00)', color: '#fff' };
+ 
+ /** The agents it finds on the computer, by their marks (Codex's is OpenAI's). */
+ const AGENTS: { id: string; name: string }[] = [

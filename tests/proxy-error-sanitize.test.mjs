@@ -94,6 +94,45 @@ test('the project conversation is stopped before Studio is asked to delete', asy
   assert.deepEqual(order, ['hook:abc123', 'upstream']);
 });
 
+test('actionable recipe validation errors are scoped and do not expose raw exceptions', async (t) => {
+  const studio = await boot(() => {}, { officialRpc: async (channel, payload) => {
+    throw Object.assign(new Error('private path and token'), { code: payload.code });
+  } });
+  t.after(() => studio.close());
+  const send = (channel, code) => fetch(studio.origin + '/__dsh/official-rpc', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: studio.origin, 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ channel, payload: { projectId: 'film123', code } }),
+  });
+  for (const code of ['RECIPE_TOO_MANY_SLOTS', 'RECIPE_PREVIEW_STALE', 'RECIPE_KIND']) {
+    const response = await send('template:recipe-save', code);
+    assert.equal(response.status, 422);
+    const body = await response.text();
+    assert.match(body, new RegExp('^' + code));
+    assert.doesNotMatch(body, /private|token/);
+  }
+  assert.equal((await send('agent:prompt', 'RECIPE_TOO_MANY_SLOTS')).status, 503);
+  assert.equal((await send('template:recipe-save', 'RECIPE_STORAGE_FAILURE')).status, 503);
+});
+
+test('cover context conflicts are actionable and stay scoped to the cover channel', async (t) => {
+  const studio = await boot(() => {}, { officialRpc: async (_channel, payload) => {
+    throw Object.assign(new Error('C:/private/secret'), { code: payload.code });
+  } });
+  t.after(() => studio.close());
+  const send = (channel, code) => fetch(studio.origin + '/__dsh/official-rpc', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: studio.origin, 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ channel, payload: { projectId: 'film123', code } }),
+  });
+  for (const code of ['OFFICIAL_CHAT_COVER_CONTEXT_CHANGED', 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE']) {
+    const response = await send('cover:authorize-draft', code);
+    assert.equal(response.status, 409);
+    const text = await response.text();
+    assert.match(text, new RegExp('^' + code));
+    assert.doesNotMatch(text, /private|secret/);
+    assert.equal((await send('agent:prompt', code)).status, 503);
+  }
+});
+
 test('a failed agent turn names the cause without leaking the exception', async (t) => {
   const studio = await boot(() => {}, {
     officialRpc: async (channel) => {

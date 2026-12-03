@@ -28,12 +28,13 @@ async function fixture(t, options = {}) {
   ] }] }));
   let prefs = { templateMarket: { url: '', refreshedAt: '', items: [] } };
   const created = [];
-  const rpc = createTemplateRecipeRpc({ store: createLocalTemplateStore({ root: library }),
+  const rpc = createTemplateRecipeRpc({ store: options.store ?? createLocalTemplateStore({ root: library }),
     preferences: { get: async () => prefs, set: async patch => (prefs = { ...prefs, ...patch }) },
     verifyProject: async id => { if (id !== 'project-id') throw new Error('wrong project'); return { projectId: id, path: project }; },
     projectParent: context => { assert.equal(context, options.projectContext); return root; },
     createProject: async (path, context) => { assert.equal(context, options.projectContext); created.push(path); return { id: 'created-id', path }; },
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.now ? { now: options.now } : {}),
   });
   return { rpc, project, root, prefs, created };
 }
@@ -51,6 +52,50 @@ test('preview is project-scoped, single-use and stale after a saved film change'
   const next = await rpc('template:recipe-preview', { projectId: 'project-id' });
   await writeFile(join(project, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
   await assert.rejects(rpc('template:recipe-save', { projectId: 'project-id', previewToken: next.previewToken, selected: ['one'], title: 'Test', description: '' }), { code: 'RECIPE_PREVIEW_STALE' });
+});
+
+test('expired preview is rejected even if no other preview has been requested', async t => {
+  let clock = 1000;
+  const { rpc } = await fixture(t, { now: () => clock });
+  const { previewToken } = await rpc('template:recipe-preview', { projectId: 'project-id' });
+  const payload = { projectId: 'project-id', previewToken, selected: ['one'], title: 'Test', description: '' };
+  clock += 5 * 60_000;
+  await assert.rejects(rpc('template:recipe-slots', payload), { code: 'RECIPE_PREVIEW_STALE' });
+  await assert.rejects(rpc('template:recipe-save', payload), { code: 'RECIPE_PREVIEW_STALE' });
+  assert.equal((await rpc('template:local-list')).templates.length, 0);
+});
+
+test('parallel submissions of one preview never create two templates', async t => {
+  const { rpc } = await fixture(t);
+  const { previewToken } = await rpc('template:recipe-preview', { projectId: 'project-id' });
+  const payload = { projectId: 'project-id', previewToken, selected: ['one'], title: 'Test', description: '' };
+  const result = await Promise.allSettled([rpc('template:recipe-save', payload), rpc('template:recipe-save', payload)]);
+  assert.equal(result.filter(entry => entry.status === 'fulfilled').length, 1);
+  assert.equal(result.filter(entry => entry.status === 'rejected' && entry.reason.code === 'RECIPE_PREVIEW_STALE').length, 1);
+  assert.equal((await rpc('template:local-list')).templates.length, 1);
+});
+
+test('a pre-write extraction failure preserves the preview for an explicit retry', async t => {
+  const { rpc, project } = await fixture(t);
+  const { previewToken } = await rpc('template:recipe-preview', { projectId: 'project-id' });
+  const payload = { projectId: 'project-id', previewToken, selected: ['one'], title: 'Test', description: '' };
+  const file = join(project, 'pages', 'one.html');
+  const bytes = await readFile(file);
+  await rm(file);
+  await assert.rejects(rpc('template:recipe-save', payload));
+  assert.equal((await rpc('template:local-list')).templates.length, 0);
+  await writeFile(file, bytes);
+  assert.ok((await rpc('template:recipe-save', payload)).id.startsWith('local-'));
+});
+
+test('an uncertain store failure consumes the token instead of risking duplicate writes', async t => {
+  let saves = 0;
+  const { rpc } = await fixture(t, { store: { save: async () => { saves++; throw new Error('storage failure'); } } });
+  const { previewToken } = await rpc('template:recipe-preview', { projectId: 'project-id' });
+  const payload = { projectId: 'project-id', previewToken, selected: ['one'], title: 'Test', description: '' };
+  await assert.rejects(rpc('template:recipe-save', payload), /storage failure/);
+  await assert.rejects(rpc('template:recipe-save', payload), { code: 'RECIPE_PREVIEW_STALE' });
+  assert.equal(saves, 1);
 });
 
 test('local export/import/create use only the recipe and register a fresh project', async t => {

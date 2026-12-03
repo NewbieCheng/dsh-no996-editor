@@ -1,0 +1,33 @@
+diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
+index 9ee9d8c..63c369e 100644
+--- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
++++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
+@@ -330,6 +330,28 @@ export const zhCN: Words = {
+     unarchive: '取消归档',
+     unpin: '取消置顶',
+   },
++  workMode: {
++    tooltip: '切换 AI 工作模式',
++    heading: '工作模式',
++    shortAuto: '自动',
++    shortDesign: '设计',
++    shortProduce: '制片',
++    short_auto: '自动',
++    short_chat: '对话',
++    short_design: '设计',
++    short_produce: '制片',
++    label_auto: '智能自动',
++    label_chat: '快速对话',
++    label_design: '导演设计',
++    label_produce: '制片执行',
++    desc_auto: '按需求复杂度与素材状态自动切换设计或直接执行',
++    desc_chat: '轻量问答、改单句字幕或微调，不开重分镜流程',
++    desc_design: '先盘点素材出视觉设计卡与分镜，确认后再执行',
++    desc_produce: '按分镜全速出片，过连续生长与 100 分自检后交付预览',
++    shortExport: '导出',
++    autoExportLabel: '完成后自动导出',
++    autoExportDesc: '默认关闭：停在预览态，满意后在左侧手动导出成片',
++  },
+   starter: {
+     subtitle: '描述你想要的影片，智能体来做；也可以先放素材。',
+     communityName: '社区',

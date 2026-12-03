@@ -118,10 +118,10 @@ test('a library search and a take are different upstream calls', async () => {
   });
   const tool = createLibraryTool({ ...link, http });
   const found = await run(tool, { query: '柔和淡入', kind: 'transition' });
-  // 0.4.0 answers no transition verb over HTTP: the Host searches the pinned
-  // library itself, so the search must not touch the Studio route at all.
+  // 0.5.2 does not expose a transition verb over HTTP. The Host searches the
+  // bundled offline catalog directly, without requiring a community pack.
   assert.equal(calls.length, 0, 'the built-in transition search stays in the Host');
-  assert.match(found.text, /openfilm\/[a-z-]+\/[a-z0-9-]+/);
+  assert.match(found.text, /openfilm\/transitions\//);
 
   const taken = await run(tool, { take: 'openfilm/transitions/glitch', kind: 'transition' });
   assert.equal(calls[0].path, '/api/projects/film123/saved/take');

@@ -37,15 +37,20 @@ export function createTemplateTool({ isProjectAgent, store, market } = {}) {
         id: { type: 'string', description: 'op=get：模板 id。' },
       },
     },
-    async execute(input) {
-      if (!isProjectAgent()) return { error: 'TEMPLATE_TOOL_PROJECT_ONLY' };
-      if (!store || typeof store.list !== 'function') return { error: 'TEMPLATE_STORE_UNAVAILABLE' };
-      if (input?.op === 'list') return { templates: await list(input.q) };
-      if (input?.op === 'get') {
-        if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,80}$/i.test(input.id)) return { error: 'TEMPLATE_INPUT' };
-        try { return { template: await detail(input.id) }; } catch (error) { return { error: error?.code === 'ENOENT' ? 'TEMPLATE_NOT_FOUND' : 'TEMPLATE_UNAVAILABLE' }; }
+    output: {
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+      render: (_args, value) => [{ type: 'text', text: value?.text ?? '' }],
+    },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      if (typeof isProjectAgent !== 'function' || isProjectAgent(exec?.agent) !== true) return { text: JSON.stringify({ error: 'TEMPLATE_TOOL_PROJECT_ONLY' }) };
+      if (!store || typeof store.list !== 'function') return { text: JSON.stringify({ error: 'TEMPLATE_STORE_UNAVAILABLE' }) };
+      if (args?.op === 'list') return { text: JSON.stringify({ templates: await list(args.q) }) };
+      if (args?.op === 'get') {
+        if (typeof args.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,80}$/i.test(args.id)) return { text: JSON.stringify({ error: 'TEMPLATE_INPUT' }) };
+        try { return { text: JSON.stringify({ template: await detail(args.id) }) }; } catch (error) { return { text: JSON.stringify({ error: error?.code === 'ENOENT' ? 'TEMPLATE_NOT_FOUND' : 'TEMPLATE_UNAVAILABLE' }) }; }
       }
-      return { error: 'TEMPLATE_INPUT' };
+      return { text: JSON.stringify({ error: 'TEMPLATE_INPUT' }) };
     },
   };
 }

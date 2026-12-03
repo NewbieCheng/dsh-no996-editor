@@ -1,0 +1,47 @@
+diff --git a/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx b/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
+index 91081bc..751a1ed 100644
+--- a/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
++++ b/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
+@@ -15,6 +15,7 @@ import {
+   $getRoot,
+   $getSelection,
+   $insertNodes,
++  $isParagraphNode,
+   $isRangeSelection,
+   $isTextNode,
+   $nodesOfType,
+@@ -63,6 +64,8 @@ export interface PromptEditorHandle {
+   removeReference: (id: string) => void;
+   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
+   insertText: (text: string) => void;
++  /** Insert external draft text without overwriting existing text or moving browser focus. */
++  appendExternalDraft: (text: string, allowAppend: boolean) => 'inserted' | 'occupied' | 'unavailable';
+   /** Replaces everything with this text (with markers); pass an empty string to clear. */
+   setText: (text: string, references?: readonly PromptReference[]) => void;
+   clear: () => void;
+@@ -453,6 +456,25 @@ const HandlePlugin = React.forwardRef<
+ 
+     React.useImperativeHandle(ref, () => ({
+       focus: () => editor.focus(),
++      appendExternalDraft: (text, allowAppend) => {
++        if (typeof text !== 'string' || !text.trim() || text.length > 4000 || editor.isComposing()) return 'unavailable';
++        let result: 'inserted' | 'occupied' = 'occupied';
++        editor.update(() => {
++          const root = $getRoot();
++          const occupied = !!root.getTextContent().trim();
++          if (occupied && !allowAppend) return;
++          const last = root.getLastChild();
++          const paragraph = $isParagraphNode(last) ? last : $createParagraphNode();
++          if (!paragraph.isAttached()) root.append(paragraph);
++          if (occupied) { paragraph.append($createLineBreakNode()); paragraph.append($createLineBreakNode()); }
++          text.trim().split('\n').forEach((line, index) => {
++            if (index) paragraph.append($createLineBreakNode());
++            if (line) paragraph.append($createTextNode(line));
++          });
++          result = 'inserted';
++        }, { discrete: true, tag: 'skip-dom-selection' });
++        return result;
++      },
+       setText: (text, references) => {
+         const given = new Map(references?.map((reference) => [reference.id, reference]));
+         editor.update(() => $renderValue(text, (id) => given.get(id) ?? lookupRef.current(id), true));

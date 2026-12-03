@@ -1,0 +1,20 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
+index 47f246b..39a751f 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
+@@ -30,6 +30,7 @@ import { SourceError, sourcesApi } from '@/lib/project-sources';
+ import { LIST_WAIT_MS, onProjectCoverChange, posterUrl, within } from '@/lib/projects-page';
+ import { ConfirmDialog } from './ConfirmDialog';
+ import { ProjectsView, type LibraryProject } from './ProjectsView';
++import { No996TemplateLibrary } from './No996TemplateLibrary';
+ import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
+ import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
+ import resourceStyles from './ProjectsView.module.css';
+@@ -557,6 +558,7 @@ export function ProjectsPopover({
+               <ProjectsView
+                 {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
+                 shown={view === 'projects'}
++                localTemplates={(window as unknown as { openfilmNative?: { hostPrefs?: unknown } }).openfilmNative?.hostPrefs ? <No996TemplateLibrary onCreate={id => go(id, 'creating')} /> : undefined}
+                 onBin={() => setView('recycle')}
+                   display={display} onDisplay={setDisplay} navigation={projectNavigation}
+                 projects={lib.projects}

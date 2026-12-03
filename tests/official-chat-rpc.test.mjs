@@ -28,6 +28,36 @@ function rpc({ archived = false, available = true, fail, turnLog, starters } = {
   return { fake, dispatch, isArchived: () => archived };
 }
 
+test('cover handoff authorizes only the exact active bound conversation without writes', async () => {
+  const fake = store();
+  let available = true, archived = false, bound = true;
+  const check = createOfficialChatRpc(fake, null, {
+    state: async () => ({ available, archived }),
+    hasExactSession: (projectId, conversation) => bound && projectId === 'project1' && conversation === 's1',
+  });
+  const request = { projectId: 'project1', conversation: 's1', requestId: 'request-123' };
+  assert.deepEqual(await check('cover:authorize-draft', request), { ok: true, requestId: 'request-123' });
+  for (const payload of [
+    { ...request, conversation: '' }, { ...request, conversation: '../s1' },
+    { ...request, requestId: 'bad' }, { ...request, sessionId: 'client-supplied' },
+  ]) await assert.rejects(check('cover:authorize-draft', payload), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
+  await assert.rejects(check('cover:authorize-draft', { ...request, projectId: 'project2' }), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' });
+  await assert.rejects(check('cover:authorize-draft', { ...request, conversation: 's2' }), { code: 'OFFICIAL_CHAT_COVER_CONTEXT_CHANGED' });
+  const loaded = await fake.load();
+  loaded.last = 's2';
+  await assert.rejects(check('cover:authorize-draft', request), { code: 'OFFICIAL_CHAT_COVER_CONTEXT_CHANGED' });
+  loaded.last = 's1'; loaded.sessions[0].archived = true;
+  await assert.rejects(check('cover:authorize-draft', request), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' });
+  delete loaded.sessions[0].archived;
+  bound = false;
+  await assert.rejects(check('cover:authorize-draft', request), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' });
+  bound = true; archived = true;
+  await assert.rejects(check('cover:authorize-draft', request), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' });
+  archived = false; available = false;
+  await assert.rejects(check('cover:authorize-draft', request), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' });
+  assert.deepEqual(fake.writes, []);
+});
+
 test('starters come from the Host or not at all', async () => {
   const refused = rpc();
   await assert.rejects(refused.dispatch('chat:starters', { projectId: 'project1' }), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });

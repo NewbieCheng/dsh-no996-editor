@@ -1,0 +1,65 @@
+diff --git a/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx b/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx
+index 8fae360..d38cb4f 100644
+--- a/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx
++++ b/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx
+@@ -41,11 +41,27 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
+   agent: boolean;
+   onMake: (ask: CoverMakeAsk) => void;
+   onUse: (path: string) => void;
+-  onAgent: (words: string) => void;
++  onAgent: (words: string, signal: AbortSignal) => Promise<boolean>;
+   onClose: () => void;
+ }) {
+   const t = useT();
+   const [tab, setTab] = React.useState<'make' | 'agent'>('make');
++  const [sending, setSending] = React.useState(false);
++  const [agentError, setAgentError] = React.useState('');
++  const coverAbort = React.useRef<AbortController | null>(null);
++  React.useEffect(() => () => coverAbort.current?.abort(), []);
++  const handoff = async () => {
++    if (!agent || !words.trim() || sending) return;
++    const controller = new AbortController();
++    coverAbort.current = controller;
++    setSending(true); setAgentError('');
++    try {
++      if (!await onAgent(words.trim(), controller.signal) && !controller.signal.aborted) {
++        setAgentError(document.documentElement.lang.toLowerCase().startsWith('zh') ? '未能填入草稿。请确认当前项目已有可用的剪辑对话，再试一次。' : 'Could not fill the draft. Select an available editing conversation in this project and try again.');
++      }
++    } catch { if (!controller.signal.aborted) setAgentError('Could not fill the draft.'); }
++    finally { if (!controller.signal.aborted) setSending(false); }
++  };
+   const [words, setWords] = React.useState('');
+   const [fromPicture, setFromPicture] = React.useState(hasPicture);
+   const [keepSubject, setKeepSubject] = React.useState(false);
+@@ -77,7 +93,7 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
+             <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={3}
+               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
+               placeholder={t('covers.aiMakePlaceholder')}
+-              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
++              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)]" />
+             <div className="flex flex-wrap gap-1.5">
+               {chip(fromPicture && hasPicture && !keepSubject, t('covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
+               {chip(keepSubject && hasPicture, t('covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
+@@ -106,16 +122,17 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
+             ) : null}
+           </form>
+         ) : (
+-          <form className="flex flex-col gap-3 px-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (words.trim() && agent) onAgent(words.trim()); }}>
++          <form className="flex flex-col gap-3 px-4 pb-4" onSubmit={(e) => { e.preventDefault(); void handoff(); }}>
+             <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={4}
+               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
+               placeholder={t('covers.aiAgentPlaceholder')}
+-              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
++              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)]" />
++            {agentError ? <p role="alert" className="text-[var(--danger)]">{agentError}</p> : null}
+             <div className="flex items-center gap-3">
+-              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{agent ? t('covers.aiAgentNote') : t('covers.aiAgentNone')}</span>
+-              <button type="submit" disabled={!agent || !words.trim()}
++              <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{agent ? (document.documentElement.lang.toLowerCase().startsWith('zh') ? '只填入当前对话草稿，可编辑后再发送。' : 'Fills the current conversation draft; edit before sending.') : t('covers.aiAgentNone')}</span>
++              <button type="submit" disabled={!agent || !words.trim() || sending}
+                 className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[var(--primary)] px-4 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)] disabled:opacity-50">
+-                <Bot size={14} />{t('covers.aiAgentGo')}
++                <Bot size={14} />{document.documentElement.lang.toLowerCase().startsWith('zh') ? (sending ? '正在交接…' : '送到当前对话') : (sending ? 'Preparing…' : 'Send to current conversation')}
+               </button>
+             </div>
+           </form>

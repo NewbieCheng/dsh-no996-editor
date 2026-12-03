@@ -1,0 +1,51 @@
+diff --git a/apps/desktop/shell/bridge.ts b/apps/desktop/shell/bridge.ts
+index e790edc..530da85 100644
+--- a/apps/desktop/shell/bridge.ts
++++ b/apps/desktop/shell/bridge.ts
+@@ -256,6 +256,27 @@ const unrefer = events<Reference>();
+ const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
+ const skillAdd = events<void>();
+ const asked = events<{ text: string; refs: Reference[] }>();
++type CoverDraftRequest = { projectId: string; requestId: string; text: string; isCurrent: () => boolean };
++let coverDraftHandler: ((request: CoverDraftRequest) => Promise<boolean>) | undefined;
++let coverDraftPending = false;
++async function askCover(request: { projectId: string; text: string; signal?: AbortSignal }): Promise<boolean> {
++  const match = /^\/projects\/([A-Za-z0-9_-]{6,40})\/?$/.exec(location.pathname);
++  if (coverDraftPending || !coverDraftHandler || !match || request?.projectId !== match[1] ||
++      typeof request.text !== 'string' || !request.text.trim() || request.text.length > 4000) return false;
++  let requestId: string;
++  try { requestId = crypto.randomUUID(); } catch { return false; }
++  if (!layout.open) setChatOpen(true);
++  coverDraftPending = true;
++  let active = true;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  const isCurrent = () => active && !request.signal?.aborted && /^\/projects\/([A-Za-z0-9_-]{6,40})\/?$/.exec(location.pathname)?.[1] === request.projectId;
++  try {
++    const timed = new Promise<boolean>(resolve => { timer = setTimeout(() => { active = false; resolve(false); }, 8000); });
++    const aborted = new Promise<boolean>(resolve => { if (request.signal?.aborted) resolve(false); else request.signal?.addEventListener('abort', () => { active = false; resolve(false); }, { once: true }); });
++    return await Promise.race([coverDraftHandler({ projectId: request.projectId, text: request.text, requestId, isCurrent }), timed, aborted]);
++  } catch { return false; }
++  finally { active = false; if (timer) clearTimeout(timer); coverDraftPending = false; }
++}
+ /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
+ const hover = signal<Reference | null>(null);
+ /** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
+@@ -479,6 +500,7 @@ export const host: StudioHost = {
+     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
+   },
+   ask: (request) => { setChatOpen(true); asked.set(request); },
++  ...(typeof native.chat?.authorizeCoverDraft === 'function' ? { askCover } : {}),
+ };
+ (window as unknown as { openfilmHost: StudioHost }).openfilmHost = host;
+ 
+@@ -568,6 +590,10 @@ const ready = hello.then((h) => {
+   showExamples: (open?: CommunityItem) => command?.({ type: 'show-examples', ...(open ? { open } : {}) }),
+   onUseSkill: skillPicked.on,
+   onAsk: asked.on,
++  onCoverDraft: (listener: (request: CoverDraftRequest) => Promise<boolean>) => {
++    coverDraftHandler = listener;
++    return () => { if (coverDraftHandler === listener) coverDraftHandler = undefined; };
++  },
+   onAddSkill: skillAdd.on,
+   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => skillPicked.set(skill),
+   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */

@@ -1,0 +1,33 @@
+diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
+index 72cad6b..970bb61 100644
+--- a/apps/desktop/chat/src/i18n/locales/en-US.ts
++++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
+@@ -331,6 +331,28 @@ export const enUS = {
+     unarchive: 'Unarchive',
+     unpin: 'Unpin',
+   },
++  workMode: {
++    tooltip: 'Switch AI work mode',
++    heading: 'Work Mode',
++    shortAuto: 'Auto',
++    shortDesign: 'Design',
++    shortProduce: 'Produce',
++    short_auto: 'Auto',
++    short_chat: 'Chat',
++    short_design: 'Design',
++    short_produce: 'Produce',
++    label_auto: 'Smart Auto',
++    label_chat: 'Quick Chat',
++    label_design: 'Director Design',
++    label_produce: 'Full Production',
++    desc_auto: 'Automatically switches between design and production by task complexity',
++    desc_chat: 'Light Q&A or small edits without triggering full storyboards',
++    desc_design: 'Audit assets and draft visual & motion storyboard first, then confirm',
++    desc_produce: 'Execute storyboard with continuous-growth motion & 100-pt check to preview',
++    shortExport: 'Export',
++    autoExportLabel: 'Auto-export when done',
++    autoExportDesc: 'Off by default: stop at verified preview so you can export manually',
++  },
+   starter: {
+     subtitle: 'Describe the film you want and your agent makes it, or start with your material.',
+     communityName: 'Community',

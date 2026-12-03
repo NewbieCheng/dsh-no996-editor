@@ -6,7 +6,9 @@ import { OPENFILM_VERSION } from '../studio/studio-runtime.mjs';
 
 // The shell and Studio must be released together. Change this pin alongside the
 // packaging script and the official npm dependency, not in response to UI input.
-const OFFICIAL_COMMIT = '715c3a6e46b11a0b3ee038e8f7b3e3b4e19c5c36';
+// 0.5.2 ships 341 UI assets including the built-in plugin bundles.
+const MAX_UI_ASSETS = 512;
+const OFFICIAL_COMMIT = '8ab695b07a836925ce950fb658fde206bcc16388';
 const shellRoot = fileURLToPath(new URL('../../vendor/official-shell/', import.meta.url));
 const fail = () => Object.assign(new Error('The matching OpenFilm desktop shell is unavailable or damaged'), { code: 'OFFICIAL_SHELL_UNAVAILABLE' });
 
@@ -22,7 +24,7 @@ export async function resolveOfficialShell() {
     if (manifest?.version !== OPENFILM_VERSION || manifest.commit !== OFFICIAL_COMMIT ||
         !manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) throw fail();
     const assets = Object.entries(manifest.files).filter(([name]) => name.startsWith('ui/'));
-    if (assets.length < 2 || assets.length > 256 || !assets.some(([name]) => name === 'ui/index.html') ||
+    if (assets.length < 2 || assets.length > MAX_UI_ASSETS || !assets.some(([name]) => name === 'ui/index.html') ||
         !assets.some(([name]) => /^ui\/assets\/[A-Za-z0-9._-]+\.js$/.test(name))) throw fail();
     for (const [name, digest] of assets) {
       if (!/^ui\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9._-]+$/.test(name) ||

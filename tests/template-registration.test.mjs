@@ -1,4 +1,4 @@
-// Real registration check against the shipped openfilm 0.3.2 Studio server.
+// Real registration check against the shipped openfilm 0.5.2 Studio server.
 // Everything happens under a temporary OPENFILM_HOME; no user library, no server,
 // no model. `openProject` is the exact function Studio's POST /api/projects calls.
 import test from 'node:test';
@@ -41,9 +41,9 @@ test('each bundled template registers as a real OpenFilm project', { skip: !exis
       titleFor: () => id,
     });
     assert.match(installed.projectId, /^[A-Za-z0-9_-]{6,40}$/, `${id} project id`);
-    // Studio must leave our film.html alone and record its own .film/ folder.
+    // Studio must leave our film.html alone and record its own .openfilm/ folder.
     assert.match(readFileSync(join(installed.path, 'film.html'), 'utf8'), /shot-01/, `${id} keeps the template film`);
-    assert.equal(existsSync(join(installed.path, '.film')), true, `${id} gets .film/`);
+    assert.equal(existsSync(join(installed.path, '.openfilm')), true, `${id} gets .openfilm/`);
     ids.push(installed.projectId);
   }
   // Persistence: a separate process with the same temporary home finds each copy.

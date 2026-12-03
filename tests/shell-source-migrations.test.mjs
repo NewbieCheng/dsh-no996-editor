@@ -35,8 +35,8 @@ test('the environment notice is source, not injection', () => {
 });
 
 test('the native examples gallery contains the product templates, not a second picker', () => {
-  assert.match(bundle, /template:list/);
-  assert.match(bundle, /template:create/);
+  assert.match(bundle, /template:local-list/);
+  assert.match(bundle, /localTemplates/);
   assert.doesNotMatch(bundle, /data-no996-template-react/);
   assert.doesNotMatch(injection, /data-no996-template-react/);
   assert.doesNotMatch(injection, /no996-template-modal/);
@@ -44,14 +44,19 @@ test('the native examples gallery contains the product templates, not a second p
   const gallery = series.patches.find(entry => entry.source.endsWith('studio/ui/src/components/ProjectsLibrary.tsx'));
   assert.ok(gallery);
   const patch = readFileSync(join(root, 'patches', gallery.file), 'utf8');
-  assert.match(patch, /supplement=\{<No996Templates/);
-  assert.match(patch, /onStart=\{\(example\)/);
+  assert.match(patch, /No996TemplateLibrary/);
+  assert.match(patch, /localTemplates=\{\(window/);
+  assert.match(patch, /onCreate=\{id => go\(id, 'creating'\)\}/);
 });
 
-test('the 0.22.0 introduction is a versioned component, not a page injection', () => {
-  assert.match(bundle, /no996UpdateVersion/);
-  assert.match(bundle, /0\.22\.0 · 从一支片，到一套创作系统/);
-  assert.doesNotMatch(injection, /no996UpdateVersion|0\.22\.0 · 从一支片/);
+test('the 0.24.0 introduction is a versioned component, not a page injection', () => {
+  assert.match(bundle, /0\.24\.0：剪辑内核升到 OpenFilm 0\.5\.2/);
+  assert.match(bundle, /工作模式选择、登录门、断线恢复与环境检查/);
+  assert.match(bundle, /Work-mode picker, sign-in gate, recovery overlay/);
+  assert.doesNotMatch(injection, /no996-shell-update-card/);
+  const series = JSON.parse(readFileSync(join(root, 'patches', 'series.json'), 'utf8'));
+  const entry = series.patches.find(patch => patch.source.endsWith('studio/ui/src/lib/whats-new.ts'));
+  assert.ok(entry, 'series records the 0.24.0 notes');
 });
 
 test('the login gate is a component, not a page script', () => {
@@ -65,6 +70,17 @@ test('the login gate is a component, not a page script', () => {
   assert.match(bundle, /欢迎回来，准点下班。/);
   assert.match(bundle, /登录并继续剪辑/);
   assert.match(bundle, /记住本机账号和密码/);
+});
+
+test('cover inputs remove accent rings and unavailable Agent copy stays local', () => {
+  const series = JSON.parse(readFileSync(join(root, 'patches', 'series.json'), 'utf8'));
+  const entry = series.patches.find(item => item.source.endsWith('plugins/cut/src/components/cover/CoverInspector.tsx'));
+  assert.ok(entry, 'cover focus change is carried by the replayable patch');
+  const patch = readFileSync(join(root, 'patches', entry.file), 'utf8');
+  assert.match(patch, /^-.*focus:ring-\[var\(--accent\)\]/m);
+  assert.doesNotMatch(patch, /^\+.*focus:ring-\[var\(--accent\)\]/m);
+  assert.match(bundle, /不会自动生成或应用封面/);
+  assert.doesNotMatch(bundle, /这里连不上 app 的对话，请在 OpenFilm 桌面端里使用。/);
 });
 
 test('workbench palette picker is gone; header brand DOM sync is gone', () => {

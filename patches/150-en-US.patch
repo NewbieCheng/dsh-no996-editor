@@ -1,29 +1,11 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index b41b3f8..d4910d4 100644
+index 72cad6b..0b5388d 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
-@@ -13,13 +13,43 @@ export const enUS = {
+@@ -29,6 +29,22 @@ export const enUS = {
+     body: "{provider} doesn't have enough balance for this. Top it up there, or switch to another service, then try again.",
+     manage: 'Manage',
    },
-   banner: {
-     studioFailed: 'Studio did not start: {error}',
--    ffmpegMissing: 'Studio needs ffmpeg for video pictures, sound waves and exports. Install it, then reopen OpenFilm:',
-+    ffmpegMissing: 'Studio needs ffmpeg for video pictures, sound waves and exports. Install it, then reopen No996 Studio:',
-     ffmpegDownloading: 'Getting ffmpeg for video pictures, sound and exports (about 50 MB, once)… {n}%',
--    ffmpegFailed: 'ffmpeg did not download: {error}. Reopen OpenFilm to try again.',
-+    ffmpegFailed: 'ffmpeg did not download: {error}. Reopen No996 Studio to try again.',
-     browserDownloading: 'Downloading the browser Studio draws pages in (about 100 MB, once)…',
-     browserFailed: 'The browser Studio draws pages in did not download: {error}',
-   },
-+  onboarding: {
-+    title: 'What kind of video are you cutting?',
-+    subtitle: 'Pick a style to start. You can open this gate again anytime.',
-+    start: 'Start with this',
-+    creating: 'Creating…',
-+    createFailed: 'Could not create the project. Try again.',
-+    useDefault: 'Use last choice: {name}',
-+    cancel: 'Not now',
-+    reopen: 'Change film type',
-+  },
 +  editor: {
 +    title: 'AI film editor',
 +    empty: 'I am your film editor. Say the topic and length, or drop video, audio, or images here — I will put them in the project library and help you cut.',
@@ -40,38 +22,22 @@ index b41b3f8..d4910d4 100644
 +    asrOpenNotice: 'Opened the corner notice — copy from there.',
 +    asrCopyFail: 'Could not build the prompt. Reload the plugin and retry.',
 +  },
-   act: {
-+    /* no996-editor: how much is running, not just that something is */
-+    running: 'Running {n} tool',
-+    /* no996-editor: the command card opens to what actually ran */
-+    details: 'Details',
-     waitingForYou: 'Waiting for you',
-     /* the app's own agent, after two minutes with nothing from the model (some think for minutes first) */
-     waitingForModel: 'Waiting for the model',
-@@ -130,14 +160,19 @@ export const enUS = {
+   banner: {
+     studioFailed: 'Studio did not start: {error}',
+     ffmpegMissing: 'Studio needs ffmpeg for video pictures, sound waves and exports. Install it, then reopen OpenFilm:',
+@@ -148,6 +164,9 @@ export const enUS = {
      previewFailed: 'This file could not be read',
    },
    composer: {
-+    searchModel: 'Search models…',
-+    searchNoMatch: 'No matching model',
-     contextFull: 'This conversation is getting long. A new one will work better.',
-     contextFullNew: 'New conversation',
 +    contextUsed: 'Context {pct}% used',
 +    contextHint: 'System prompt and tool definitions are not broken out yet; this is the session total.',
 +    contextEmpty: 'No usage yet — send a message to see tokens used.',
+     contextFull: 'This conversation is getting long. A new one will work better.',
+     contextFullNew: 'New conversation',
      agentLoading: 'Loading…',
-     agentNone: 'Agent',
-     agentNoneShown: 'No agent is switched on for the chat.',
-     agentNotFound: 'Not found',
-     agentOptionsFailed: 'Couldn\'t start it to read its settings.',
--    agentOutdated: 'It is older than OpenFilm needs. Update Codex, then',
-+    agentOutdated: 'It is older than No996 Studio needs. Update Codex, then',
-     agentOwnKey: 'Your own key',
-     agentPermissionDeny: 'Don’t allow',
-     agentPermissionTitle: '{name} wants to do this',
-@@ -148,6 +183,21 @@ export const enUS = {
+@@ -165,6 +184,23 @@ export const enUS = {
+     modelUnavailableInfo: "This model is enabled for display, but the connected service does not offer it yet. It will be usable after the service update; you do not need to toggle it again.",
      agentWaiting: 'Signing in…',
-     agentWas: 'This conversation used {name}, which isn’t available now. The next message goes to the agent below.',
      effort: 'Effort',
 +    effortLevels: {
 +      off: 'Off',
@@ -84,6 +50,8 @@ index b41b3f8..d4910d4 100644
 +    },
 +    effortDefaultOf: 'Default ({name})',
 +    permission: 'Permission',
++    searchModel: 'Search models…',
++    searchNoMatch: 'No matching model',
 +    permissionLevels: {
 +      fullAccess: 'Full access',
 +      workspace: 'Workspace only',
@@ -91,75 +59,17 @@ index b41b3f8..d4910d4 100644
      filesFailed: 'Couldn\'t attach {names}: {error} Remove it to send.',
      filesPending: 'The files are still being attached.',
      model: 'Model',
-@@ -161,7 +211,7 @@ export const enUS = {
-     queued: 'Queued — sends when this turn finishes.',
-     queuedCancel: 'Don\'t send',
-     copyDiagnostics: 'Copy diagnostic report',
--    copyDiagnosticsHint: 'What OpenFilm finds on this computer and its recent problems, to paste into an issue',
-+    copyDiagnosticsHint: 'What No996 Studio finds on this computer and its recent problems, to paste into an issue',
-     diagnosticsCopied: 'Copied',
-     switchAccount: 'Switch account',
-     signedInAs: 'Signed in as {account}.',
-@@ -236,7 +286,7 @@ export const enUS = {
-     plugins: 'Community',
-     close: 'Close',
-     composerPlaceholder: 'Say what to change. Type @ for a file, a skill, a moment or what you selected',
--    composerPlaceholderBlank: 'Describe your film. Type @ to add a file or a skill',
-+    composerPlaceholderBlank: 'Topic and length, or drop footage here. Type @ for a file or skill',
-     dismiss: 'Dismiss',
-     jumpToLatest: 'Jump to latest',
-     loadingMessages: 'Loading conversation…',
-@@ -252,6 +302,8 @@ export const enUS = {
-     untitledSession: 'New chat',
-   },
-   projectMenu: {
-+    delete: 'Delete',
-+    deleteConfirm: 'Click again to delete',
-     archive: 'Archive',
-     archived: 'Archived',
-     asking: 'Waiting for you',
-@@ -265,6 +317,16 @@ export const enUS = {
-     unpin: 'Unpin',
-   },
-   starter: {
-+    startBrief: 'Make me a short film — start with the style and structure',
-+    exploreKinds: 'Show me what kinds of films I can make',
-+    fromTemplate: 'Start from a template — show me what I have',
-+    planCut: 'How should I cut this video? Give me a few options',
-+    followPlan: 'Go with your recommendation',
-+    reviewFilm: 'Show me how the film looks now',
-+    followStoryboard: 'Continue from the storyboard',
-+    pacingFix: 'This part feels slow — tighten it',
-+    newOpening: 'Try a different opening',
-+    examples: "Start from an example",
-     subtitle: 'Describe the film you want and your agent makes it, or start with your material.',
-     communityName: 'Community',
-     communityNote: 'Add plugins, skills and material',
-@@ -304,7 +366,7 @@ export const enUS = {
-     folderDialog: 'Import from a Folder',
-     make: 'Make one with the agent',
-     makeHint: 'It writes down how something was made, into Yours.',
--    makePrompt: 'Turn what we did in this conversation into an OpenFilm skill: a folder with a SKILL.md (its name, a description of when to use it, then the steps), saved in {folder}. First tell me what it will cover and what to name it; save it once I agree.',
-+    makePrompt: 'Turn what we did in this conversation into an No996 Studio skill: a folder with a SKILL.md (its name, a description of when to use it, then the steps), saved in {folder}. First tell me what it will cover and what to name it; save it once I agree.',
-     fromFolderTitle: 'From a folder',
-     dropHere: 'Drop a folder here',
-     orPick: 'or click to choose one',
-@@ -314,7 +376,7 @@ export const enUS = {
-   turnLog: {
-     thoughtNotKept: 'not kept in the agent\'s record',
-     skills: 'Skills and MCP',
--    skillsOpenfilm: 'OpenFilm\'s skills',
-+    skillsOpenfilm: 'No996 Studio\'s skills',
-     skillsHidden: 'Your own skills, off',
-     skillsUnfiltered: 'This agent has all your own skills, as in its own app',
-     mcpHidden: 'Your own MCP servers, off',
-@@ -418,7 +480,48 @@ export const enUS = {
-     description: 'The project\'s files go back to how they were before it, including anything changed in Studio since. The turn leaves the chat and its message goes back into the box below, to send again.',
-     confirm: 'Undo',
+@@ -313,6 +349,7 @@ export const enUS = {
+     archiveBusy: 'Can\u2019t archive while it is working',
      cancel: 'Cancel',
--    gone: 'This turn can no longer be undone: the files from before it are only kept while OpenFilm is open.',
-+    gone: 'This turn can no longer be undone: the files from before it are only kept while No996 Studio is open.',
-     missed: 'Undone, except {names}: they could not be put back as they were.',
+     delete: 'Delete',
++    deleteConfirm: 'Click again to delete',
+     deleteBusy: 'Can\u2019t delete while it is working',
+     deleteTitle: 'Delete this chat?',
+     deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
+@@ -331,7 +368,40 @@ export const enUS = {
+     unarchive: 'Unarchive',
+     unpin: 'Unpin',
    },
 +  workMode: {
 +    tooltip: 'Switch AI work mode',
@@ -183,6 +93,25 @@ index b41b3f8..d4910d4 100644
 +    autoExportLabel: 'Auto-export when done',
 +    autoExportDesc: 'Off by default: stop at verified preview so you can export manually',
 +  },
+   starter: {
++    pickTemplate: "Choose a template",
++    startBrief: 'Make me a short film — start with the style and structure',
++    exploreKinds: 'Show me what kinds of films I can make',
++    fromTemplate: 'Start from a template — show me what I have',
++    planCut: 'How should I cut this video? Give me a few options',
++    followPlan: 'Go with your recommendation',
++    reviewFilm: 'Show me how the film looks now',
++    followStoryboard: 'Continue from the storyboard',
++    pacingFix: 'This part feels slow — tighten it',
++    newOpening: 'Try a different opening',
++    examples: "Start from an example",
+     subtitle: 'Describe the film you want and your agent makes it, or start with your material.',
+     communityName: 'Community',
+     communityNote: 'Add plugins, skills and material',
+@@ -493,4 +563,22 @@ export const enUS = {
+     revertTitle: 'Undo what this turn changed?',
+     revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',
+   },
 +  dictation: {
 +    start: 'Voice dictation (local)',
 +    stop: 'Click to finish and transcribe',
@@ -202,4 +131,3 @@ index b41b3f8..d4910d4 100644
 +    failed: 'Dictation failed: {reason}',
 +  },
  };
-+

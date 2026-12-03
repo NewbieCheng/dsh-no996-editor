@@ -13,7 +13,8 @@ function officialFacadeFactory(bridge) {
   bridge = bridge && typeof bridge === 'object' ? bridge : {};
   /* How long a running turn may wait for its stream to return before the page gives
      up visibly. A brief loopback hiccup or a laptop lid must not lose the turn. */
-  const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 ? Math.min(600000, bridge.recoveryMs) : 60000;
+  const RECONCILE_MS = 10000;
+const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 ? Math.min(600000, bridge.recoveryMs) : 60000;
   const unavailable = (operation) => {
     const error = new Error('OpenFilm capability unavailable: ' + operation);
     error.code = 'OPENFILM_UNAVAILABLE';
@@ -65,7 +66,7 @@ function officialFacadeFactory(bridge) {
       options,
     };
   };
-  const rpcAllow = new Set(['chat:load', 'chat:starters', 'chat:log', 'chat:save-sessions', 'chat:save-turn', 'chat:archive', 'chat:unarchive', 'chat:archive-state', 'editor:link', 'client:log', 'agent:prompt', 'skills:list', 'agent:cancel', 'agent:models', 'agent:select-model', 'agent:thinking', 'agent:select-thinking', 'agent:attach', 'agent:turn-state', 'agent:running', 'agent:mode', 'agent:mode-set', 'agent:answer-permission', 'agent:permission', 'agent:permission-set', 'agent:session', 'agent:trace', 'probe:drag', 'client:version', 'prefs:get', 'prefs:set', 'template:list', 'template:create', 'project:create-blank', 'template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get', 'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install', 'account:balance', 'account:overview', 'account:traces', 'account:pricing', 'auth:status', 'auth:logout', 'auth:action', 'auth:remember-get', 'auth:remember-set', 'auth:remember-clear', 'diag:list', 'diag:export', 'diag:clear', 'diag:prefs', 'asr:status', 'asr:install', 'asr:cancel', 'asr:choice-get', 'asr:choice-set', 'dictation:transcribe', 'search:status', 'search:choice-set', 'models:list', 'models:preview', 'models:install', 'models:cancel', 'models:remove', 'models:import-local', 'models:pre-migrate', 'vision:authorize', 'stage:deliverable-check']);
+  const rpcAllow = new Set(['cover:authorize-draft', 'chat:load', 'chat:starters', 'chat:log', 'chat:save-sessions', 'chat:save-turn', 'chat:archive', 'chat:unarchive', 'chat:archive-state', 'editor:link', 'client:log', 'agent:prompt', 'skills:list', 'agent:cancel', 'agent:models', 'agent:select-model', 'agent:thinking', 'agent:select-thinking', 'agent:attach', 'agent:turn-state', 'agent:running', 'agent:mode', 'agent:mode-set', 'agent:answer-permission', 'agent:permission', 'agent:permission-set', 'agent:session', 'agent:trace', 'probe:drag', 'client:version', 'prefs:get', 'prefs:set', 'template:list', 'template:create', 'project:create-blank', 'template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get', 'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install', 'account:balance', 'account:overview', 'account:traces', 'account:pricing', 'auth:status', 'auth:logout', 'auth:action', 'auth:remember-get', 'auth:remember-set', 'auth:remember-clear', 'diag:list', 'diag:export', 'diag:clear', 'diag:prefs', 'asr:status', 'asr:install', 'asr:cancel', 'asr:choice-get', 'asr:choice-set', 'dictation:transcribe', 'search:status', 'search:choice-set', 'models:list', 'models:preview', 'models:install', 'models:cancel', 'models:remove', 'models:import-local', 'models:pre-migrate', 'vision:authorize', 'stage:deliverable-check']);
   const eventAllow = new Set(['desktop:full-screen', 'desktop:toggle-chat', 'desktop:open-settings']);
   const rpc = async (channel, payload) => {
     if (!rpcAllow.has(channel) || typeof bridge.invoke !== 'function') throw unavailable(channel);
@@ -189,6 +190,7 @@ function officialFacadeFactory(bridge) {
       agentSources.delete(id);
       clearTimeout(entry.timer);
       clearTimeout(entry.readyTimer);
+      clearTimeout(entry.reconcileTimer);
       try { entry.source?.close(); } catch { /* already gone */ }
       if (entry.waiting) { entry.waiting = false; rejectReady(unavailable('agent.events')); }
       for (const pending of pendingAgentPrompts.values()) {
@@ -228,6 +230,19 @@ function officialFacadeFactory(bridge) {
         pending.resolveTerminal(outcome);
       }
     };
+    // Only a dispatched turn needs a watchdog. Idle project streams should not
+    // keep a timer alive, and a slow check must not overlap its successor.
+    entry.watchTurn = () => {
+      if (entry.reconcileTimer || entry.closed || !awaiting()) return;
+      entry.reconcileTimer = setTimeout(async () => {
+        try {
+          if (!entry.closed && agentSources.get(id) === entry && awaiting()) await reconcile();
+        } finally {
+          entry.reconcileTimer = 0;
+          if (agentSources.get(id) === entry) entry.watchTurn();
+        }
+      }, RECONCILE_MS);
+    };
     const connect = () => {
       if (entry.closed) return;
       let source;
@@ -248,6 +263,7 @@ function officialFacadeFactory(bridge) {
         entry.attempts = 0;
         entry.deadline = 0;
         void reconcile();
+        entry.watchTurn();
       });
       source.onerror = () => {
         if (entry.closed || agentSources.get(id) !== entry) return;
@@ -592,6 +608,7 @@ function officialFacadeFactory(bridge) {
         }
         pending.source = sourceEntry;
         pending.dispatched = true;
+        sourceEntry.watchTurn();
         // RPC completion is not an ordering barrier for SSE. Only the matching
         // terminal on this exact stream can finish the visible turn.
         const request = rpc('agent:prompt', {
@@ -679,8 +696,71 @@ function officialFacadeFactory(bridge) {
     revisions.delete(id);
     return result;
   };
+  // 0.5 navigation integration: the current project remains authoritative. The
+  // Host verifies every read; no native session ID or project path comes from UI.
+  const currentProjectId = () => /^\/projects\/([A-Za-z0-9_-]{6,40})\/?$/.exec(globalThis.location?.pathname || '')?.[1] || null;
+  const conversationId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+  const selectListeners = new Set();
+  const editListeners = new Set();
+  const changeListeners = new Set();
+  const subscribe = listeners => listener => {
+    if (typeof listener !== 'function') return () => {};
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const readNavigation = async id => {
+    if (!id || id !== currentProjectId()) throw unavailable('conversations.project');
+    const result = await rpc('chat:load', { projectId: id });
+    if (id !== currentProjectId() || !result || !Array.isArray(result.sessions)) throw unavailable('conversations.project');
+    if (result.archived === true) return { archived: true, list: { current: null, sessions: [] } };
+    const sessions = result.sessions.filter(row => row && conversationId(row.id) && typeof row.title === 'string').slice(0, 500).map(row => ({
+      id: row.id, title: row.title.slice(0, 200),
+      ...(row.pinned === true ? { pinned: true } : {}),
+      ...(row.archived === true ? { archived: true } : {}),
+      ...(row.unread === true ? { unread: true } : {}),
+      ...(typeof row.updatedAt === 'string' && row.updatedAt.length <= 40 ? { updatedAt: row.updatedAt } : {}),
+    }));
+    return { archived: false, list: { current: sessions.some(row => row.id === result.last) ? result.last : null, sessions } };
+  };
+  const conversations = {
+    list: async id => (await readNavigation(id)).list,
+    listMany: async ids => {
+      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => id !== currentProjectId())) throw unavailable('conversations.project');
+      const out = Object.create(null);
+      if (ids.length) out[ids[0]] = (await readNavigation(ids[0])).list;
+      return out;
+    },
+    open: async (id, sessionId, message) => {
+      if (id !== currentProjectId() || (sessionId !== null && !conversationId(sessionId)) || message !== undefined || !selectListeners.size) return false;
+      const loaded = await readNavigation(id);
+      if (id !== currentProjectId() || loaded.archived || !selectListeners.size || (sessionId !== null && !loaded.list.sessions.some(row => row.id === sessionId && !row.archived))) return false;
+      for (const listener of [...selectListeners]) listener({ projectId: id, sessionId });
+      return true;
+    },
+    // Other tabs/windows are not present in this embedded surface. The active
+    // shell handles its own in-page edits; never claim a remote edit succeeded.
+    edit: async () => false,
+    onSelect: subscribe(selectListeners),
+    onEdit: subscribe(editListeners),
+    onChanged: subscribe(changeListeners),
+    publish: (id, list) => {
+      if (id !== currentProjectId()) return;
+      if (list !== null && (!list || typeof list !== 'object' || !Array.isArray(list.sessions))) return;
+      for (const listener of [...changeListeners]) listener({ projectId: id });
+    },
+  };
   const chat = {
     ...methods('chat', ['reveal', 'saveRefImage', 'unsaved', 'snapshot', 'changes', 'undo']),
+    // Read-only check: the Host resolves the Session; the UI owns the draft.
+    authorizeCoverDraft: async (project, conversation, requestId) => {
+      if (!conversationId(conversation) || typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) throw unavailable('cover.draft');
+      const id = await projectId(project);
+      await (writes.get(id) || Promise.resolve()).catch(() => {});
+      if (id !== currentProjectId()) throw unavailable('cover.draft');
+      const result = await rpc('cover:authorize-draft', { projectId: id, conversation, requestId });
+      if (id !== currentProjectId() || result?.ok !== true || result.requestId !== requestId) throw unavailable('cover.draft');
+      return { ok: true, requestId };
+    },
     // A dropped file already named by the host (Electron webUtils / __no996HostPath)
     // must not round-trip through a Host fs probe: that capability was never wired,
     // and denying it left every path-referenced pill in `failed` so the composer
@@ -749,7 +829,7 @@ function officialFacadeFactory(bridge) {
     // use its upload path and report an explicit error until that is connected.
     pathForFile: () => '',
     revealPath: denied('revealPath'), pickFolder: denied('pickFolder'), capture: denied('capture'),
-    tabs, agents, localAgents, chat, skills,
+    tabs, agents, localAgents, chat, skills, conversations,
     prefs: {
       get: async () => prefView(),
       set: async (next) => {

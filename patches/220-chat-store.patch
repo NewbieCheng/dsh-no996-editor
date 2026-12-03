@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
-index 9134f7a..f873efb 100644
+index 75176b3..d421ac5 100644
 --- a/apps/desktop/chat/src/lib/chat-store.ts
 +++ b/apps/desktop/chat/src/lib/chat-store.ts
-@@ -82,12 +82,79 @@ async function readAgain(project: string): Promise<void> {
+@@ -91,6 +91,73 @@ async function readAgain(project: string): Promise<void> {
    joinKept(record(project), kept);
  }
  
@@ -58,12 +58,6 @@ index 9134f7a..f873efb 100644
 +  return 'ready';
 +}
 +
- export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
- export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
-   record(project).sessions = sessions;
-   writeSessions(project);
- }
- 
 +/**
 + * Delete one conversation for good: its record, and every turn it still held.
 + *
@@ -79,6 +73,6 @@ index 9134f7a..f873efb 100644
 +  writeSessions(project);
 +}
 +
- export const lastSession = (project: string): string | null => record(project).last;
- export function setLastSession(project: string, id: string) {
-   const chat = record(project);
+ export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
+ export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
+   record(project).sessions = sessions;

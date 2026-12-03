@@ -75,7 +75,8 @@ test('empty take receipts and lost edit responses never claim success', async ()
   assert.equal(edits, 1);
 });
 
-test('real pinned OpenFilm search, take and strict edit operate only on a temporary film', async () => {
+test('real pinned OpenFilm search, take and strict edit work offline on a temporary film', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('network disabled in offline library test'); });
   const root = mkdtempSync(join(tmpdir(), 'no996-transition-'));
   const priorHome = process.env.OPENFILM_HOME;
   const priorShared = process.env.OPENFILM_SHARED_HOME;
@@ -88,8 +89,8 @@ test('real pinned OpenFilm search, take and strict edit operate only on a tempor
     const { libraryGet } = await load('src/library-search.mjs');
     const { libraryIndex } = await load('studio/server/library.mjs');
     const { takeSaved } = await load('studio/server/saved.mjs');
-    const { filmHtml } = await load('src/film-doc.mjs');
-    const { readProjectFilm, editProjectFilm } = await load('studio/server/film.mjs');
+    const { filmHtml } = await load('plugins/film/lib/film-doc.mjs');
+    const { readProjectFilm, editProjectFilm } = await load('plugins/film/server/film.mjs');
     const project = join(root, 'film');
     const { mkdirSync } = await import('node:fs');
     mkdirSync(project);
@@ -155,6 +156,7 @@ test('real pinned OpenFilm search, take and strict edit operate only on a tempor
     await assert.rejects(lockedTool.execute({ kind: 'transition', take: 'openfilm/transitions/glitch', cut: { before: 'a', after: 'b', revision: lockedSnapshot.rev, saved: true } }, { agent: {} }), /锁定/);
     assert.equal(readFileSync(join(lockedPath, 'film.html'), 'utf8'), lockedSnapshot.text);
     assert.deepEqual(readdirSync(lockedPath).sort(), ['a.html', 'b.html', 'film.html']);
+    assert.equal(fetch.mock.callCount(), 0, 'search and take of a bundled transition need no network');
   } finally {
     if (priorHome === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = priorHome;
     if (priorShared === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = priorShared;

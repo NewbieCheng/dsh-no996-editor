@@ -69,7 +69,7 @@ export function formatDiagnosticMarkdown({
   }
   if (Array.isArray(studioProblems) && studioProblems.length > 0) {
     lines.push('');
-    lines.push(`## OpenFilm Studio 内置问题记录 (${studioProblems.length} 条)`);
+    lines.push(`## 不加班剪辑台内置问题记录 (${studioProblems.length} 条)`);
     for (const p of studioProblems.slice(0, 15)) {
       lines.push(`- [${p.t}] ${p.area || 'studio'}${p.step ? ` · ${p.step}` : ''}: ${p.what}`);
     }

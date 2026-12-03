@@ -110,6 +110,14 @@ export function createDshSessionStore({ file, fs } = {}) {
       else if (typeof value.model === 'string') record.model = value.model;
       flush();
     },
+    /** An explicit read-only binding check: malformed IDs never alias the legacy default. */
+    hasExactSession(projectId, conversation) {
+      if (typeof conversation !== 'string' || (conversation !== '' && !CONVERSATION.test(conversation))) return false;
+      const record = recordOf(projectId);
+      if (!record || !Object.hasOwn(record.sessions, conversation)) return false;
+      const sessionId = record.sessions[conversation];
+      return typeof sessionId === 'string' && sessionId.length > 0;
+    },
     getSession(projectId, conversation) {
       const record = recordOf(projectId);
       const key = keyOf(conversation);

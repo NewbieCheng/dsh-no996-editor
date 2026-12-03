@@ -82,6 +82,10 @@ function createFakeCtx({ holdTurn = false, models } = {}) {
             data: { message: { id: 'msg-1', content: [{ type: 'reasoning', text: '先看分镜' }, { type: 'text', text: '好的，开始剪辑。' }] } },
           },
         });
+        for (const [id, status, isError] of [['todo-1', 'in_progress', false], ['todo-2', 'completed', true]]) {
+          pushFrame(sid, { type: 'event', event: { type: 'tool/call', data: { callId: id, name: 'todo_write', arguments: JSON.stringify({ todos: [{ content: '核查分镜', status }] }) } } });
+          pushFrame(sid, { type: 'event', event: { type: 'tool/result', data: { message: { toolCallId: id, isError } } } });
+        }
         pushFrame(sid, { type: 'event', event: { type: 'compaction/start', seq: 10 } });
         pushFrame(sid, { type: 'event', event: { type: 'compaction/end', seq: 11 } });
         // A held turn is still running: only cancel() ends it.
@@ -238,7 +242,9 @@ test('native agent creates preset-bound sessions per conversation, streams frame
     assert.ok(seals.length >= 1);
     assert.ok(seals.every(e => e.event.stream.seal === true), 'seal frames must carry seal: true');
     assert.equal(events.some(e => e.event.update?.sessionUpdate === 'agent_message_chunk'), true);
-    assert.equal(events.some(e => e.event.update?.sessionUpdate === 'agent_thought_chunk'), false);
+    assert.equal(events.some(e => e.event.update?.sessionUpdate === 'agent_thought_chunk'), true);
+    const plans = events.flatMap(({ event }) => event.update?.sessionUpdate === 'plan' ? [event.update.entries] : []);
+    assert.deepEqual(plans, [[{ content: '核查分镜', status: 'in_progress', priority: 'medium' }]], 'only the successful task update changes the checklist');
     assert.ok(events.some(e => e.event.update?.sessionUpdate === 'tool_call' && e.event.update?.toolName === 'openfilm_film'));
     assert.ok(events.some(e => e.event.update?.sessionUpdate === 'tool_call' && e.event.update?.toolName === 'pwsh' && e.event.update?.kind === 'execute' && e.event.update?.title === 'bash'));
     assert.ok(events.some(e => e.event.update?.sessionUpdate === 'tool_call' && e.event.update?.toolName === 'compaction'));

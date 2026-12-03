@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readFilmFile } from 'openfilm/film-doc';
+import { readFilmFile } from '../vendor/film-doc.mjs';
 import { createDshAskAgent } from '../src/host/dsh-ai.mjs';
 import { createSpokenCreation } from '../src/studio/spoken-creation.mjs';
 

@@ -37,6 +37,7 @@ rot-if: 会话实现、诊断入口、重载方式或信任边界变化
 | Windows 拖放被禁止 | DSH 与资源管理器是否以不同完整性级别运行、事件是否到达目标页面 | [历史拖放案例](incident-history.md)；不要仅凭管理员状态断言根因 |
 | 打开项目时 Host 进程直接退出（无 JS 报错） | 项目路径是否含 8.3 短名（如 `ADMINI~1`）；崩溃是否在 `fs-event.c` | 上游 Studio 用 `fs.watch(..., { recursive: true })` 监听项目文件夹，libuv 在短名/长名混用时断言失败。把测试项目放在普通路径（如仓库 `.dev/`）即可复现/规避；真实项目默认在 `~/Videos/OpenFilm/Projects`，不受影响。 |
 | 本地 `file:` 安装后工作台 503、日志 `STUDIO_START` | 先跑 `node scripts/installed-studio-probe.mjs`（按 Host 的方式从 profile 加载 Studio） | pnpm 对 `file:` 包装会按 `package.json` 重装依赖并清掉未声明的 `node_modules`；`openfilm` 所需的 `playwright-core` 必须在本包 `dependencies` 里声明。`scripts/pack-tgz.mjs` 同时把每个 bundled 包的依赖树嵌进它自己的 `node_modules`。修完重装并重启。 |
+| 换包后项目页满屏 `HTTP 500 /api/plugins/film/...`，正文 `The film plugin's server code did not load: Cannot read properties of undefined (reading 'playwright')` | 先看 DSH 主进程启动时间是否早于安装时间（`Get-Process` 的 `StartTime` 与包 `mtime`）；用 `node scripts/installed-studio-probe.mjs` 在新进程里请求同一项目接口，应为 200 | 运行中的进程保留着旧文件导入的模块；换包后 `playwright-core` 的 `coreBundle` 只有一半（`require('./lib/coreBundle').inprocess` 为 `undefined`），于是 `index.js` 在 `.playwright` 处失败，电影插件每条路由都 500。修法：**完全退出 DSH（含托盘）后重开**。现在 Host 启动 Studio 前会比对包文件 mtime 与进程启动时间，换过包就直接报 `RESTART_REQUIRED`（面板显示「工作台文件已更新」），不再让整页接口 500。 |
 | 改动未生效 | 实际安装来源、是否构建、插件是否重载、原 GUI 是否刷新 | [生效矩阵](../DEVELOPMENT.md) |
 
 新增故障记录写明：现象、可复核证据、根因、改法和未验证边界；设计取舍写入 ADR，进度写入 [STATE](../STATE.md)。

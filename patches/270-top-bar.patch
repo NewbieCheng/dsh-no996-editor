@@ -1,0 +1,64 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
+index 0af767c..d892b2c 100644
+--- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
++++ b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
+@@ -15,7 +15,7 @@
+  */
+ import * as React from 'react';
+ import { createPortal } from 'react-dom';
+-import { MonitorDown, Puzzle, Settings } from 'lucide-react';
++import { CopyPlus, MonitorDown, Puzzle, Settings } from 'lucide-react';
+ import { api, type ProjectRead } from '@/api';
+ import { useT } from '@/i18n';
+ import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
+@@ -43,6 +43,7 @@ import { PluginSettingsDialog, useHasSettings } from '@/components/settings/Plug
+ import { closePluginSettings, openPluginSettings, usePluginSettingsOpen } from '@/lib/plugin-settings';
+ import { useWorkbenchGuide, WorkbenchGuide } from '@/components/WorkbenchGuide';
+ import { ProjectsPopover } from '@/components/ProjectsLibrary';
++import { No996TemplateRecipe } from '@/components/No996TemplateRecipe';
+ import { ProjectTabs } from '@/components/ProjectTabs';
+ import tabStyles from '@/components/ProjectTabs.module.css';
+ import { ProjectTitle } from '@/components/ProjectTitle';
+@@ -122,6 +123,8 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+   }, []);
+   const [renaming, setRenaming] = React.useState(false);
+   const [titleDraft, setTitleDraft] = React.useState('');
++  const [saveTemplateOpen, setSaveTemplateOpen] = React.useState(false);
++  React.useEffect(() => { setSaveTemplateOpen(false); }, [projectId]);
+   const picking = frame.newWorkbenchTab === 'active';
+   /* the workbench shown, as its manifest says (src/plugins.mjs placingOf): Version history where it says `history`; the
+      layout menu draws nothing for one whose layout is fixed */
+@@ -173,6 +176,9 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+       </button>
+     </Tooltip>
+   ) : null;
++  const isNo996 = Boolean((window as unknown as { openfilmNative?: { hostPrefs?: unknown } }).openfilmNative?.hostPrefs);
++  const saveTemplateLabel = document.documentElement.lang.toLowerCase().startsWith('zh') ? '另存为本地模板' : 'Save as local template';
++  const saveTemplateButton = isNo996 ? <Tooltip label={saveTemplateLabel} side="bottom"><button type="button" data-no996-save-template aria-label={saveTemplateLabel} aria-haspopup="dialog" disabled={layoutEditing} onClick={() => setSaveTemplateOpen(true)} className={TOP_BTN}><CopyPlus size={16} /></button></Tooltip> : null;
+   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
+     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
+     facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
+@@ -180,6 +186,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+     onAll={() => setProjectsOpen(true)} />;
+   const appButton = <AppMenu onSettings={setSettingsOpen} />;
+   const dialogs = <>
++    {saveTemplateOpen ? <No996TemplateRecipe key={projectId} projectId={projectId} projectName={title} onClose={() => setSaveTemplateOpen(false)} /> : null}
+     {history.over}
+     {settingsPlugin ? <PluginSettingsDialog key={settingsPlugin.id} plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
+     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
+@@ -192,6 +199,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+           onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
+           onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
+         <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
++          {saveTemplateButton}
+           {fullscreenButton}
+           {!picking && layoutButton}
+           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
+@@ -228,6 +236,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+       </div>
+       <div className="min-w-0 flex-1" />
+       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
++        {saveTemplateButton}
+         {fullscreenButton}
+         {layoutButton}
+         {historyButton}

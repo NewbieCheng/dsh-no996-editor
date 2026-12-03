@@ -27,7 +27,8 @@ rot-if: 新增/删除 docs/ 下的顶层文档
 | 你要 | 读 |
 |---|---|
 | 开发模式启动/重启 DSH、热更新、调样式、打包；`47821` Origin 分裂同类坑 | [`playbooks/dev-live-guide.md`](playbooks/dev-live-guide.md)（文首「启动 / 重启 DSH」+「开发门户规律」） |
-| 升上游 OpenFilm | [`playbooks/upstream-bump.md`](playbooks/upstream-bump.md) |
+| 升上游 OpenFilm（通用） | [内核升级手册](playbooks/upstream-bump.md) |
+| 0.24.0：0.5.2 内核、DSH 绘画、启动与模板 | [0.24.0 实施计划](topics/upgrade-0.24.0-plan.md) |
 | 打开「视频创作」或在其他 AI 里接入 | [快速上手](playbooks/quick-start.md) |
 | 安装 / 更新 / 发版 | [`playbooks/publish.md`](playbooks/publish.md)（**唯一**正式手册） |
 | 排障 | [`playbooks/incident.md`](playbooks/incident.md)（当前流程）；[`playbooks/incident-history.md`](playbooks/incident-history.md)（历史证据，不作现行步骤） |
@@ -36,7 +37,7 @@ rot-if: 新增/删除 docs/ 下的顶层文档
 | 视频创作默认 High、自有影片做模板、绘画与市场 | [模板功能实施与交接计划](topics/video-to-template-plan.md) |
 | 开屏常用语、.motion 模板导入与保真度 | [模板扩展计划](topics/template-extensions-plan.md) |
 | 模板市场首发：三套内容、授权与上线步骤 | [首发方案](topics/template-market-first-release.md) |
-| 包体瘦身：从 125 MB 到 20 MB 的分阶段拆分 | [包体瘦身计划](topics/package-size-plan.md) |
+| npm 主包大小、用户升级兼容与后续开发规范 | [包体与升级指南](topics/package-size-plan.md) |
 | 发布候选：事实、待定项、发版与回滚 | [发布候选清单](topics/release-candidate-checklist.md) |
 | 发布候选：事实、待定项、发版与回滚步骤 | [发布候选清单](topics/release-candidate-checklist.md) |
 | 做画面/动效 | [`MOTION.md`](MOTION.md) + skill `openfilm-motion` |

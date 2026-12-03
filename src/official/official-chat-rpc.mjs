@@ -43,6 +43,20 @@ export function createOfficialChatRpc(store, agent, options = {}) {
     try {
       if (!payload || typeof payload.projectId !== 'string' || !PROJECT_ID.test(payload.projectId)) throw failure();
       if (channel === 'chat:archive-state' && exact(payload, ['projectId'])) return await inspect(payload.projectId);
+      // Cover handoff authorizes only; it neither creates a session nor sends a prompt.
+      if (channel === 'cover:authorize-draft' && exact(payload, ['projectId', 'conversation', 'requestId'])) {
+        if (typeof payload.conversation !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(payload.conversation) ||
+            typeof payload.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(payload.requestId) ||
+            typeof options.hasExactSession !== 'function' || !state) throw failure();
+        const [loaded, current] = await Promise.all([store.load(payload.projectId), inspect(payload.projectId)]);
+        const matches = Array.isArray(loaded?.sessions) && loaded.sessions.some(row => row?.id === payload.conversation && row.archived !== true);
+        if (loaded.last !== payload.conversation) throw Object.assign(new Error('OFFICIAL_CHAT_COVER_CONTEXT_CHANGED'), { code: 'OFFICIAL_CHAT_COVER_CONTEXT_CHANGED' });
+        if (!current.available || current.archived || !matches ||
+            options.hasExactSession(payload.projectId, payload.conversation) !== true) {
+          throw Object.assign(new Error('OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE'), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' });
+        }
+        return { ok: true, requestId: payload.requestId };
+      }
       // The panel's trace tab asks for a turn's log: one event per line, with what
       // the turn called. Without this the tab exists but can never show anything.
       if (channel === 'chat:log' && exact(payload, ['projectId', 'turnId'])) {

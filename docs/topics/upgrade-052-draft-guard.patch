@@ -1,0 +1,107 @@
+diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
+index 96e4bd7..a9f111f 100644
+--- a/apps/desktop/chat/src/App.tsx
++++ b/apps/desktop/chat/src/App.tsx
+@@ -377,6 +377,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+   const [scrolled, setScrolled] = React.useState(false);
+   const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
+   const composerRef = React.useRef<PromptEditorHandle>(null);
++  React.useEffect(() => {
++    let active = true;
++    const stop = app.onCoverDraft?.(async (request) => {
++      const stillCurrent = () => active && request.isCurrent() && !!sessionId && request.projectId === project.id && shownSession.current === sessionId;
++      if (!stillCurrent() || !app.chat.authorizeCoverDraft) return false;
++      try { await app.chat.authorizeCoverDraft(project.path, sessionId, request.requestId); } catch { return false; }
++      const editor = composerRef.current;
++      if (!stillCurrent() || !editor) return false;
++      let result = editor.appendExternalDraft(request.text, false);
++      if (result === 'occupied') {
++        const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++        if (!window.confirm(zh ? '聊天框已有草稿。将新请求追加到现有草稿？取消会保留原文。' : 'The composer already has a draft. Append this request? Cancel keeps your existing draft.')) return false;
++        if (!stillCurrent()) return false;
++        result = editor.appendExternalDraft(request.text, true);
++      }
++      return result === 'inserted';
++    });
++    return () => { active = false; stop?.(); };
++  }, [project.id, project.path, sessionId]);
+   /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
+      are open, the drawer above meeting it */
+   const composerBlockRef = React.useRef<HTMLDivElement>(null);
+@@ -669,11 +688,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+ 
+   /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
+   React.useEffect(() => app.onAsk?.((request) => {
+-    const pills = takeStudioRefs(request.refs);
++    const conversation = shownSession.current;
+     requestAnimationFrame(() => {
+-      composerRef.current?.setText(request.text);
+-      composerRef.current?.insertReferences(pills);
+-      composerRef.current?.focus();
++      const editor = composerRef.current;
++      if (!editor || shownSession.current !== conversation) return;
++      const isDsh = !!(window as unknown as { openfilmNative?: { hostPrefs?: unknown } }).openfilmNative?.hostPrefs;
++      if (!isDsh) {
++        editor.setText(request.text);
++        editor.insertReferences(takeStudioRefs(request.refs));
++        editor.focus();
++        return;
++      }
++      let result = editor.appendExternalDraft(request.text, false);
++      if (result === 'occupied') {
++        const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++        if (!window.confirm(zh ? '聊天框已有草稿。将新请求追加到现有草稿？取消会保留原文。' : 'The composer already has a draft. Append this request? Cancel keeps your existing draft.')) return;
++        if (shownSession.current !== conversation) return;
++        result = editor.appendExternalDraft(request.text, true);
++      }
++      if (result === 'inserted' && request.refs.length) editor.insertReferences(takeStudioRefs(request.refs));
+     });
+   }), [takeStudioRefs]);
+ 
+diff --git a/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx b/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
+index 91081bc..751a1ed 100644
+--- a/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
++++ b/apps/desktop/chat/src/components/prompt-editor/PromptEditor.tsx
+@@ -15,6 +15,7 @@ import {
+   $getRoot,
+   $getSelection,
+   $insertNodes,
++  $isParagraphNode,
+   $isRangeSelection,
+   $isTextNode,
+   $nodesOfType,
+@@ -63,6 +64,8 @@ export interface PromptEditorHandle {
+   removeReference: (id: string) => void;
+   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
+   insertText: (text: string) => void;
++  /** Insert external draft text without overwriting existing text or moving browser focus. */
++  appendExternalDraft: (text: string, allowAppend: boolean) => 'inserted' | 'occupied' | 'unavailable';
+   /** Replaces everything with this text (with markers); pass an empty string to clear. */
+   setText: (text: string, references?: readonly PromptReference[]) => void;
+   clear: () => void;
+@@ -453,6 +456,25 @@ const HandlePlugin = React.forwardRef<
+ 
+     React.useImperativeHandle(ref, () => ({
+       focus: () => editor.focus(),
++      appendExternalDraft: (text, allowAppend) => {
++        if (typeof text !== 'string' || !text.trim() || text.length > 4000 || editor.isComposing()) return 'unavailable';
++        let result: 'inserted' | 'occupied' = 'occupied';
++        editor.update(() => {
++          const root = $getRoot();
++          const occupied = !!root.getTextContent().trim();
++          if (occupied && !allowAppend) return;
++          const last = root.getLastChild();
++          const paragraph = $isParagraphNode(last) ? last : $createParagraphNode();
++          if (!paragraph.isAttached()) root.append(paragraph);
++          if (occupied) { paragraph.append($createLineBreakNode()); paragraph.append($createLineBreakNode()); }
++          text.trim().split('\n').forEach((line, index) => {
++            if (index) paragraph.append($createLineBreakNode());
++            if (line) paragraph.append($createTextNode(line));
++          });
++          result = 'inserted';
++        }, { discrete: true, tag: 'skip-dom-selection' });
++        return result;
++      },
+       setText: (text, references) => {
+         const given = new Map(references?.map((reference) => [reference.id, reference]));
+         editor.update(() => $renderValue(text, (id) => given.get(id) ?? lookupRef.current(id), true));

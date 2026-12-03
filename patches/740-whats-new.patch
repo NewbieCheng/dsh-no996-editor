@@ -1,0 +1,79 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/whats-new.ts b/packages/openfilm/studio/ui/src/lib/whats-new.ts
+index 108bfe1..94928a3 100644
+--- a/packages/openfilm/studio/ui/src/lib/whats-new.ts
++++ b/packages/openfilm/studio/ui/src/lib/whats-new.ts
+@@ -105,6 +105,14 @@ export const RELEASE: ReleaseNotes = {
+       {
+         "kind": "fixed",
+         "text": "A web page or a film built to be slow to read can no longer stall Studio."
++      },
++      {
++        "kind": "new",
++        "text": "0.24.0: editing kernel upgraded to OpenFilm 0.5.2; the previous 0.4.0 stays available for rollback."
++      },
++      {
++        "kind": "new",
++        "text": "Work-mode picker, sign-in gate, recovery overlay and environment checks are wired into the new shell."
+       }
+     ],
+     "zh-CN": [
+@@ -191,6 +199,14 @@ export const RELEASE: ReleaseNotes = {
+       {
+         "kind": "fixed",
+         "text": "故意写得很难解析的网页或影片，不会再让 Studio 卡住。"
++      },
++      {
++        "kind": "new",
++        "text": "0.24.0：剪辑内核升到 OpenFilm 0.5.2；旧版 0.4.0 保留，可随时回退。"
++      },
++      {
++        "kind": "new",
++        "text": "工作模式选择、登录门、断线恢复与环境检查，已接回新版工作台。"
+       }
+     ],
+     "ja": [
+@@ -277,6 +293,14 @@ export const RELEASE: ReleaseNotes = {
+       {
+         "kind": "fixed",
+         "text": "読み込みに時間がかかるよう作られた Web ページや動画で Studio が止まらなくなりました。"
++      },
++      {
++        "kind": "new",
++        "text": "0.24.0：編集カーネルを OpenFilm 0.5.2 に更新。旧 0.4.0 も残し、いつでも戻せます。"
++      },
++      {
++        "kind": "new",
++        "text": "ワークモード切替、ログイン画面、復旧表示と環境チェックを新しいシェルに接続しました。"
+       }
+     ],
+     "ko": [
+@@ -363,6 +387,14 @@ export const RELEASE: ReleaseNotes = {
+       {
+         "kind": "fixed",
+         "text": "읽기 느리게 만든 웹 페이지나 영상이 더 이상 Studio를 멈추게 하지 못합니다."
++      },
++      {
++        "kind": "new",
++        "text": "0.24.0: 편집 커널을 OpenFilm 0.5.2로 올렸습니다. 이전 0.4.0도 남아 있어 언제든 되돌릴 수 있습니다."
++      },
++      {
++        "kind": "new",
++        "text": "작업 모드 선택, 로그인 화면, 복구 표시와 환경 검사를 새 셸에 연결했습니다."
+       }
+     ],
+     "es": [
+@@ -449,6 +481,14 @@ export const RELEASE: ReleaseNotes = {
+       {
+         "kind": "fixed",
+         "text": "Una página web o un vídeo hecho para leerse despacio ya no puede atascar Studio."
++      },
++      {
++        "kind": "new",
++        "text": "0.24.0: núcleo de edición actualizado a OpenFilm 0.5.2; el anterior 0.4.0 sigue disponible para volver atrás."
++      },
++      {
++        "kind": "new",
++        "text": "Selector de modo de trabajo, inicio de sesión, recuperación y comprobación del entorno, conectados al nuevo shell."
+       }
+     ]
+   }

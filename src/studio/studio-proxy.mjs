@@ -34,6 +34,8 @@ const MAX_RESPONSE = 32 * 1024 * 1024;
 const AGENT_HINTS = Object.freeze({
   OFFICIAL_AGENT_FAILED: '对话请求未能完成，请重试',
   OFFICIAL_AGENT_BUSY: '这一轮还在后台运行，正在接回；不要重复发送',
+  OFFICIAL_CHAT_COVER_CONTEXT_CHANGED: '对话已切换，请回到目标对话后重试',
+  OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE: '当前对话不可用或尚未绑定，请选择已有剪辑对话后重试',
   OFFICIAL_AGENT_NOT_RUNNING: '当前没有可取消的回合',
   OFFICIAL_AGENT_MODEL_UNAVAILABLE: '当前拿不到模型列表，稍后再试',
   OFFICIAL_AGENT_UNAVAILABLE: '项目或对话服务暂时不可用',
@@ -272,7 +274,7 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
     if (req.url === '/__dsh/open' && req.method === 'GET') {
       if (!['iframe', 'document'].includes(req.headers['sec-fetch-dest']) || !['cross-site', 'none'].includes(site) ||
           (req.headers.origin && req.headers.origin !== webOrigin && req.headers.origin !== 'null')) { fail(res); return true; }
-      const body = `<!doctype html><meta charset="utf-8"><body><script>(async()=>{const ticket=location.hash.slice(1);history.replaceState(null,'',location.pathname);try{const r=await fetch('/__dsh/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})});if(!r.ok){document.body.textContent='Unable to open OpenFilm Studio (OF_TICKET_REJECTED).';return}const check=await fetch('/__dsh/session',{cache:'no-store'});if(!check.ok){document.body.textContent='Unable to open OpenFilm Studio (OF_SESSION_COOKIE_UNAVAILABLE). Partitioned secure cookies may be unavailable.';return}location.replace('/');return}catch{}document.body.textContent='Unable to open OpenFilm Studio (OF_BRIDGE_FAILED).'})()</script></body>`;
+      const body = `<!doctype html><meta charset="utf-8"><body><script>(async()=>{const ticket=location.hash.slice(1);history.replaceState(null,'',location.pathname);try{const r=await fetch('/__dsh/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})});if(!r.ok){document.body.textContent='Unable to open No996 Studio (OF_TICKET_REJECTED).';return}const check=await fetch('/__dsh/session',{cache:'no-store'});if(!check.ok){document.body.textContent='Unable to open No996 Studio (OF_SESSION_COOKIE_UNAVAILABLE). Partitioned secure cookies may be unavailable.';return}location.replace('/');return}catch{}document.body.textContent='Unable to open No996 Studio (OF_BRIDGE_FAILED).'})()</script></body>`;
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors ${ancestorsFor(webOrigin)}`, 'content-length': Buffer.byteLength(body) });
       res.end(body);
       return true;
@@ -589,7 +591,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
     const refuse = (code) => {
       if (!film && req.method === 'GET' && ['iframe', 'document'].includes(req.headers['sec-fetch-dest'])) {
         res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-        return res.end(`无法打开 OpenFilm 工作台 (${code})。请刷新 DSH 后重试。\nUnable to open OpenFilm Studio (${code}). Refresh DSH and retry.`);
+        return res.end(`无法打开不加班剪辑台 (${code})。请刷新 DSH 后重试。\nUnable to open No996 Studio (${code}). Refresh DSH and retry.`);
       }
       return fail(res);
     };
@@ -969,11 +971,12 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         pendingPayload = value.payload;
         // Auth is Host-held session state for this editor window — no project scope.
         const needsProject = value.channel !== 'template:list' && value.channel !== 'template:create'
+          && value.channel !== 'template:assets-list' && value.channel !== 'template:assets-create'
           && value.channel !== 'template:create-spoken' && value.channel !== 'project:create-blank'
           && value.channel !== 'client:version'
           && value.channel !== 'prefs:get' && value.channel !== 'prefs:set'
           && !BRAND_SETTINGS_CHANNELS.includes(value.channel)
-          && !(RECIPE_RPC_CHANNELS.includes(value.channel) && !['template:recipe-preview', 'template:recipe-save'].includes(value.channel))
+          && !(RECIPE_RPC_CHANNELS.includes(value.channel) && !['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save'].includes(value.channel))
           && value.channel !== 'environment:check' && value.channel !== 'environment:fallback-prompt'
           && value.channel !== 'client:log'
           && value.channel !== 'diag:list' && value.channel !== 'diag:export' && value.channel !== 'diag:clear' && value.channel !== 'diag:prefs'
@@ -987,6 +990,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
           // install/status only. Gating them on a project made the wizard's
           // checks fail with an empty 403.
           && value.channel !== 'system:check' && value.channel !== 'system:install'
+          && !['components:check', 'components:status', 'components:assets-install', 'components:assets-cancel'].includes(value.channel)
           && value.channel !== 'asr:status' && value.channel !== 'asr:install' && value.channel !== 'asr:cancel'
           && value.channel !== 'asr:choice-get' && value.channel !== 'asr:choice-set'
           && value.channel !== 'dictation:transcribe'
@@ -1016,13 +1020,16 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         // Which channel failed, so a 503 in the page names the culprit instead of
         // pointing at the endpoint. Only a channel-shaped name is ever logged.
         const channel = /^[a-z][a-z0-9:._-]{1,48}$/.test(String(pendingChannel)) ? String(pendingChannel) : 'unknown';
+        const recipeValidation = ['template:recipe-save', 'template:recipe-slots'].includes(channel) && ['RECIPE_TOO_MANY_SLOTS', 'RECIPE_PREVIEW_STALE', 'RECIPE_KIND'].includes(code);
+        const coverConflict = channel === 'cover:authorize-draft' && ['OFFICIAL_CHAT_COVER_CONTEXT_CHANGED', 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE'].includes(code);
+        const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' || coverConflict ? 409 : recipeValidation ? 422 : 503;
         say.warn('official-rpc-failed', { channel, code });
         recordDiag?.error({
           layer: error?.diag?.layer || 'rpc',
           traceId,
           code,
           channel,
-          httpStatus: 503,
+          httpStatus: status,
           durationMs: Date.now() - startedAt,
           projectId: typeof pendingPayload?.projectId === 'string' ? pendingPayload.projectId : '',
           conversation: typeof pendingPayload?.conversation === 'string' ? pendingPayload.conversation : '',
@@ -1037,7 +1044,6 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         if (!res.destroyed && !res.writableEnded) {
           // A busy conversation is a state conflict, not a server fault: a 409 keeps
           // the global red bar away and lets the page ask which turn is running.
-          const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' ? 409 : 503;
           res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-no996-trace-id': traceId });
           res.end(match ? `${code}: ${match[1]} (${channel})` : hint ? `${code}: ${hint} (${channel})` : `${code} (${channel})`);
         }

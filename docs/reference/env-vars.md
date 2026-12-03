@@ -8,7 +8,7 @@ rot-if: 新增/删除环境变量（重新生成即可）
 
 # 环境变量（自动生成）
 
-> 生成命令：`npm run docs:gen`。共 **21** 个。表格只列"代码读了什么"，用途以 AGENTS.md §6 与各模块注释为准。
+> 生成命令：`npm run docs:gen`。共 **24** 个。表格只列"代码读了什么"，用途以 AGENTS.md §6 与各模块注释为准。
 
 | 变量 | 读取次数 | 位置 |
 |---|---|---|
@@ -29,8 +29,11 @@ rot-if: 新增/删除环境变量（重新生成即可）
 | `NO996_STUDIO_CLI_GUARD_PORT` | 1 | `src/studio/studio-controller.mjs` |
 | `NO996_VISION_MODELS_DIR` | 2 | `src/studio/studio-runtime.mjs` |
 | `NO996_WORKBENCH_BASE_URL` | 1 | `src/auth/workbench-auth.mjs` |
+| `OPENFILM_BUILT_IN_LIBRARY` | 1 | `src/film/library-presets.mjs` |
 | `OPENFILM_HOME` | 1 | `src/studio/studio-controller/routes/diag-logs.mjs` |
 | `OPENFILM_LIBRARY_URL` | 1 | `src/studio/studio-runtime.mjs` |
 | `OPENFILM_NO_BROWSER` | 4 | `index.js`、`src/studio/studio-controller.mjs`、`src/studio/studio-runtime.mjs` |
+| `OPENFILM_NO_STATS` | 2 | `src/studio/studio-runtime.mjs` |
 | `OPENFILM_NO_UPDATE_CHECK` | 2 | `src/studio/studio-runtime.mjs` |
+| `PLAYWRIGHT_BROWSERS_PATH` | 2 | `src/host/chromium-setup.mjs` |
 

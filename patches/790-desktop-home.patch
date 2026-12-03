@@ -1,0 +1,13 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/desktop-home.tsx b/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
+index b6bab81..5a7ba9a 100644
+--- a/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
++++ b/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
+@@ -36,7 +36,7 @@ function useWindowSize(): { width: number; height: number } {
+ 
+ export function DesktopHome() {
+   const toast = useToast();
+-  const projectSidebar = useHoverOpen();
++  const projectSidebar = useHoverOpen({ disabled: studioHost?.no996 === true });
+   const dragged = useSidebarWidth();
+   const { width, height } = useWindowSize();
+   const [projectsOpen, setProjectsOpen] = React.useState(true);

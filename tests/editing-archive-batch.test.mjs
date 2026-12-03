@@ -34,4 +34,7 @@ test('shareable startup report never includes raw error or request data', () => 
   assert.match(summary, /HTTP: 503/);
   assert.doesNotMatch(summary, /private/);
   assert.doesNotMatch(studioFailureSummary({ code: 'private token' }), /private/);
+  assert.match(studioFailureSummary({ code: 'STUDIO_PROXY_LISTEN_FAILED', traceId: 'bind-deadbeef' }), /Trace: bind-deadbeef/);
+  assert.doesNotMatch(studioFailureSummary({ code: 'STUDIO_PROXY_LISTEN_FAILED', traceId: 'bind-secret-token' }), /secret/);
+  assert.doesNotMatch(studioFailureSummary({ code: 'STUDIO_START', traceId: 'bind-deadbeef' }), /Trace:/);
 });

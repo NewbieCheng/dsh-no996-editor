@@ -63,8 +63,16 @@
   var areaBus = createAreaBus();
 
   // src/studio/panel-failure.mjs
-  var CODES = /* @__PURE__ */ new Set(["PANEL_BOOTSTRAP_FAILED", "IFRAME_SILENT_TIMEOUT", "RESTART_REQUIRED", "VERSION_INCOMPATIBLE", "OFFICIAL_SHELL_UNAVAILABLE", "STUDIO_START", "STUDIO_CLOSE", "STUDIO_DEPENDENCY", "STUDIO_DISPOSED", "DSH_ORIGIN_REJECTED", "DSH_SESSION_REQUIRED", "DSH_BROWSER_REQUIRED"]);
-  function studioFailureSummary({ code, httpStatus, at = /* @__PURE__ */ new Date(), attempt = 0 } = {}) {
+  async function startDesktopStudio(bootstrap, consoleFallback, signal) {
+    try {
+      return await bootstrap(signal);
+    } catch (error) {
+      if (signal?.aborted || error?.code || Number.isInteger(error?.httpStatus) && error.httpStatus !== 404) throw error;
+      return consoleFallback(signal);
+    }
+  }
+  var CODES = /* @__PURE__ */ new Set(["PANEL_BOOTSTRAP_FAILED", "IFRAME_SILENT_TIMEOUT", "RESTART_REQUIRED", "VERSION_INCOMPATIBLE", "OFFICIAL_SHELL_UNAVAILABLE", "STUDIO_START", "STUDIO_CLOSE", "STUDIO_DEPENDENCY", "STUDIO_PROXY_LISTEN_FAILED", "STUDIO_DISPOSED", "DSH_ORIGIN_REJECTED", "DSH_SESSION_REQUIRED", "DSH_BROWSER_REQUIRED"]);
+  function studioFailureSummary({ code, httpStatus, traceId, at = /* @__PURE__ */ new Date(), attempt = 0 } = {}) {
     const safeCode = CODES.has(code) ? code : "PANEL_BOOTSTRAP_FAILED";
     const stage = safeCode === "IFRAME_SILENT_TIMEOUT" ? "shell-boot" : "host-bootstrap";
     return [
@@ -73,8 +81,158 @@
       `Stage: ${stage}`,
       `Code: ${safeCode}`,
       Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599 ? `HTTP: ${httpStatus}` : "",
+      safeCode === "STUDIO_PROXY_LISTEN_FAILED" && /^bind-[0-9a-f]{8}$/.test(traceId || "") ? `Trace: ${traceId}` : "",
       `Attempt: ${Number.isSafeInteger(attempt) && attempt >= 0 ? attempt + 1 : 1}`
     ].filter(Boolean).join("\n");
+  }
+
+  // src/ui/sidebar-brand.mjs
+  var MARK_ATTR = "data-no996-brand-mark";
+  var REPLACED_ATTR = "data-no996-brand-replaced";
+  var STYLE_ATTR = "data-no996-brand-style";
+  var PATH_RING = "M 239 262 L 239 345 L 450 346 L 171 625 L 295 625 L 443 478 L 445 723 L 541 723 L 543 479 L 689 635 L 761 577 L 751 563 L 609 408 L 509 407 L 569 345 L 775 345 L 775 262 Z M 601 16 L 530 8 L 470 9 L 422 15 L 381 24 L 337 38 L 303 52 L 273 67 L 241 86 L 208 109 L 170 141 L 143 168 L 105 214 L 77 256 L 58 291 L 38 338 L 24 382 L 14 427 L 9 467 L 8 530 L 12 573 L 18 606 L 31 652 L 46 690 L 68 733 L 93 772 L 123 811 L 166 856 L 191 878 L 226 904 L 268 929 L 302 945 L 348 961 L 407 973 L 443 974 L 319 846 L 286 831 L 257 813 L 220 783 L 187 748 L 153 700 L 127 650 L 109 600 L 100 554 L 97 510 L 99 467 L 107 417 L 122 367 L 148 310 L 171 272 L 208 226 L 244 191 L 290 157 L 334 133 L 365 120 L 421 104 L 477 96 L 522 95 L 567 99 L 622 111 L 674 130 L 725 158 L 768 190 L 811 232 L 841 269 L 861 300 L 876 328 L 891 364 L 900 391 L 910 435 L 993 409 L 987 381 L 974 340 L 954 293 L 935 258 L 907 215 L 867 166 L 831 130 L 810 112 L 786 94 L 745 68 L 712 51 L 678 37 L 651 28 Z";
+  var PATH_ARROW = "M 1014 452 L 801 510 L 851 548 L 510 847 L 408 744 L 337 808 L 337 810 L 505 971 L 507 971 L 924 612 L 967 662 Z";
+  function brandSvgMarkup({ dark = true, size = 22 } = {}) {
+    const ring = dark ? "#FFFFFF" : "#051D43";
+    const arrow = dark ? "#FF7200" : "#FF6400";
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8.22 0 1039.44 983" width="${size}" height="${size}" role="img" aria-label="\u4ECA\u5929\u4E0D\u52A0\u73ED" style="display:block;flex:none;"><path fill="${ring}" fill-rule="evenodd" d="${PATH_RING}"/><path fill="${arrow}" fill-rule="evenodd" d="${PATH_ARROW}"/></svg>`;
+  }
+  function isDarkDoc(doc) {
+    const root = doc.documentElement;
+    if (!root) return true;
+    const theme = (root.getAttribute("data-theme") || root.dataset?.theme || "").toLowerCase();
+    if (theme.includes("dark") || theme === "deepsea") return true;
+    if (theme === "light" || theme === "sky" || theme === "minimal") return false;
+    if (root.classList?.contains("dark")) return true;
+    try {
+      const bg = doc.defaultView?.getComputedStyle?.(doc.body)?.backgroundColor || "";
+      const match = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (match) {
+        const luma = (Number(match[1]) * 299 + Number(match[2]) * 587 + Number(match[3]) * 114) / 1e3;
+        return luma < 128;
+      }
+    } catch {
+    }
+    return true;
+  }
+  function isNavButton(el) {
+    const label = (el.textContent || "").trim();
+    return /^(插件|自动化任务|视频创作|更多|新对话|工作区|剪辑区|Plugins|Automation|Video studio|More|New chat)$/i.test(label);
+  }
+  function findSidebarBrandSlot(doc) {
+    const explicit = doc.querySelector(
+      'aside img[alt*="DeepSeek" i], aside svg[aria-label*="DeepSeek" i], nav img[alt*="DeepSeek" i], nav svg[aria-label*="DeepSeek" i], [data-testid*="brand" i], [data-testid*="logo" i]'
+    );
+    if (explicit) return explicit;
+    const navItem = [...doc.querySelectorAll('button, [role="button"], a')].find(
+      (el) => /^(插件|自动化任务|Plugins|Automation)$/i.test((el.textContent || "").trim())
+    );
+    if (!navItem) return null;
+    let container = navItem.parentElement;
+    for (let i = 0; i < 6 && container; i += 1) {
+      const rect = container.getBoundingClientRect?.();
+      if (rect && rect.width > 120 && rect.width < 460 && rect.left < 120 && rect.height > 200) {
+        break;
+      }
+      container = container.parentElement;
+    }
+    if (!container) return null;
+    const navTop = navItem.getBoundingClientRect?.().top ?? 120;
+    for (const media of container.querySelectorAll("svg, img")) {
+      if (media.closest?.(`[${MARK_ATTR}]`)) continue;
+      const ownerBtn = media.closest?.('button, [role="button"], a');
+      if (ownerBtn && isNavButton(ownerBtn)) continue;
+      const rect = media.getBoundingClientRect?.();
+      if (!rect || rect.width < 14 || rect.width > 160 || rect.height < 14 || rect.height > 64) continue;
+      if (rect.top <= navTop && rect.left < 240) return media;
+    }
+    return null;
+  }
+  function installSidebarBrand({ document: doc } = {}) {
+    if (!doc || typeof doc.createElement !== "function") return () => {
+    };
+    let replacedTarget = null;
+    let markNode = null;
+    let lastDark = null;
+    let styleNode = null;
+    const ensureStyle = () => {
+      if (styleNode?.isConnected) return;
+      styleNode = doc.createElement("style");
+      styleNode.setAttribute(STYLE_ATTR, "");
+      styleNode.textContent = `[${MARK_ATTR}]{display:inline-flex;align-items:center;gap:8px;vertical-align:middle;}[${MARK_ATTR}] .n996-brand-text{font:600 13px/1.2 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif;letter-spacing:-0.01em;white-space:nowrap;}`;
+      (doc.head ?? doc.documentElement)?.append(styleNode);
+    };
+    const cleanup = () => {
+      if (markNode?.isConnected) markNode.remove();
+      markNode = null;
+      if (replacedTarget) {
+        replacedTarget.style.display = "";
+        replacedTarget.removeAttribute(REPLACED_ATTR);
+        replacedTarget = null;
+      }
+      if (styleNode?.isConnected) styleNode.remove();
+      styleNode = null;
+      lastDark = null;
+    };
+    const sync = () => {
+      const dark = isDarkDoc(doc);
+      if (replacedTarget?.isConnected && markNode?.isConnected) {
+        if (lastDark !== dark) {
+          lastDark = dark;
+          const svgSlot2 = markNode.querySelector(".n996-brand-svg");
+          if (svgSlot2) svgSlot2.innerHTML = brandSvgMarkup({ dark, size: 22 });
+        }
+        return;
+      }
+      const slot = findSidebarBrandSlot(doc);
+      if (!slot || !slot.parentElement) return;
+      if (replacedTarget && replacedTarget !== slot) cleanup();
+      ensureStyle();
+      const rect = slot.getBoundingClientRect?.();
+      const wide = rect && rect.width > 56;
+      const size = wide ? 22 : Math.max(18, Math.min(26, Math.round(rect?.height || 22)));
+      slot.setAttribute(REPLACED_ATTR, "");
+      slot.style.display = "none";
+      markNode = doc.createElement("span");
+      markNode.setAttribute(MARK_ATTR, "");
+      markNode.title = "\u4ECA\u5929\u4E0D\u52A0\u73ED \xB7 \u667A\u80FD\u5DE5\u4F5C\u53F0";
+      const svgSlot = doc.createElement("span");
+      svgSlot.className = "n996-brand-svg";
+      svgSlot.innerHTML = brandSvgMarkup({ dark, size });
+      markNode.append(svgSlot);
+      if (wide) {
+        const label = doc.createElement("span");
+        label.className = "n996-brand-text";
+        label.textContent = "\u4ECA\u5929\u4E0D\u52A0\u73ED";
+        markNode.append(label);
+      }
+      slot.parentElement.insertBefore(markNode, slot);
+      replacedTarget = slot;
+      lastDark = dark;
+    };
+    let scheduled = false;
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      const run = () => {
+        scheduled = false;
+        sync();
+      };
+      if (typeof doc.defaultView?.requestAnimationFrame === "function") doc.defaultView.requestAnimationFrame(run);
+      else setTimeout(run, 50);
+    };
+    const observer = new (doc.defaultView?.MutationObserver ?? MutationObserver)(schedule);
+    observer.observe(doc.body ?? doc.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-theme", "class"]
+    });
+    sync();
+    return () => {
+      observer.disconnect();
+      cleanup();
+    };
   }
 
   // src/studio/mic-delegation.mjs
@@ -406,7 +564,7 @@
           if (!controller.signal.aborted) {
             const message = String(error?.message || error);
             reportPanelDiag({ level: "error", layer: "ui", code: "PANEL_BOOTSTRAP_FAILED", location: "src/studio/studio-panel.mjs:startStudio", summary: `\u9762\u677F\u542F\u52A8 Studio \u5931\u8D25: ${message.slice(0, 200)}`, detail: { message } });
-            setState({ status: "error", message, code: error?.code, httpStatus: error?.httpStatus });
+            setState({ status: "error", message, code: error?.code, httpStatus: error?.httpStatus, traceId: error?.traceId });
           }
         });
         return () => controller.abort();
@@ -666,21 +824,36 @@
         }
       };
       const [copyStatus, setCopyStatus] = React.useState("");
-      const failureCard = (code, httpStatus) => {
-        const summary = studioFailureSummary({ code, httpStatus, attempt });
+      const failureCard = (code, httpStatus, traceId) => {
+        const summary = studioFailureSummary({ code, httpStatus, traceId, attempt });
         return h(
           "section",
-          { style: { padding: 24, maxWidth: 640, color: "var(--dsw-alias-label-primary)" } },
-          h("h2", { role: "alert", style: { fontSize: 18 } }, t("studioFailed")),
-          h("p", null, t(code === "IFRAME_SILENT_TIMEOUT" ? "studioSilentHint" : code === "OFFICIAL_SHELL_UNAVAILABLE" ? "studioShellMismatch" : "studioFailureHint")),
-          h("p", null, t("studioRestartHint")),
+          { style: { margin: "clamp(24px, 8vh, 80px) auto", padding: "clamp(24px, 4vw, 36px)", maxWidth: 600, color: "var(--dsw-alias-label-primary)", background: "var(--dsw-alias-bg-base)", border: "1px solid var(--dsw-alias-separator)", borderRadius: 20, boxShadow: "0 16px 48px rgba(20,20,40,0.10), 0 2px 8px rgba(20,20,40,0.06)" } },
           h(
             "div",
-            { style: { display: "flex", flexWrap: "wrap", gap: 12 } },
+            { style: { display: "flex", alignItems: "center", gap: 14, marginBottom: 4 } },
+            h(
+              "span",
+              { "aria-hidden": true, style: { flex: "0 0 auto", width: 44, height: 44, borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg, #ff9f43 0%, #ff6b6b 100%)", boxShadow: "0 6px 16px rgba(255,107,107,0.35)" } },
+              h(
+                "svg",
+                { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true },
+                h("path", { d: "M12 3.5 2.8 19.5h18.4L12 3.5Z", stroke: "#fff", strokeWidth: 2, strokeLinejoin: "round" }),
+                h("path", { d: "M12 9.5v4.5", stroke: "#fff", strokeWidth: 2, strokeLinecap: "round" }),
+                h("circle", { cx: 12, cy: 16.8, r: 1.3, fill: "#fff" })
+              )
+            ),
+            h("h2", { role: "alert", style: { margin: 0, fontSize: 20, lineHeight: 1.35, fontWeight: 700 } }, t("studioFailed"))
+          ),
+          h("p", { style: { margin: "10px 0 0", fontSize: 14, lineHeight: 1.7, color: "var(--dsw-alias-label-secondary, #636366)" } }, t(code === "IFRAME_SILENT_TIMEOUT" ? "studioSilentHint" : code === "OFFICIAL_SHELL_UNAVAILABLE" ? "studioShellMismatch" : code === "RESTART_REQUIRED" ? "studioUpdateHint" : "studioFailureHint")),
+          code === "RESTART_REQUIRED" ? h("p", { style: { margin: "10px 0 0", fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary)", background: "color-mix(in srgb, var(--dsw-alias-label-primary, #111) 8%, transparent)", border: "1px solid var(--dsw-alias-separator)", borderRadius: 10, padding: "10px 12px" } }, t("studioRestartHint")) : null,
+          h(
+            "div",
+            { style: { display: "flex", flexWrap: "wrap", gap: 10, marginTop: 20 } },
             h("button", { type: "button", onClick: () => {
               setCopyStatus("");
               retry();
-            } }, t("studioRetry")),
+            }, style: { appearance: "none", border: "none", cursor: "pointer", padding: "10px 22px", borderRadius: 12, fontSize: 14, fontWeight: 700, color: "#fff", background: "linear-gradient(135deg, #3a3a3c 0%, #1c1c1e 100%)", boxShadow: "0 6px 16px rgba(0,0,0,0.22)" } }, t("studioRetry")),
             h("button", { type: "button", onClick: async () => {
               try {
                 await navigator.clipboard.writeText(summary);
@@ -688,29 +861,85 @@
               } catch {
                 setCopyStatus("studioCopyFallback");
               }
-            } }, t("studioCopyDiagnostic"))
+            }, style: { appearance: "none", cursor: "pointer", padding: "10px 18px", borderRadius: 12, fontSize: 14, fontWeight: 600, color: "var(--dsw-alias-label-primary)", background: "transparent", border: "1px solid var(--dsw-alias-separator)" } }, t("studioCopyDiagnostic"))
           ),
-          copyStatus ? h("p", { role: "status" }, t(copyStatus)) : null,
+          copyStatus ? h("p", { role: "status", style: { margin: "12px 0 0", fontSize: 13, color: "#2f9e44", fontWeight: 600 } }, t(copyStatus)) : null,
           h(
             "details",
-            { open: copyStatus === "studioCopyFallback" || void 0 },
-            h("summary", null, t("studioFailureDetails")),
-            h("pre", { style: { whiteSpace: "pre-wrap", userSelect: "text" } }, summary),
-            h("a", { href: "https://github.com/NewbieCheng/dsh-no996-editor/issues", target: "_blank", rel: "noreferrer" }, t("studioContact"))
+            { open: copyStatus === "studioCopyFallback" || void 0, style: { marginTop: 16, border: "1px solid var(--dsw-alias-separator)", borderRadius: 14, background: "color-mix(in srgb, var(--dsw-alias-label-primary, #111) 4%, transparent)" } },
+            h(
+              "summary",
+              { style: { display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", cursor: "pointer", fontSize: 13, fontWeight: 700, listStyle: "none", color: "var(--dsw-alias-label-primary)" } },
+              h(
+                "svg",
+                { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
+                h("path", { d: "m6 4 4 4-4 4", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" })
+              ),
+              t("studioFailureDetails")
+            ),
+            h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", gap: 12, padding: "0 12px 12px" } },
+              h("pre", { style: { margin: 0, padding: 14, fontSize: 12, lineHeight: 1.65, whiteSpace: "pre-wrap", wordBreak: "break-word", userSelect: "text", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", background: "#111114", color: "#f4f4f5", border: "1px solid #3a3a3f", borderRadius: 10, maxHeight: 220, overflow: "auto" } }, summary),
+              h(
+                "div",
+                { style: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, padding: "2px 2px 0" } },
+                h("span", { style: { fontSize: 12, lineHeight: 1.6, color: "var(--dsw-alias-label-secondary, #8e8e93)" } }, t("studioContactHint")),
+                h(
+                  "a",
+                  { href: "https://github.com/NewbieCheng/dsh-no996-editor/issues", target: "_blank", rel: "noreferrer", style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 14px", borderRadius: 999, fontSize: 13, fontWeight: 700, textDecoration: "none", color: "#fff", background: "linear-gradient(135deg, #ff9f43 0%, #ff7200 100%)", boxShadow: "0 4px 12px rgba(255,114,0,.35)" } },
+                  t("studioContact"),
+                  h(
+                    "svg",
+                    { width: 12, height: 12, viewBox: "0 0 12 12", fill: "none", "aria-hidden": true },
+                    h("path", { d: "M3.5 8.5 8.5 3.5M4.5 3.5h4v4", stroke: "#fff", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })
+                  )
+                )
+              )
+            )
           )
         );
       };
       let studio;
       const archived = archive?.available !== false && archive?.archived === true;
       if (state.status === "loading" || state.status === "idle") {
+        const splashDark = typeof document !== "undefined" ? document.documentElement?.getAttribute("data-theme") !== "light" : true;
+        const splashCss = "@keyframes no996SplashSpin{to{transform:rotate(360deg)}}@keyframes no996SplashBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}@keyframes no996SplashGlow{0%,100%{opacity:.55}50%{opacity:1}}@keyframes no996SplashSweep{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}@keyframes no996SplashDot{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}";
+        const dot = (delay) => h("span", { style: { width: 6, height: 6, borderRadius: "50%", background: "var(--dsw-alias-label-secondary, #8e8e93)", animation: `no996SplashDot 1.2s ease-in-out ${delay}s infinite` } });
         studio = h(
           "div",
-          { role: "status", style: { padding: 24, color: "var(--dsw-alias-label-secondary)" } },
-          t("studioLoading"),
-          preset && !preset.ok ? h("p", { style: { margin: "8px 0 0", fontSize: 12, opacity: 0.8 } }, `${t("presetMissing")} ${String(preset.detail || "").slice(0, 120)}`) : null
+          { role: "status", style: { display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", minHeight: 320, background: "var(--dsw-alias-bg-base)" } },
+          h("style", {}, splashCss),
+          h(
+            "div",
+            { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 20, textAlign: "center", padding: 24 } },
+            h(
+              "div",
+              { style: { position: "relative", width: 120, height: 120, display: "flex", alignItems: "center", justifyContent: "center" } },
+              h("div", { "aria-hidden": true, style: { position: "absolute", inset: 0, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,114,0,.28) 0%, rgba(255,114,0,0) 65%)", animation: "no996SplashGlow 2.2s ease-in-out infinite" } }),
+              h("div", { "aria-hidden": true, style: { position: "absolute", inset: 6, borderRadius: "50%", border: "3px solid transparent", borderTopColor: "#ff7200", borderRightColor: "rgba(255,114,0,.4)", animation: "no996SplashSpin 1.1s linear infinite" } }),
+              h(
+                "div",
+                { style: { position: "relative", width: 84, height: 84, borderRadius: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg, #0e2c5c 0%, #060d1f 100%)", border: "1px solid rgba(255,255,255,.12)", boxShadow: "0 12px 32px rgba(0,0,0,.45)", animation: "no996SplashBreathe 2.2s ease-in-out infinite" } },
+                h("span", { style: { display: "inline-flex", width: 54, height: 54, alignItems: "center", justifyContent: "center" }, dangerouslySetInnerHTML: { __html: brandSvgMarkup({ dark: splashDark, size: 54 }) } })
+              )
+            ),
+            h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 10 } },
+              h("div", { style: { fontSize: 16, fontWeight: 700, letterSpacing: ".01em", color: "var(--dsw-alias-label-primary)" } }, t("studioLoading")),
+              h(
+                "div",
+                { "aria-hidden": true, style: { width: 184, height: 4, borderRadius: 999, overflow: "hidden", background: "color-mix(in srgb, var(--dsw-alias-label-primary, #fff) 12%, transparent)" } },
+                h("div", { style: { width: "32%", height: "100%", borderRadius: 999, background: "linear-gradient(90deg, #ff9f43, #ff7200)", animation: "no996SplashSweep 1.4s ease-in-out infinite" } })
+              ),
+              h("div", { "aria-hidden": true, style: { display: "flex", gap: 6 } }, dot(0), dot(0.15), dot(0.3))
+            ),
+            preset && !preset.ok ? h("p", { style: { margin: 0, fontSize: 12, maxWidth: 420, lineHeight: 1.6, color: "var(--dsw-alias-label-secondary, #8e8e93)" } }, `${t("presetMissing")} ${String(preset.detail || "").slice(0, 120)}`) : null
+          )
         );
       } else if (state.status === "error") {
-        studio = failureCard(state.code || "PANEL_BOOTSTRAP_FAILED", state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]));
+        studio = failureCard(state.code || "PANEL_BOOTSTRAP_FAILED", state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]), state.traceId);
       } else {
         studio = h("iframe", {
           ref: iframeRef,
@@ -1115,13 +1344,20 @@
       const skills = Array.isArray(data?.skills?.isolated) ? data.skills.isolated : [];
       const tools = Array.isArray(data?.tools) ? data.tools : [];
       const vision = catalog?.vision || null;
+      const skillLabels = {
+        "openfilm-director": "\u4E0D\u52A0\u73ED \xB7 \u526A\u8F91\u5BFC\u6F14",
+        "openfilm-editing": "\u4E0D\u52A0\u73ED \xB7 \u526A\u8F91\u6280\u6CD5",
+        "openfilm-motion": "\u4E0D\u52A0\u73ED \xB7 \u52A8\u6548\u5236\u4F5C",
+        "openfilm-vibe-craft": "\u4E0D\u52A0\u73ED \xB7 Vibe \u521B\u4F5C"
+      };
+      const brandedCopy = (value = "") => String(value).replace(/\bOpenFilm\b/gi, "\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0");
       return h(
         "div",
         { [S]: "" },
         h(
           Card,
           {
-            title: "\u8D26\u53F7\u4E0E\u6A21\u578B",
+            title: "\u4E0D\u52A0\u73ED\u8D26\u53F7\u4E0E\u6A21\u578B",
             hint: "\u4E0D\u52A0\u73ED Auto \xB7 \u751F\u56FE \xB7 \u914D\u97F3 \xB7 \u8054\u7F51",
             action: auth ? formal ? h(Btn, { onClick: () => void logout(), disabled: busy }, busy ? "\u9000\u51FA\u4E2D\u2026" : "\u9000\u51FA\u767B\u5F55") : h(Btn, { variant: "primary", onClick: () => setLoginOpen(true) }, "\u767B\u5F55") : null
           },
@@ -1134,11 +1370,11 @@
         ),
         h(
           Card,
-          { title: "\u6A21\u578B\u4E0E\u7EC4\u4EF6", hint: "\u6309\u9700\u5B89\u88C5\uFF0C\u4E0D\u540E\u53F0\u9759\u9ED8\u4E0B\u8F7D" },
+          { title: "\u4E0D\u52A0\u73ED\u6A21\u578B\u4E0E\u7EC4\u4EF6", hint: "\u6309\u9700\u5B89\u88C5\uFF0C\u4E0D\u540E\u53F0\u9759\u9ED8\u4E0B\u8F7D" },
           vision ? h(
             Row,
             {
-              label: "\u672C\u5730\u89C6\u89C9\u7EC4\u4EF6",
+              label: "\u4E0D\u52A0\u73ED\u672C\u5730\u89C6\u89C9\u7EC4\u4EF6",
               badge: h(Badge, { tone: vision.managed ? "success" : "idle" }, vision.managed ? "\u5DF2\u5B89\u88C5" : "\u672A\u5B89\u88C5"),
               detail: `\u538B\u7F29\u5305\u7EA6 ${fmtMb(vision.downloadBytes || 15449643)} / \u89E3\u538B ${fmtMb(vision.declaredBytes)} \xB7 \u8FD0\u884C\u65F6 ${vision.runtime?.ready ? "\u5DF2\u5C31\u7EEA" : "\u7F3A\u5931"}`
             },
@@ -1162,7 +1398,7 @@
           h(
             Row,
             {
-              label: "\u4ECE\u672C\u5730\u538B\u7F29\u5305\u5BFC\u5165",
+              label: "\u79BB\u7EBF\u5BFC\u5165\u89C6\u89C9\u7EC4\u4EF6",
               detail: "\u79BB\u7EBF\u673A\u5668\u53EF\u7528\uFF1B\u5BFC\u5165\u4F1A\u6821\u9A8C SHA-256"
             },
             h(Btn, { onClick: () => setShowImport((v) => !v) }, showImport ? "\u6536\u8D77" : "\u9009\u62E9\u538B\u7F29\u5305")
@@ -1177,30 +1413,30 @@
         ),
         h(
           Card,
-          { title: "\u526A\u8F91\u5DE5\u4F5C\u53F0", hint: "\u5F71\u7247\u5B50\u8FDB\u7A0B\u5B9E\u9645\u80FD\u52A0\u8F7D\u7684\u4E1C\u897F" },
+          { title: "\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0", hint: "\u67E5\u770B\u526A\u8F91\u5BF9\u8BDD\u7684\u9884\u8BBE\u3001\u6280\u80FD\u4E0E\u5DE5\u5177" },
           h(Row, {
-            label: "\u9884\u8BBE Preset",
+            label: "\u4E0D\u52A0\u73ED\u526A\u8F91\u9884\u8BBE",
             badge: h(Badge, { tone: preset?.ok ? "success" : "error" }, preset?.ok ? "\u5DF2\u52A0\u8F7D" : "\u672A\u52A0\u8F7D"),
-            detail: preset ? `${preset.id}${preset.ok ? "" : ` \u2014 ${preset.detail}`}` : "\u8BFB\u53D6\u4E2D\u2026"
+            detail: !preset ? "\u8BFB\u53D6\u4E2D\u2026" : preset.ok ? "\u526A\u8F91\u5BF9\u8BDD\u4F7F\u7528\u6B64\u9884\u8BBE" : "\u526A\u8F91\u9884\u8BBE\u672A\u5C31\u7EEA\uFF0C\u8BF7\u68C0\u67E5\u63D2\u4EF6\u72B6\u6001"
           }),
           h(Disclosure, {
-            title: `\u9694\u79BB\u6280\u80FD\uFF08${skills.length}\uFF09`,
-            summary: "\u4EC5\u672C\u63D2\u4EF6 skills/\uFF0C\u5168\u5C40\u76EE\u5F55\u4E0D\u8FDB\u5F71\u7247\u5BF9\u8BDD"
+            title: `\u4E0D\u52A0\u73ED\u5185\u7F6E\u6280\u80FD\uFF08${skills.length}\uFF09`,
+            summary: "\u4EC5\u5217\u51FA\u526A\u8F91\u53F0\u5185\u7F6E\u6280\u80FD\uFF0C\u4E0D\u5305\u542B DSH \u5168\u5C40\u6280\u80FD"
           }, skills.length ? skills.map((skill) => h(
             "div",
             { [S]: "skill" },
-            h("div", { [S]: "skill-name" }, skill.name || skill.id || "\u672A\u547D\u540D"),
-            h("div", { [S]: "skill-desc" }, skill.description || "")
-          )) : h("p", { [S]: "muted" }, "\u6CA1\u6709\u9694\u79BB\u6280\u80FD\u3002")),
+            h("div", { [S]: "skill-name" }, Object.hasOwn(skillLabels, skill.id) && skillLabels[skill.id] || Object.hasOwn(skillLabels, skill.name) && skillLabels[skill.name] || brandedCopy(skill.name || skill.id || "\u672A\u547D\u540D")),
+            h("div", { [S]: "skill-desc" }, brandedCopy(skill.description))
+          )) : h("p", { [S]: "muted" }, "\u6682\u65E0\u5185\u7F6E\u6280\u80FD\u3002")),
           h(Disclosure, {
-            title: `\u5F71\u7247\u5DE5\u5177\uFF08${tools.length}\uFF09`,
-            summary: "\u8BFB\u6587\u4EF6 / \u8BFB\u56FE / \u4E22 PDF \u8D70\u8FD9\u91CC\uFF0C\u4E0D\u53D7\u6280\u80FD\u9694\u79BB\u5F71\u54CD"
+            title: `\u4E0D\u52A0\u73ED\u526A\u8F91\u5DE5\u5177\uFF08${tools.length}\uFF09`,
+            summary: "\u67E5\u770B\u526A\u8F91\u5BF9\u8BDD\u53EF\u7528\u7684\u6587\u4EF6\u3001\u56FE\u50CF\u548C\u5F71\u7247\u5904\u7406\u5DE5\u5177"
           }, tools.length ? tools.map((tool) => h(
             "div",
             { [S]: "skill" },
-            h("div", { [S]: "skill-name" }, tool.name),
-            h("div", { [S]: "skill-desc" }, tool.description || "")
-          )) : h("p", { [S]: "muted" }, "\u6CA1\u6709\u5F71\u7247\u5DE5\u5177\u3002"))
+            h("div", { [S]: "skill-name" }, brandedCopy(tool.name?.replace(/^openfilm_/i, "no996_"))),
+            h("div", { [S]: "skill-desc" }, brandedCopy(tool.description))
+          )) : h("p", { [S]: "muted" }, "\u6682\u65E0\u526A\u8F91\u5DE5\u5177\u3002"))
         ),
         loginOpen ? h(LoginDialog, { busy, message, onLogin: login, onClose: () => {
           setLoginOpen(false);
@@ -2518,155 +2754,6 @@
     };
   }
 
-  // src/ui/sidebar-brand.mjs
-  var MARK_ATTR = "data-no996-brand-mark";
-  var REPLACED_ATTR = "data-no996-brand-replaced";
-  var STYLE_ATTR = "data-no996-brand-style";
-  var PATH_RING = "M 239 262 L 239 345 L 450 346 L 171 625 L 295 625 L 443 478 L 445 723 L 541 723 L 543 479 L 689 635 L 761 577 L 751 563 L 609 408 L 509 407 L 569 345 L 775 345 L 775 262 Z M 601 16 L 530 8 L 470 9 L 422 15 L 381 24 L 337 38 L 303 52 L 273 67 L 241 86 L 208 109 L 170 141 L 143 168 L 105 214 L 77 256 L 58 291 L 38 338 L 24 382 L 14 427 L 9 467 L 8 530 L 12 573 L 18 606 L 31 652 L 46 690 L 68 733 L 93 772 L 123 811 L 166 856 L 191 878 L 226 904 L 268 929 L 302 945 L 348 961 L 407 973 L 443 974 L 319 846 L 286 831 L 257 813 L 220 783 L 187 748 L 153 700 L 127 650 L 109 600 L 100 554 L 97 510 L 99 467 L 107 417 L 122 367 L 148 310 L 171 272 L 208 226 L 244 191 L 290 157 L 334 133 L 365 120 L 421 104 L 477 96 L 522 95 L 567 99 L 622 111 L 674 130 L 725 158 L 768 190 L 811 232 L 841 269 L 861 300 L 876 328 L 891 364 L 900 391 L 910 435 L 993 409 L 987 381 L 974 340 L 954 293 L 935 258 L 907 215 L 867 166 L 831 130 L 810 112 L 786 94 L 745 68 L 712 51 L 678 37 L 651 28 Z";
-  var PATH_ARROW = "M 1014 452 L 801 510 L 851 548 L 510 847 L 408 744 L 337 808 L 337 810 L 505 971 L 507 971 L 924 612 L 967 662 Z";
-  function brandSvgMarkup({ dark = true, size = 22 } = {}) {
-    const ring = dark ? "#FFFFFF" : "#051D43";
-    const arrow = dark ? "#FF7200" : "#FF6400";
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8.22 0 1039.44 983" width="${size}" height="${size}" role="img" aria-label="\u4ECA\u5929\u4E0D\u52A0\u73ED" style="display:block;flex:none;"><path fill="${ring}" fill-rule="evenodd" d="${PATH_RING}"/><path fill="${arrow}" fill-rule="evenodd" d="${PATH_ARROW}"/></svg>`;
-  }
-  function isDarkDoc(doc) {
-    const root = doc.documentElement;
-    if (!root) return true;
-    const theme = (root.getAttribute("data-theme") || root.dataset?.theme || "").toLowerCase();
-    if (theme.includes("dark") || theme === "deepsea") return true;
-    if (theme === "light" || theme === "sky" || theme === "minimal") return false;
-    if (root.classList?.contains("dark")) return true;
-    try {
-      const bg = doc.defaultView?.getComputedStyle?.(doc.body)?.backgroundColor || "";
-      const match = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if (match) {
-        const luma = (Number(match[1]) * 299 + Number(match[2]) * 587 + Number(match[3]) * 114) / 1e3;
-        return luma < 128;
-      }
-    } catch {
-    }
-    return true;
-  }
-  function isNavButton(el) {
-    const label = (el.textContent || "").trim();
-    return /^(插件|自动化任务|视频创作|更多|新对话|工作区|剪辑区|Plugins|Automation|Video studio|More|New chat)$/i.test(label);
-  }
-  function findSidebarBrandSlot(doc) {
-    const explicit = doc.querySelector(
-      'aside img[alt*="DeepSeek" i], aside svg[aria-label*="DeepSeek" i], nav img[alt*="DeepSeek" i], nav svg[aria-label*="DeepSeek" i], [data-testid*="brand" i], [data-testid*="logo" i]'
-    );
-    if (explicit) return explicit;
-    const navItem = [...doc.querySelectorAll('button, [role="button"], a')].find(
-      (el) => /^(插件|自动化任务|Plugins|Automation)$/i.test((el.textContent || "").trim())
-    );
-    if (!navItem) return null;
-    let container = navItem.parentElement;
-    for (let i = 0; i < 6 && container; i += 1) {
-      const rect = container.getBoundingClientRect?.();
-      if (rect && rect.width > 120 && rect.width < 460 && rect.left < 120 && rect.height > 200) {
-        break;
-      }
-      container = container.parentElement;
-    }
-    if (!container) return null;
-    const navTop = navItem.getBoundingClientRect?.().top ?? 120;
-    for (const media of container.querySelectorAll("svg, img")) {
-      if (media.closest?.(`[${MARK_ATTR}]`)) continue;
-      const ownerBtn = media.closest?.('button, [role="button"], a');
-      if (ownerBtn && isNavButton(ownerBtn)) continue;
-      const rect = media.getBoundingClientRect?.();
-      if (!rect || rect.width < 14 || rect.width > 160 || rect.height < 14 || rect.height > 64) continue;
-      if (rect.top <= navTop && rect.left < 240) return media;
-    }
-    return null;
-  }
-  function installSidebarBrand({ document: doc } = {}) {
-    if (!doc || typeof doc.createElement !== "function") return () => {
-    };
-    let replacedTarget = null;
-    let markNode = null;
-    let lastDark = null;
-    let styleNode = null;
-    const ensureStyle = () => {
-      if (styleNode?.isConnected) return;
-      styleNode = doc.createElement("style");
-      styleNode.setAttribute(STYLE_ATTR, "");
-      styleNode.textContent = `[${MARK_ATTR}]{display:inline-flex;align-items:center;gap:8px;vertical-align:middle;}[${MARK_ATTR}] .n996-brand-text{font:600 13px/1.2 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif;letter-spacing:-0.01em;white-space:nowrap;}`;
-      (doc.head ?? doc.documentElement)?.append(styleNode);
-    };
-    const cleanup = () => {
-      if (markNode?.isConnected) markNode.remove();
-      markNode = null;
-      if (replacedTarget) {
-        replacedTarget.style.display = "";
-        replacedTarget.removeAttribute(REPLACED_ATTR);
-        replacedTarget = null;
-      }
-      if (styleNode?.isConnected) styleNode.remove();
-      styleNode = null;
-      lastDark = null;
-    };
-    const sync = () => {
-      const dark = isDarkDoc(doc);
-      if (replacedTarget?.isConnected && markNode?.isConnected) {
-        if (lastDark !== dark) {
-          lastDark = dark;
-          const svgSlot2 = markNode.querySelector(".n996-brand-svg");
-          if (svgSlot2) svgSlot2.innerHTML = brandSvgMarkup({ dark, size: 22 });
-        }
-        return;
-      }
-      const slot = findSidebarBrandSlot(doc);
-      if (!slot || !slot.parentElement) return;
-      if (replacedTarget && replacedTarget !== slot) cleanup();
-      ensureStyle();
-      const rect = slot.getBoundingClientRect?.();
-      const wide = rect && rect.width > 56;
-      const size = wide ? 22 : Math.max(18, Math.min(26, Math.round(rect?.height || 22)));
-      slot.setAttribute(REPLACED_ATTR, "");
-      slot.style.display = "none";
-      markNode = doc.createElement("span");
-      markNode.setAttribute(MARK_ATTR, "");
-      markNode.title = "\u4ECA\u5929\u4E0D\u52A0\u73ED \xB7 \u667A\u80FD\u5DE5\u4F5C\u53F0";
-      const svgSlot = doc.createElement("span");
-      svgSlot.className = "n996-brand-svg";
-      svgSlot.innerHTML = brandSvgMarkup({ dark, size });
-      markNode.append(svgSlot);
-      if (wide) {
-        const label = doc.createElement("span");
-        label.className = "n996-brand-text";
-        label.textContent = "\u4ECA\u5929\u4E0D\u52A0\u73ED";
-        markNode.append(label);
-      }
-      slot.parentElement.insertBefore(markNode, slot);
-      replacedTarget = slot;
-      lastDark = dark;
-    };
-    let scheduled = false;
-    const schedule = () => {
-      if (scheduled) return;
-      scheduled = true;
-      const run = () => {
-        scheduled = false;
-        sync();
-      };
-      if (typeof doc.defaultView?.requestAnimationFrame === "function") doc.defaultView.requestAnimationFrame(run);
-      else setTimeout(run, 50);
-    };
-    const observer = new (doc.defaultView?.MutationObserver ?? MutationObserver)(schedule);
-    observer.observe(doc.body ?? doc.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-theme", "class"]
-    });
-    sync();
-    return () => {
-      observer.disconnect();
-      cleanup();
-    };
-  }
-
   // src/host/host-paths.mjs
   function installHostPathBridge({ window: view = globalThis.window } = {}) {
     if (!view || typeof view.addEventListener !== "function") return () => {
@@ -2870,22 +2957,24 @@
         editingTargetRetry: "Retry editing conversation",
         editingTargetOpening: "Locating conversation\u2026",
         editingTargetArchived: "Restore this conversation before editing",
-        studioLoading: "Starting OpenFilm Studio\u2026",
-        studioFailed: "Unable to open Video Creation",
+        studioLoading: "Starting No996 Studio\u2026",
+        studioFailed: "No996 Studio could not start",
         studioFailureHint: "The editing workspace did not start or could not be reached. Try again first.",
-        studioShellMismatch: "The installed OpenFilm interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.",
-        studioSilentHint: "OpenFilm did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.",
-        studioRestartHint: "If it still fails, save your work, completely quit and restart DSH. If the problem persists, send the diagnostic to the plugin developer.",
+        studioShellMismatch: "The installed studio interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.",
+        studioSilentHint: "The studio did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.",
+        studioUpdateHint: "The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.",
+        studioRestartHint: "The workbench files were replaced while DSH was running. Save your work, then completely quit DSH (including the tray) and open it again.",
         studioCopyDiagnostic: "Copy diagnostic",
         studioCopied: "Diagnostic copied.",
         studioCopyFallback: "Clipboard unavailable. Select the text below to copy it.",
         studioFailureDetails: "Details",
         studioContact: "Contact the developer",
+        studioContactHint: "Still stuck? Bring the diagnostic above when you reach out.",
         studioRetry: "Try again",
         studioStopped: "Video workspace stopped",
         studioStoppedHint: "The editing service is not running. Restart it to continue; projects and media are untouched.",
         studioRestart: "Restart workspace",
-        studioTitle: "OpenFilm Studio",
+        studioTitle: "No996 Studio",
         settingsLabel: "Video Workbench",
         presetReady: "Video editing mode: loaded",
         presetMissing: "Video editing mode: not loaded \u2014",
@@ -2904,22 +2993,24 @@
         editingTargetRetry: "\u91CD\u8BD5\u5B9A\u4F4D\u526A\u8F91\u4F1A\u8BDD",
         editingTargetOpening: "\u6B63\u5728\u5B9A\u4F4D\u4F1A\u8BDD\u2026",
         editingTargetArchived: "\u6062\u590D\u4F1A\u8BDD\u540E\u53EF\u5728\u526A\u8F91\u533A\u7EED\u804A",
-        studioLoading: "\u6B63\u5728\u542F\u52A8 OpenFilm \u5DE5\u4F5C\u53F0\u2026",
-        studioFailed: "\u6682\u65F6\u65E0\u6CD5\u6253\u5F00\u89C6\u9891\u521B\u4F5C",
+        studioLoading: "\u6B63\u5728\u542F\u52A8\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0\u2026",
+        studioFailed: "\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0\u6682\u65F6\u6CA1\u80FD\u542F\u52A8",
         studioFailureHint: "\u526A\u8F91\u5DE5\u4F5C\u53F0\u672A\u80FD\u542F\u52A8\u6216\u8FDE\u63A5\uFF0C\u8BF7\u5148\u91CD\u8BD5\u3002",
-        studioShellMismatch: "\u5B89\u88C5\u7684 OpenFilm \u754C\u9762\u4E0E\u8FD0\u884C\u7EC4\u4EF6\u4E0D\u5339\u914D\uFF0C\u8BF7\u68C0\u67E5\u63D2\u4EF6\u5B89\u88C5\uFF0C\u6216\u590D\u5236\u8BCA\u65AD\u53D1\u7ED9\u5F00\u53D1\u8005\u3002",
-        studioSilentHint: "OpenFilm \u5728 20 \u79D2\u5185\u6CA1\u6709\u56DE\u5E94\u3002\u91CD\u8BD5\u4F1A\u91CD\u65B0\u52A0\u8F7D\u9875\u9762\uFF0C\u672A\u4FDD\u5B58\u7684\u5185\u5BB9\u53EF\u80FD\u4E22\u5931\u3002",
-        studioRestartHint: "\u5982\u679C\u4ECD\u7136\u5931\u8D25\uFF0C\u8BF7\u4FDD\u5B58\u5DE5\u4F5C\uFF0C\u5B8C\u5168\u9000\u51FA\u5E76\u91CD\u542F DSH\u3002\u91CD\u542F\u540E\u4ECD\u6253\u4E0D\u5F00\uFF0C\u53EF\u5C06\u8BCA\u65AD\u53D1\u7ED9\u63D2\u4EF6\u5F00\u53D1\u8005\u3002",
+        studioShellMismatch: "\u5B89\u88C5\u7684\u526A\u8F91\u53F0\u754C\u9762\u4E0E\u8FD0\u884C\u7EC4\u4EF6\u4E0D\u5339\u914D\uFF0C\u8BF7\u68C0\u67E5\u63D2\u4EF6\u5B89\u88C5\uFF0C\u6216\u590D\u5236\u8BCA\u65AD\u53D1\u7ED9\u5F00\u53D1\u8005\u3002",
+        studioSilentHint: "\u526A\u8F91\u53F0\u5728 20 \u79D2\u5185\u6CA1\u6709\u56DE\u5E94\u3002\u91CD\u8BD5\u4F1A\u91CD\u65B0\u52A0\u8F7D\u9875\u9762\uFF0C\u672A\u4FDD\u5B58\u7684\u5185\u5BB9\u53EF\u80FD\u4E22\u5931\u3002",
+        studioUpdateHint: "\u5DE5\u4F5C\u53F0\u5728 DSH \u8FD0\u884C\u671F\u95F4\u88AB\u66F4\u65B0\uFF0C\u5F53\u524D\u8FDB\u7A0B\u91CC\u7684\u7EC4\u4EF6\u4E0E\u65B0\u6587\u4EF6\u5DF2\u7ECF\u4E0D\u4E00\u81F4\uFF0C\u65E0\u6CD5\u4ECE\u8FD9\u91CC\u542F\u52A8\u3002",
+        studioRestartHint: "\u5DE5\u4F5C\u53F0\u6587\u4EF6\u5DF2\u66F4\u65B0\uFF0C\u4F46 DSH \u8FD8\u5728\u7528\u66F4\u65B0\u524D\u7684\u7248\u672C\u3002\u8BF7\u4FDD\u5B58\u5DE5\u4F5C\uFF0C\u5B8C\u5168\u9000\u51FA DSH\uFF08\u542B\u6258\u76D8\uFF09\u540E\u91CD\u65B0\u6253\u5F00\u3002",
         studioCopyDiagnostic: "\u590D\u5236\u8BCA\u65AD",
         studioCopied: "\u5DF2\u590D\u5236\u8BCA\u65AD\u3002",
         studioCopyFallback: "\u65E0\u6CD5\u4F7F\u7528\u526A\u8D34\u677F\uFF0C\u8BF7\u9009\u4E2D\u4E0B\u65B9\u6587\u672C\u624B\u52A8\u590D\u5236\u3002",
         studioFailureDetails: "\u67E5\u770B\u8BE6\u60C5",
         studioContact: "\u8054\u7CFB\u5F00\u53D1\u8005",
+        studioContactHint: "\u8FD8\u6CA1\u89E3\u51B3\uFF1F\u5E26\u4E0A\u4E0A\u9762\u7684\u8BCA\u65AD\u4FE1\u606F\uFF0C\u5F00\u53D1\u8005\u80FD\u66F4\u5FEB\u5B9A\u4F4D\u3002",
         studioRetry: "\u91CD\u8BD5",
         studioStopped: "\u5DE5\u4F5C\u53F0\u5DF2\u505C\u6B62\u8FD0\u884C",
         studioStoppedHint: "\u89C6\u9891\u7F16\u8F91\u670D\u52A1\u5DF2\u65AD\u5F00\u3002\u91CD\u65B0\u542F\u52A8\u5373\u53EF\u7EE7\u7EED\uFF0C\u9879\u76EE\u548C\u7D20\u6750\u4E0D\u53D7\u5F71\u54CD\u3002",
         studioRestart: "\u91CD\u65B0\u542F\u52A8\u5DE5\u4F5C\u53F0",
-        studioTitle: "OpenFilm \u5DE5\u4F5C\u53F0",
+        studioTitle: "\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0",
         settingsLabel: "\u4E0D\u52A0\u73ED\u5DE5\u4F5C\u53F0",
         presetReady: "\u89C6\u9891\u526A\u8F91\u6A21\u5F0F\uFF1A\u5DF2\u52A0\u8F7D",
         presetMissing: "\u89C6\u9891\u526A\u8F91\u6A21\u5F0F\uFF1A\u672A\u52A0\u8F7D \u2014",
@@ -2950,6 +3041,21 @@
           setShown(active);
           if (active) setMounted(true);
         }), []);
+        React.useLayoutEffect(() => {
+          if (!shown || !props.toggleSidebar) return;
+          let collapsedByStudio = false;
+          const collapsed = () => Boolean(document.querySelector('[data-sidebar-collapsed]:not([data-sidebar-collapsed="false"])'));
+          const frame = requestAnimationFrame(() => {
+            const left = activation.seat()?.getBoundingClientRect().left;
+            if (typeof left !== "number" || left < 120 || collapsed()) return;
+            props.toggleSidebar();
+            collapsedByStudio = true;
+          });
+          return () => {
+            cancelAnimationFrame(frame);
+            if (collapsedByStudio && collapsed()) props.toggleSidebar();
+          };
+        }, [shown, props.toggleSidebar]);
         React.useEffect(() => {
           if (!shown) return;
           const place = () => {
@@ -2995,8 +3101,10 @@
         if (!response.ok) {
           const code = await response.text();
           const known = ["DSH_ORIGIN_REJECTED", "DSH_SESSION_REQUIRED", "DSH_BROWSER_REQUIRED", "STUDIO_DISPOSED"];
-          const safeCode = known.includes(code) ? code : /^Studio is unavailable \((STUDIO_START|STUDIO_CLOSE|STUDIO_DEPENDENCY|OFFICIAL_SHELL_UNAVAILABLE)\)$/.exec(code)?.[1];
-          throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status });
+          const safeCode = known.includes(code) ? code : /^Studio is unavailable \((STUDIO_START|STUDIO_CLOSE|STUDIO_DEPENDENCY|OFFICIAL_SHELL_UNAVAILABLE|STUDIO_PROXY_LISTEN_FAILED|RESTART_REQUIRED)\)$/.exec(code)?.[1];
+          const trace = response.headers.get("x-no996-trace-id");
+          const traceId = safeCode === "STUDIO_PROXY_LISTEN_FAILED" && /^bind-[0-9a-f]{8}$/.test(trace || "") ? trace : void 0;
+          throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status, traceId });
         }
         const data = await response.json();
         if (typeof data?.editorOrigin !== "string") throw new Error("Invalid Studio response");
@@ -3009,15 +3117,7 @@
         if (typeof data?.origin !== "string" || typeof data?.ticket !== "string") throw new Error("Invalid console response");
         return { editorOrigin: data.origin, ticket: data.ticket, webOrigin: "" };
       };
-      const startStudio = async (signal) => {
-        if (!DESKTOP_PROTOCOL) return bootstrapStudio(signal);
-        try {
-          return await bootstrapStudio(signal);
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          return consoleStudio(signal);
-        }
-      };
+      const startStudio = (signal) => DESKTOP_PROTOCOL ? startDesktopStudio(bootstrapStudio, consoleStudio, signal) : bootstrapStudio(signal);
       function PanelIcon({ size }) {
         return h(
           "svg",
@@ -3072,7 +3172,7 @@
           ));
           if (typeof window !== "undefined") ctx.effect(() => injectSettingsCss(), "openfilm: settings styles");
           ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({ name: "plugins.bundle.config", key: "@newbiecheng/dsh-no996-editor", locale: NS, label: () => t("settingsLabel") }, SettingsSection));
-          ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "no996-openfilm-panel", order: 0, locale: NS, inject: () => ({ startStudio }) }, PanelKeepAlive));
+          ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "no996-openfilm-panel", order: 0, locale: NS, inject: () => ({ startStudio, toggleSidebar: () => layout?.toggleSidebar?.() }) }, PanelKeepAlive));
           try {
             ctx.slots.inject("sidebar.brand.mark", () => {
               try {

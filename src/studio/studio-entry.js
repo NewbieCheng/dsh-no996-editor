@@ -1,4 +1,5 @@
 import { createStudioPanel } from './studio-panel.mjs';
+import { startDesktopStudio } from './panel-failure.mjs';
 import { createNo996SettingsSection, injectSettingsCss } from '../ui/settings-section.mjs';
 import appIconSvg from '../../icon.svg';
 import { createActivationStore } from './panel-keepalive.mjs';
@@ -22,15 +23,16 @@ window.__ModuleLoader__.load({
       envTitle: 'Editing environment',
       editingTargetOpen: 'Continue in Video studio', editingTargetRetry: 'Retry editing conversation',
       editingTargetOpening: 'Locating conversation…', editingTargetArchived: 'Restore this conversation before editing',
-      studioLoading: 'Starting OpenFilm Studio…',
-      studioFailed: 'Unable to open Video Creation',
+      studioLoading: 'Starting No996 Studio…',
+      studioFailed: 'No996 Studio could not start',
       studioFailureHint: 'The editing workspace did not start or could not be reached. Try again first.',
-      studioShellMismatch: 'The installed OpenFilm interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.',
-      studioSilentHint: 'OpenFilm did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.',
-      studioRestartHint: 'If it still fails, save your work, completely quit and restart DSH. If the problem persists, send the diagnostic to the plugin developer.',
-      studioCopyDiagnostic: 'Copy diagnostic', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'Details', studioContact: 'Contact the developer',
+      studioShellMismatch: 'The installed studio interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.',
+      studioSilentHint: 'The studio did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.',
+      studioUpdateHint: 'The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.',
+      studioRestartHint: 'The workbench files were replaced while DSH was running. Save your work, then completely quit DSH (including the tray) and open it again.',
+      studioCopyDiagnostic: 'Copy diagnostic', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'Details', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
       studioRetry: 'Try again', studioStopped: 'Video workspace stopped', studioStoppedHint: 'The editing service is not running. Restart it to continue; projects and media are untouched.', studioRestart: 'Restart workspace',
-      studioTitle: 'OpenFilm Studio',
+      studioTitle: 'No996 Studio',
       settingsLabel: 'Video Workbench',
       presetReady: 'Video editing mode: loaded', presetMissing: 'Video editing mode: not loaded —',
       archiveBanner: 'This project conversation is archived; its messages stay hidden until restored.', archiveRestore: 'Restore conversation', archiveRebind: 'Start a new conversation',
@@ -41,15 +43,16 @@ window.__ModuleLoader__.load({
       envTitle: '剪辑环境',
       editingTargetOpen: '在剪辑区续聊', editingTargetRetry: '重试定位剪辑会话',
       editingTargetOpening: '正在定位会话…', editingTargetArchived: '恢复会话后可在剪辑区续聊',
-      studioLoading: '正在启动 OpenFilm 工作台…',
-      studioFailed: '暂时无法打开视频创作',
+      studioLoading: '正在启动不加班剪辑台…',
+      studioFailed: '不加班剪辑台暂时没能启动',
       studioFailureHint: '剪辑工作台未能启动或连接，请先重试。',
-      studioShellMismatch: '安装的 OpenFilm 界面与运行组件不匹配，请检查插件安装，或复制诊断发给开发者。',
-      studioSilentHint: 'OpenFilm 在 20 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。',
-      studioRestartHint: '如果仍然失败，请保存工作，完全退出并重启 DSH。重启后仍打不开，可将诊断发给插件开发者。',
-      studioCopyDiagnostic: '复制诊断', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看详情', studioContact: '联系开发者',
+      studioShellMismatch: '安装的剪辑台界面与运行组件不匹配，请检查插件安装，或复制诊断发给开发者。',
+      studioSilentHint: '剪辑台在 20 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。',
+      studioUpdateHint: '工作台在 DSH 运行期间被更新，当前进程里的组件与新文件已经不一致，无法从这里启动。',
+      studioRestartHint: '工作台文件已更新，但 DSH 还在用更新前的版本。请保存工作，完全退出 DSH（含托盘）后重新打开。',
+      studioCopyDiagnostic: '复制诊断', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看详情', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',
       studioRetry: '重试', studioStopped: '工作台已停止运行', studioStoppedHint: '视频编辑服务已断开。重新启动即可继续，项目和素材不受影响。', studioRestart: '重新启动工作台',
-      studioTitle: 'OpenFilm 工作台',
+      studioTitle: '不加班剪辑台',
       settingsLabel: '不加班工作台',
       presetReady: '视频剪辑模式：已加载', presetMissing: '视频剪辑模式：未加载 —',
       archiveBanner: '这个项目的会话已归档，恢复前不显示历史消息。', archiveRestore: '恢复会话', archiveRebind: '新建会话',
@@ -73,6 +76,23 @@ window.__ModuleLoader__.load({
       const [mounted, setMounted] = React.useState(activation.isActive());
       const box = React.useRef(null);
       React.useEffect(() => activation.subscribe(active => { setShown(active); if (active) setMounted(true); }), []);
+      React.useLayoutEffect(() => {
+        if (!shown || !props.toggleSidebar) return;
+        let collapsedByStudio = false;
+        const collapsed = () => Boolean(document.querySelector('[data-sidebar-collapsed]:not([data-sidebar-collapsed="false"])'));
+        const frame = requestAnimationFrame(() => {
+          // Layout exposes a toggle, not a setter. An inset of this size proves
+          // the full sidebar is taking space, not just a collapsed rail.
+          const left = activation.seat()?.getBoundingClientRect().left;
+          if (typeof left !== 'number' || left < 120 || collapsed()) return;
+          props.toggleSidebar();
+          collapsedByStudio = true;
+        });
+        return () => {
+          cancelAnimationFrame(frame);
+          if (collapsedByStudio && collapsed()) props.toggleSidebar();
+        };
+      }, [shown, props.toggleSidebar]);
       React.useEffect(() => {
         if (!shown) return;
         // Follow the placeholder's rectangle so the panel tracks the sidebar and
@@ -115,8 +135,10 @@ window.__ModuleLoader__.load({
       if (!response.ok) {
         const code = await response.text();
         const known = ['DSH_ORIGIN_REJECTED', 'DSH_SESSION_REQUIRED', 'DSH_BROWSER_REQUIRED', 'STUDIO_DISPOSED'];
-        const safeCode = known.includes(code) ? code : /^Studio is unavailable \((STUDIO_START|STUDIO_CLOSE|STUDIO_DEPENDENCY|OFFICIAL_SHELL_UNAVAILABLE)\)$/.exec(code)?.[1];
-        throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status });
+        const safeCode = known.includes(code) ? code : /^Studio is unavailable \((STUDIO_START|STUDIO_CLOSE|STUDIO_DEPENDENCY|OFFICIAL_SHELL_UNAVAILABLE|STUDIO_PROXY_LISTEN_FAILED|RESTART_REQUIRED)\)$/.exec(code)?.[1];
+        const trace = response.headers.get('x-no996-trace-id');
+        const traceId = safeCode === 'STUDIO_PROXY_LISTEN_FAILED' && /^bind-[0-9a-f]{8}$/.test(trace || '') ? trace : undefined;
+        throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status, traceId });
       }
       const data = await response.json();
       if (typeof data?.editorOrigin !== 'string') throw new Error('Invalid Studio response');
@@ -133,15 +155,9 @@ window.__ModuleLoader__.load({
       if (typeof data?.origin !== 'string' || typeof data?.ticket !== 'string') throw new Error('Invalid console response');
       return { editorOrigin: data.origin, ticket: data.ticket, webOrigin: '' };
     };
-    const startStudio = async signal => {
-      if (!DESKTOP_PROTOCOL) return bootstrapStudio(signal);
-      try {
-        return await bootstrapStudio(signal);
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        return consoleStudio(signal);
-      }
-    };
+    const startStudio = signal => DESKTOP_PROTOCOL
+      ? startDesktopStudio(bootstrapStudio, consoleStudio, signal)
+      : bootstrapStudio(signal);
     function PanelIcon({ size }) {
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
         h('rect', { x: 3, y: 5, width: 18, height: 14, rx: 3, stroke: 'currentColor', strokeWidth: 1.7 }),
@@ -209,7 +225,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@newbiecheng/dsh-no996-editor', locale: NS, label: () => t('settingsLabel') }, SettingsSection));
         // `shell.overlay` is rendered for the whole frame lifetime, so the panel
         // it hosts survives page switches instead of reloading Studio each time.
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS, inject: () => ({ startStudio }) }, PanelKeepAlive));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS, inject: () => ({ startStudio, toggleSidebar: () => layout?.toggleSidebar?.() }) }, PanelKeepAlive));
         // Brand seats are optional. Single-seat brand slots throw when DSH
         // already owns them; keep failures local so the panel entry stays up.
         try {

@@ -1,6 +1,6 @@
 import { filmSkillCatalog, skillListing } from '../native/film-skill-selection.mjs';
 import { createElevationProbe } from '../host/elevation.mjs';
-import { createStudioRuntime } from './studio-runtime.mjs';
+import { OPENFILM_VERSION, createStudioRuntime } from './studio-runtime.mjs';
 import { createSpokenCreation, spokenCreationResult } from './spoken-creation.mjs';
 import { BRAND_RPC_CHANNELS, createBrandRpc } from './brand-rpc.mjs';
 import { openBrandMemory } from '../host/brand-memory.mjs';
@@ -16,10 +16,13 @@ import {
   productMeta,
 } from '../host/preferences.mjs';
 import { createToolInstaller } from '../tools/tool-installer.mjs';
+import { createComponentUpdates } from '../host/component-updates.mjs';
+import { createOfflineTemplateProject, listOfflineTemplates } from '../official/offline-pack-templates.mjs';
+import { installedOfflineAssetVersion } from '../film/offline-asset-store.mjs';
 import { augmentPath } from '../host/download-sources.mjs';
+import { configureChromiumCache, createChromiumSetup } from '../host/chromium-setup.mjs';
 import { applyStudioLibraryPatch } from './studio-library-patch.mjs';
-import { existsSync, readFileSync } from 'node:fs';
-import { readFilmFile } from '../../vendor/film-doc.mjs';
+import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
@@ -79,7 +82,7 @@ import { createOfficialChatRpc } from '../official/official-chat-rpc.mjs';
 import { createOfficialEventHub } from '../official/official-event-hub.mjs';
 import { createOfficialApprovals } from '../official/official-approvals.mjs';
 import { createDshNativeAgentService } from '../native/dsh-native-agent-service.mjs';
-import { starterPromptsFor } from '../native/starter-prompts.mjs';
+import { createProjectStarters } from '../native/starter-prompts.mjs';
 import { createDshSessionStore } from '../native/dsh-session-store.mjs';
 import { createEditingPrefs } from '../project/editing-prefs.mjs';
 import { createProjectTrash } from '../project/project-trash.mjs';
@@ -217,6 +220,8 @@ export function createStudioController(ctx, createProxy, {
   // A GUI launched from Finder or the Start menu does not inherit the shell's
   // PATH; without this a brew/WinGet ffmpeg is "already installed but missing".
   augmentPath();
+  configureChromiumCache();
+  const chromiumSetup = createChromiumSetup();
   // The local-services list is native Studio data, but it lives inside the
   // installed openfilm package; re-apply our two data edits on every start so a
   // reinstall cannot silently drop SenseVoice.
@@ -227,7 +232,17 @@ export function createStudioController(ctx, createProxy, {
   if (libraryPatch.patched) log.info('studio-library-patch', libraryPatch);
   const toolInstaller = createToolInstaller({ home: process.env.DSH_HOME || join(homedir(), '.dsh') });
   const detectHostComponents = createHostComponentDetector({ resolve: name => toolInstaller.resolveAny(name)?.path ?? null });
+  const applyMediaPaths = async () => {
+    const checked = await detectHostComponents();
+    const first = ['ffmpeg', 'ffprobe'].flatMap(name => {
+      const resolved = toolInstaller.resolveAny(name)?.path;
+      return resolved && checked.tools[name]?.status === 'ok' ? [dirname(resolved)] : [];
+    });
+    augmentPath({ first });
+  };
+  void applyMediaPaths().catch(() => {});
   let componentCheck;
+  const componentUpdates = createComponentUpdates({ editorVersion: HOST_VERSION, installedAssetVersion: installedOfflineAssetVersion });
   // Write the preset activation result once per Host start so it can be checked
   // without a browser session (see preset-report.mjs).
   const presetReport = reportPresetStatus(ctx);
@@ -785,6 +800,10 @@ export function createStudioController(ctx, createProxy, {
         };
       }
     }
+    if (channel === 'components:check') return componentUpdates.check();
+    if (channel === 'components:status') return componentUpdates.snapshot();
+    if (channel === 'components:assets-install') return componentUpdates.startAssetInstall();
+    if (channel === 'components:assets-cancel') return componentUpdates.cancelAssetInstall();
     if (channel === 'system:check') return system.snapshot();
     if (channel === 'system:install') {
       const tool = payload && typeof payload === 'object' && typeof payload.tool === 'string' ? payload.tool : 'all';
@@ -951,6 +970,11 @@ export function createStudioController(ctx, createProxy, {
       const prefs = await preferences.set(payload && typeof payload === 'object' ? payload : {});
       return { prefs };
     }
+    if (channel === 'template:assets-list') return { templates: await listOfflineTemplates(), installed: Boolean(installedOfflineAssetVersion()) };
+    if (channel === 'template:assets-create') {
+      if (!proxy || typeof proxy.createProject !== 'function') throw new Error('Studio is not ready');
+      return createOfflineTemplateProject({ id: payload?.id, parentDir: await projectParentDir(proxy), register: path => proxy.createProject(path) });
+    }
     if (channel === 'template:list') {
       const templates = await listTemplates(templatesRoot);
       const prefs = await preferences.get();
@@ -1031,24 +1055,14 @@ export function createStudioController(ctx, createProxy, {
     // surfaces (DSH sidebar, this panel) mutate the same durable set.
     return createOfficialChatRpc(await officialStore(), agentService, {
       state: archiveState,
+      hasExactSession: (projectId, conversation) => nativeSessions.hasExactSession(projectId, conversation),
       archive: async projectId => { const current = await archiveState(projectId); await archive.archive(current.sessionId, { stopActivity: true }); },
       unarchive: async projectId => { const current = await archiveState(projectId); await archive.unarchive(current.sessionId); },
       // The trace tab's reading: what this turn called and what came back.
       turnLog: turnLogOf,
       // Openers for an empty conversation: only public project facts (clips,
       // storyboard) decide, and only the ids cross the wire.
-      starters: async projectId => {
-        const path = await projectPathOf(projectId);
-        if (!path) return [];
-        try {
-          const film = readFilmFile(readFileSync(join(path, 'film.html'), 'utf8'));
-          const clips = (film?.doc?.tracks ?? []).flatMap(track => track.clips ?? []).filter(clip => !clip.disabled);
-          return starterPromptsFor({
-            hasClips: clips.length > 0,
-            hasStoryboard: existsSync(join(path, '.film', 'storyboard.json')),
-          });
-        } catch { return []; }
-      },
+      starters: createProjectStarters(verifyOfficialProject),
       // A degraded optional surface (the thinking menu) says why here instead of
       // raising a 503 the person has to read.
       log: (event, fields) => { void log.info(event, fields); },
@@ -1202,7 +1216,7 @@ export function createStudioController(ctx, createProxy, {
           // A closed panel is not a reason to refuse: starting Studio here is what
           // the panel would have done, and it is the same process.
           try { await runtime.ensureStarted(); } catch { /* fall through: the tool reports it */ }
-          return upstream ? { origin: upstream.origin, key: upstream.key } : undefined;
+          return upstream ? { origin: upstream.origin, key: upstream.key, version: OPENFILM_VERSION } : undefined;
         },
       });
     }
@@ -1309,7 +1323,7 @@ export function createStudioController(ctx, createProxy, {
 
   // System capability (installed tools, downloads, ASR weights): one snapshot
   // shared by the Host RPC and the panel routes, defined in its own module.
-  const system = createSystemRoutes({ ctx, register: registerRoute, transcribeService, toolInstaller, detectHostComponents });
+  const system = createSystemRoutes({ ctx, register: registerRoute, transcribeService, toolInstaller, detectHostComponents, chromiumSetup, applyMediaPaths });
   const [unregisterTranscribeRoute, unregisterSystemCheck, unregisterSystemInstall] = system.disposers;
   trackRoute(registerRoute({
     kind: 'exact',
@@ -1761,6 +1775,8 @@ export function createStudioController(ctx, createProxy, {
   return async () => {
     const closingAt = Date.now();
     disposed = true;
+    componentUpdates.dispose();
+    chromiumSetup.dispose();
     try { disposeVoiceBridge(); } catch { /* already cleared */ }
     try { disposeSearchRouter(); } catch { /* already cleared */ }
     // Stop the ACP children before the routes go away: a child that outlives the

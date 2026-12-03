@@ -35,7 +35,7 @@ export function startLocalConsole({
 </style>
 <h1>OpenFilm 模板</h1>
 <p class="sub">此调试页面仅供查看模板；请在视频创作面板中创建项目。</p>
-<p><a class="btn" href="/editor">打开 OpenFilm Studio 编辑器 ›</a></p>
+<p><a class="btn" href="/editor">打开不加班剪辑台编辑器 ›</a></p>
 ${body}
 <script>
 document.addEventListener('click', async (event) => {

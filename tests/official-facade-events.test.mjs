@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { transform } from 'esbuild';
+import { build } from 'esbuild';
 import { officialFacadeSource } from '../src/official/official-facade.mjs';
 
 function setup({ promptResult = { ok: true }, EventSourceAvailable = true, recoveryMs, invoke, pathname = '/projects/project1' } = {}) {
@@ -91,9 +90,9 @@ test('RPC success cannot overtake ordered updates and matching terminal', async 
 });
 
 test('an upstream example reference survives the draft and reaches the Host prompt', { skip: !process.env.OPENFILM_SOURCE && 'set OPENFILM_SOURCE to the pinned OpenFilm checkout' }, async () => {
-  const source = await readFile(join(process.env.OPENFILM_SOURCE, 'apps/desktop/chat/src/studio-refs.ts'), 'utf8');
-  const compiled = await transform(source, { loader: 'ts', format: 'esm' });
-  const refs = await import(`data:text/javascript;base64,${Buffer.from(compiled.code).toString('base64')}`);
+  const source = join(process.env.OPENFILM_SOURCE, 'apps/desktop/chat/src/studio-refs.ts');
+  const compiled = await build({ entryPoints: [source], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' });
+  const refs = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].contents).toString('base64')}`);
   const example = { kind: 'example', id: 'example-one', title: 'Example One', url: 'https://example.test/film', start: 2, end: 4, segment: 'opening' };
   const pill = refs.refPill(undefined, example);
   const restored = refs.refFromPill(JSON.parse(JSON.stringify(pill)));
@@ -187,6 +186,27 @@ test('a turn that ended while the stream was down is reconciled with the Host', 
   const resumed = env.sources[1];
   resumed.open(); resumed.ready(); await tick(); await tick();
   assert.equal((await pending).stopReason, 'end_turn', 'the answer that finished is not left running');
+  assert.equal(env.events.filter(x => x.kind === 'done').length, 1);
+});
+
+test('a missing terminal is queried only during a pending turn, even on a healthy stream', async () => {
+  let checks = 0;
+  const env = setup({ invoke: async (channel, payload) => {
+    if (channel === 'agent:prompt') return { ok: true };
+    if (channel !== 'agent:turn-state') return null;
+    checks += 1;
+    assert.equal(payload.turnId, 't1');
+    return { active: false, lastSettled: { turnId: 't1', ok: true, stopReason: 'end_turn' } };
+  } });
+  const key = await start(env);
+  const pending = env.facade.localAgents.prompt(key, 'hello', { turnId: 't1' });
+  const source = env.sources[0]; source.open(); source.ready(); await tick();
+  env.fireTimers(10000);
+  assert.equal((await pending).stopReason, 'end_turn');
+  await tick();
+  env.fireTimers(10000);
+  await tick();
+  assert.equal(checks, 1);
   assert.equal(env.events.filter(x => x.kind === 'done').length, 1);
 });
 

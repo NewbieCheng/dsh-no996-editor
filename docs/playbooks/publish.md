@@ -87,6 +87,8 @@ dsh plugin --profile desktop add @newbiecheng/dsh-no996-editor
 
 ## 2. 用户：更新
 
+涉及 0.24.0 / OpenFilm 0.5.2 时，先读[包体、升级兼容与回滚指南](../topics/package-size-plan.md)，确认存量项目和会话的验收范围。
+
 1. 维护者发新版后，打开插件详情 →「版本」→ 有新版本则点更新；或点「重新检查」。
 2. CLI：`dsh plugin --profile desktop add @newbiecheng/dsh-no996-editor@<新版本>`
 3. `restart-required` → 整应用重启。更新前保存 Studio 未保存编辑。
@@ -119,6 +121,24 @@ npm run release:check   # 完整检查、registry、临时构建/打包；不发
 ```
 
 ### 3.3 发布到 npmjs.org
+
+#### 0.24.0 与后续双包：维护者人工执行
+
+1. 先完成本地两个工件：主程序与离线素材包。主程序当前可用构建链是 `npm run build` → `node scripts/pack-tgz.mjs --out-dir .dev/release-ready`。离线素材工件本地打包：`node scripts/pack-offline-assets.mjs <素材版本> .dev/asset-packs`。拆包安装器与正式瘦身主包就绪前，**不能**拿 `--dev --without-offline-assets` 测试包代替可发布主包。视觉模型没变不重发。各包都记录精确版本、压缩大小、SHA-256、兼容范围；素材包必须保留许可且不含安装脚本。
+2. 本机已按授权装测试包时，停在「请用户完整重启 DSH 并在插件里验收」。用户在临时项目验证启动、无上游推广或外部页面、素材下载与重启后离线可用、封面与模板、播放及导出；有问题返回修复，不提交不上传。源码推送也由维护者另行确认。
+3. 以下是**人工命令模板**，路径和版本只填实际验收的工件。运行前核对官方 npm 登录、仓库状态与版本可用性。先发素材、在 npmjs.org 核对它，再发主插件；不要同时提交两个请求。
+
+```powershell
+npm whoami --registry https://registry.npmjs.org/
+npm run release:check
+npm publish "$assetTgz" --access public --registry https://registry.npmjs.org/
+npm view "@newbiecheng/no996-assets-offline@$assetVersion" version dist.integrity --registry https://registry.npmjs.org/
+# 与离线素材清单对照，核验通过后才继续。
+npm publish "$editorTgz" --access public --registry https://registry.npmjs.org/
+npm view "@newbiecheng/dsh-no996-editor@$editorVersion" version dist.integrity dsh --registry https://registry.npmjs.org/
+```
+
+4. 要求 2FA 或暂存批准时由维护者操作；索引未可见先查，不重发同版本。发布后再按 §3.4 验证真实 registry 安装。以下历史脚本步骤不是本轮授权，不能由自动化代替上述人工停点。
 
 ```powershell
 # 仓库根；token 来自 .npmjs-token.tmp 或环境变量 NPM_TOKEN

@@ -13,6 +13,7 @@
 
 import { areaBus } from '../host/area-bus.mjs';
 import { studioFailureSummary } from './panel-failure.mjs';
+import { brandSvgMarkup } from '../ui/sidebar-brand.mjs';
 import { STUDIO_FRAME_ALLOW } from './mic-delegation.mjs';
 import { createFrameCaptureHost } from './frame-capture.mjs';
 
@@ -140,7 +141,7 @@ export function createStudioPanel(React) {
         if (!controller.signal.aborted) {
           const message = String(error?.message || error);
           reportPanelDiag({ level: 'error', layer: 'ui', code: 'PANEL_BOOTSTRAP_FAILED', location: 'src/studio/studio-panel.mjs:startStudio', summary: `面板启动 Studio 失败: ${message.slice(0, 200)}`, detail: { message } });
-          setState({ status: 'error', message, code: error?.code, httpStatus: error?.httpStatus });
+          setState({ status: 'error', message, code: error?.code, httpStatus: error?.httpStatus, traceId: error?.traceId });
         }
       });
       return () => controller.abort();
@@ -391,32 +392,70 @@ export function createStudioPanel(React) {
     };
 
     const [copyStatus, setCopyStatus] = React.useState('');
-    const failureCard = (code, httpStatus) => {
-      const summary = studioFailureSummary({ code, httpStatus, attempt });
-      return h('section', { style: { padding: 24, maxWidth: 640, color: 'var(--dsw-alias-label-primary)' } },
-        h('h2', { role: 'alert', style: { fontSize: 18 } }, t('studioFailed')),
-        h('p', null, t(code === 'IFRAME_SILENT_TIMEOUT' ? 'studioSilentHint' : code === 'OFFICIAL_SHELL_UNAVAILABLE' ? 'studioShellMismatch' : 'studioFailureHint')),
-        h('p', null, t('studioRestartHint')),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 12 } },
-          h('button', { type: 'button', onClick: () => { setCopyStatus(''); retry(); } }, t('studioRetry')),
+    const failureCard = (code, httpStatus, traceId) => {
+      const summary = studioFailureSummary({ code, httpStatus, traceId, attempt });
+      return h('section', { style: { margin: 'clamp(24px, 8vh, 80px) auto', padding: 'clamp(24px, 4vw, 36px)', maxWidth: 600, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-base)', border: '1px solid var(--dsw-alias-separator)', borderRadius: 20, boxShadow: '0 16px 48px rgba(20,20,40,0.10), 0 2px 8px rgba(20,20,40,0.06)' } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 14, marginBottom: 4 } },
+          h('span', { 'aria-hidden': true, style: { flex: '0 0 auto', width: 44, height: 44, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #ff9f43 0%, #ff6b6b 100%)', boxShadow: '0 6px 16px rgba(255,107,107,0.35)' } },
+            h('svg', { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
+              h('path', { d: 'M12 3.5 2.8 19.5h18.4L12 3.5Z', stroke: '#fff', strokeWidth: 2, strokeLinejoin: 'round' }),
+              h('path', { d: 'M12 9.5v4.5', stroke: '#fff', strokeWidth: 2, strokeLinecap: 'round' }),
+              h('circle', { cx: 12, cy: 16.8, r: 1.3, fill: '#fff' }))),
+          h('h2', { role: 'alert', style: { margin: 0, fontSize: 20, lineHeight: 1.35, fontWeight: 700 } }, t('studioFailed'))),
+        h('p', { style: { margin: '10px 0 0', fontSize: 14, lineHeight: 1.7, color: 'var(--dsw-alias-label-secondary, #636366)' } }, t(code === 'IFRAME_SILENT_TIMEOUT' ? 'studioSilentHint' : code === 'OFFICIAL_SHELL_UNAVAILABLE' ? 'studioShellMismatch' : code === 'RESTART_REQUIRED' ? 'studioUpdateHint' : 'studioFailureHint')),
+        code === 'RESTART_REQUIRED' ? h('p', { style: { margin: '10px 0 0', fontSize: 13, lineHeight: 1.7, color: 'var(--dsw-alias-label-primary)', background: 'color-mix(in srgb, var(--dsw-alias-label-primary, #111) 8%, transparent)', border: '1px solid var(--dsw-alias-separator)', borderRadius: 10, padding: '10px 12px' } }, t('studioRestartHint')) : null,
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 20 } },
+          h('button', { type: 'button', onClick: () => { setCopyStatus(''); retry(); }, style: { appearance: 'none', border: 'none', cursor: 'pointer', padding: '10px 22px', borderRadius: 12, fontSize: 14, fontWeight: 700, color: '#fff', background: 'linear-gradient(135deg, #3a3a3c 0%, #1c1c1e 100%)', boxShadow: '0 6px 16px rgba(0,0,0,0.22)' } }, t('studioRetry')),
           h('button', { type: 'button', onClick: async () => {
             try { await navigator.clipboard.writeText(summary); setCopyStatus('studioCopied'); }
             catch { setCopyStatus('studioCopyFallback'); }
-          } }, t('studioCopyDiagnostic'))),
-        copyStatus ? h('p', { role: 'status' }, t(copyStatus)) : null,
-        h('details', { open: copyStatus === 'studioCopyFallback' || undefined },
-          h('summary', null, t('studioFailureDetails')),
-          h('pre', { style: { whiteSpace: 'pre-wrap', userSelect: 'text' } }, summary),
-          h('a', { href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer' }, t('studioContact'))));
+          }, style: { appearance: 'none', cursor: 'pointer', padding: '10px 18px', borderRadius: 12, fontSize: 14, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', background: 'transparent', border: '1px solid var(--dsw-alias-separator)' } }, t('studioCopyDiagnostic'))),
+        copyStatus ? h('p', { role: 'status', style: { margin: '12px 0 0', fontSize: 13, color: '#2f9e44', fontWeight: 600 } }, t(copyStatus)) : null,
+        h('details', { open: copyStatus === 'studioCopyFallback' || undefined, style: { marginTop: 16, border: '1px solid var(--dsw-alias-separator)', borderRadius: 14, background: 'color-mix(in srgb, var(--dsw-alias-label-primary, #111) 4%, transparent)' } },
+          h('summary', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '11px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 700, listStyle: 'none', color: 'var(--dsw-alias-label-primary)' } },
+            h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+              h('path', { d: 'm6 4 4 4-4 4', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' })),
+            t('studioFailureDetails')),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, padding: '0 12px 12px' } },
+            h('pre', { style: { margin: 0, padding: 14, fontSize: 12, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', userSelect: 'text', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', background: '#111114', color: '#f4f4f5', border: '1px solid #3a3a3f', borderRadius: 10, maxHeight: 220, overflow: 'auto' } }, summary),
+            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '2px 2px 0' } },
+              h('span', { style: { fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary, #8e8e93)' } }, t('studioContactHint')),
+              h('a', { href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer', style: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700, textDecoration: 'none', color: '#fff', background: 'linear-gradient(135deg, #ff9f43 0%, #ff7200 100%)', boxShadow: '0 4px 12px rgba(255,114,0,.35)' } },
+                t('studioContact'),
+                h('svg', { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', 'aria-hidden': true },
+                  h('path', { d: 'M3.5 8.5 8.5 3.5M4.5 3.5h4v4', stroke: '#fff', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' })))))));
     };
     let studio;
     const archived = archive?.available !== false && archive?.archived === true;
     if (state.status === 'loading' || state.status === 'idle') {
-      studio = h('div', { role: 'status', style: { padding: 24, color: 'var(--dsw-alias-label-secondary)' } },
-        t('studioLoading'),
-        preset && !preset.ok ? h('p', { style: { margin: '8px 0 0', fontSize: 12, opacity: 0.8 } }, `${t('presetMissing')} ${String(preset.detail || '').slice(0, 120)}`) : null);
+      // Centered branded splash: the real 不加班 mark on a navy tile, halo
+      // glow, orbiting ring, sweep bar and dots. Keyframes ride in a scoped
+      // <style> so the Host page needs no new CSS.
+      const splashDark = typeof document !== 'undefined'
+        ? document.documentElement?.getAttribute('data-theme') !== 'light'
+        : true;
+      const splashCss = '@keyframes no996SplashSpin{to{transform:rotate(360deg)}}'
+        + '@keyframes no996SplashBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}'
+        + '@keyframes no996SplashGlow{0%,100%{opacity:.55}50%{opacity:1}}'
+        + '@keyframes no996SplashSweep{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}'
+        + '@keyframes no996SplashDot{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}';
+      const dot = delay => h('span', { style: { width: 6, height: 6, borderRadius: '50%', background: 'var(--dsw-alias-label-secondary, #8e8e93)', animation: `no996SplashDot 1.2s ease-in-out ${delay}s infinite` } });
+      studio = h('div', { role: 'status', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', minHeight: 320, background: 'var(--dsw-alias-bg-base)' } },
+        h('style', {}, splashCss),
+        h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center', padding: 24 } },
+          h('div', { style: { position: 'relative', width: 120, height: 120, display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+            h('div', { 'aria-hidden': true, style: { position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,114,0,.28) 0%, rgba(255,114,0,0) 65%)', animation: 'no996SplashGlow 2.2s ease-in-out infinite' } }),
+            h('div', { 'aria-hidden': true, style: { position: 'absolute', inset: 6, borderRadius: '50%', border: '3px solid transparent', borderTopColor: '#ff7200', borderRightColor: 'rgba(255,114,0,.4)', animation: 'no996SplashSpin 1.1s linear infinite' } }),
+            h('div', { style: { position: 'relative', width: 84, height: 84, borderRadius: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #0e2c5c 0%, #060d1f 100%)', border: '1px solid rgba(255,255,255,.12)', boxShadow: '0 12px 32px rgba(0,0,0,.45)', animation: 'no996SplashBreathe 2.2s ease-in-out infinite' } },
+              h('span', { style: { display: 'inline-flex', width: 54, height: 54, alignItems: 'center', justifyContent: 'center' }, dangerouslySetInnerHTML: { __html: brandSvgMarkup({ dark: splashDark, size: 54 }) } }))),
+          h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 } },
+            h('div', { style: { fontSize: 16, fontWeight: 700, letterSpacing: '.01em', color: 'var(--dsw-alias-label-primary)' } }, t('studioLoading')),
+            h('div', { 'aria-hidden': true, style: { width: 184, height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--dsw-alias-label-primary, #fff) 12%, transparent)' } },
+              h('div', { style: { width: '32%', height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #ff9f43, #ff7200)', animation: 'no996SplashSweep 1.4s ease-in-out infinite' } })),
+            h('div', { 'aria-hidden': true, style: { display: 'flex', gap: 6 } }, dot(0), dot(0.15), dot(0.3))),
+          preset && !preset.ok ? h('p', { style: { margin: 0, fontSize: 12, maxWidth: 420, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary, #8e8e93)' } }, `${t('presetMissing')} ${String(preset.detail || '').slice(0, 120)}`) : null));
     } else if (state.status === 'error') {
-      studio = failureCard(state.code || 'PANEL_BOOTSTRAP_FAILED', state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]));
+      studio = failureCard(state.code || 'PANEL_BOOTSTRAP_FAILED', state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]), state.traceId);
     } else {
       studio = h('iframe', {
         ref: iframeRef, title: t('studioTitle'), src: state.url,

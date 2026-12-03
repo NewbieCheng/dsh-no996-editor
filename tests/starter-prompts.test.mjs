@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_STARTERS, STARTER_IDS, starterPromptsFor } from '../src/native/starter-prompts.mjs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MAX_STARTERS, STARTER_IDS, createProjectStarters, starterPromptsFor } from '../src/native/starter-prompts.mjs';
+import { createOfficialChatRpc } from '../src/official/official-chat-rpc.mjs';
+
+test('starter RPC handles a verified project without film.html and refuses unknown IDs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'no996-starters-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = { load() {}, saveSessions() {}, saveTurn() {} };
+  const dispatch = createOfficialChatRpc(store, null, { starters: createProjectStarters(async id => {
+    if (id !== 'project1') throw new Error('Project unavailable');
+    return { path: dir };
+  }) });
+  assert.deepEqual(await dispatch('chat:starters', { projectId: 'project1' }), { ids: starterPromptsFor({}) });
+  await mkdir(join(dir, '.film'));
+  await writeFile(join(dir, '.film', 'storyboard.json'), '{}');
+  assert.deepEqual(await dispatch('chat:starters', { projectId: 'project1' }), { ids: starterPromptsFor({ hasStoryboard: true }) });
+  await assert.rejects(dispatch('chat:starters', { projectId: 'unknown1' }), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
+});
 
 test('a new project offers three relevant openers', () => {
   assert.deepEqual(starterPromptsFor({}), ['start-brief', 'explore-kinds', 'from-template']);

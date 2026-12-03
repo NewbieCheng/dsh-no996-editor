@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { readFilmFile, parseFilm, filmHtml, clipSpan } from 'openfilm/film-doc';
+import { readFilmFile, parseFilm, filmHtml, clipSpan } from '../vendor/film-doc.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../vendor/templates');
 const cases = [

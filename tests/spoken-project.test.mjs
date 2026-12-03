@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readFilmFile } from 'openfilm/film-doc';
+import { readFilmFile } from '../vendor/film-doc.mjs';
 import { inspectPageEditableLayers } from '../src/film/editable-check.mjs';
 import { buildSpokenBlueprint, addMeasuredAccents } from '../src/film/spoken-blueprint.mjs';
 import { spokenProjectFiles } from '../src/film/spoken-project.mjs';

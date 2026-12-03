@@ -1,19 +1,19 @@
 diff --git a/apps/desktop/chat/src/components/Markdown.tsx b/apps/desktop/chat/src/components/Markdown.tsx
-index ebd7224..abe0617 100644
+index b381c3c..675eec9 100644
 --- a/apps/desktop/chat/src/components/Markdown.tsx
 +++ b/apps/desktop/chat/src/components/Markdown.tsx
-@@ -142,6 +142,9 @@ function inline(text: string): React.ReactNode[] {
+@@ -145,6 +145,9 @@ function inline(text: string): React.ReactNode[] {
      }
-     if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{withRefs(piece.text)}</strong>;
-     if (piece.kind === 'em') return <em key={index} className="italic">{withRefs(piece.text)}</em>;
+     if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{piece.text}</strong>;
+     if (piece.kind === 'em') return <em key={index} className="italic">{piece.text}</em>;
 +    /* no996-editor: a picture in the transcript, drawn in place — a rendered frame or a contact sheet
 +       reads as an image, and clicking it opens the full-size preview. */
 +    if (piece.kind === 'image') return <InlinePicture key={index} src={piece.href} />;
      if (piece.kind === 'link' && audioLinkPath(piece.href)) return <AudioLink key={index} href={piece.href} text={piece.text} />;
      if (piece.kind === 'link' && parseLink(piece.href)) {
        /* a place in the project: the pill a reference is, named by the agent's words; anything else a link */
-@@ -222,6 +225,30 @@ function ProjectLink({ href, text }: { href: string; text: string }) {
-   );
+@@ -238,6 +241,30 @@ function WebLink({ href, text }: { href: string; text: string }) {
+     {...conversationMenuTrigger(openMenu, { kind: 'link', href })}>{text}</a>;
  }
  
 +/**

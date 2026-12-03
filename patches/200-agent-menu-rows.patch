@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/agent-menu-rows.ts b/apps/desktop/chat/src/lib/agent-menu-rows.ts
-index 603a205..0504313 100644
+index 603a205..4c805cd 100644
 --- a/apps/desktop/chat/src/lib/agent-menu-rows.ts
 +++ b/apps/desktop/chat/src/lib/agent-menu-rows.ts
 @@ -27,7 +27,11 @@ export function menuOptions(options: MenuOption[] | undefined, defaultName: stri
@@ -15,7 +15,7 @@ index 603a205..0504313 100644
  }
  
  /**
-@@ -39,3 +43,80 @@ export function distinctNames<T extends { value: unknown; name: string }>(choice
+@@ -39,3 +43,78 @@ export function distinctNames<T extends { value: unknown; name: string }>(choice
    for (const c of choices) count.set(c.name, (count.get(c.name) ?? 0) + 1);
    return choices.map((c) => ((count.get(c.name) ?? 0) > 1 && c.value !== null && String(c.value) !== c.name ? { ...c, name: `${c.name} (${String(c.value)})` } : c));
  }
@@ -48,7 +48,6 @@ index 603a205..0504313 100644
 +  if (!name && (value === undefined || value === null || value === '')) return null;
 +  const rawName = String(name ?? '');
 +  const id = String(value ?? '');
-+
 +  if (id === '__no996_default__' || /^Default(\s*[（(].+[）)])?$/i.test(rawName) || /^默认([（(].+[）)])?$/.test(rawName)) {
 +    const inner = rawName.match(/[（(](.+)[）)]$/)?.[1]?.trim();
 +    if (inner) {
@@ -57,7 +56,6 @@ index 603a205..0504313 100644
 +    }
 +    return t('composer.effortLevels.default');
 +  }
-+
 +  const key = EFFORT_ID_ALIAS[id] || EFFORT_ID_ALIAS[id.toLowerCase()] || EFFORT_NAME_ALIAS[rawName] || EFFORT_NAME_ALIAS[rawName.replace(/[（(].*$/, '').trim()];
 +  if (key) {
 +    const path = `composer.effortLevels.${key}`;

@@ -1,9 +1,9 @@
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..513efe0
+index 0000000..66ca740
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,830 @@
+@@ -0,0 +1,819 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -16,7 +16,6 @@ index 0000000..513efe0
 +  ChevronRight,
 +  Receipt,
 +  RefreshCw,
-+  Settings2,
 +  ShieldCheck,
 +  Sparkles,
 +  UserCheck,
@@ -428,12 +427,12 @@ index 0000000..513efe0
 +          type="button"
 +          aria-haspopup="dialog"
 +          aria-expanded={open}
-+          aria-label={fill(t('workbench.accountAria'), { name })}
++          aria-label={`${language === 'zh-CN' ? '我的工作台' : 'My workbench'} · ${name}`}
 +          title={typeof available === 'number' ? fill(t('workbench.accountPointsTitle'), { name, points: formatPoints(available, language) }) : name}
 +          onClick={() => setOpen(true)}
 +          className="flex h-[26px] max-w-[11rem] min-w-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-field)] px-2 text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
 +        >
-+          <span className="min-w-0 truncate">{name}</span>
++          <span className="min-w-0 truncate">{language === 'zh-CN' ? '我的工作台' : 'My workbench'}</span>
 +          {typeof available === 'number' ? (
 +            <span className="shrink-0 tabular-nums text-[11px] text-[var(--text-muted)]">{formatPoints(available)}</span>
 +          ) : null}
@@ -510,6 +509,10 @@ index 0000000..513efe0
 +              </button>
 +            </header>
 +
++            {onSettings ? <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border)] px-4 py-2 text-xs">
++              <span className="font-semibold text-[var(--text)]">{language === 'zh-CN' ? '账号与余额' : 'Account & balance'}</span>
++              {(['assets', 'general'] as const).map(section => <button key={section} type="button" onClick={() => { setOpen(false); onSettings(section); }} className="rounded px-2 py-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">{section === 'assets' ? (language === 'zh-CN' ? '全局资产' : 'Global assets') : (language === 'zh-CN' ? '创作偏好' : 'Preferences')}</button>)}
++            </div> : null}
 +            <nav className="flex shrink-0 gap-1 border-b border-[var(--border)] px-4 py-2 text-[12px]" aria-label={t('workbench.tabsAria')}>
 +              {(
 +                [
@@ -633,20 +636,6 @@ index 0000000..513efe0
 +                    )}
 +                  </section>
 +
-+                  {onSettings ? (
-+                    <button
-+                      type="button"
-+                      onClick={() => {
-+                        setOpen(false);
-+                        onSettings('general');
-+                      }}
-+                      className="flex w-full items-center gap-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-field)] px-3 py-2.5 text-left text-[13px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
-+                    >
-+                      <Settings2 size={15} strokeWidth={1.75} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
-+                      <span className="min-w-0 flex-1 font-medium">{t('settings.title')}</span>
-+                      <span className="text-[11.5px] text-[var(--text-faint)]">{t('workbench.settingsHint')}</span>
-+                    </button>
-+                  ) : null}
 +                </>
 +              ) : null}
 +
@@ -834,3 +823,4 @@ index 0000000..513efe0
 +    </div>
 +  );
 +}
+\ No newline at end of file

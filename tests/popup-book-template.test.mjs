@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { readFilmFile, clipSpan } from 'openfilm/film-doc';
+import { readFilmFile, clipSpan } from '../vendor/film-doc.mjs';
 import { inspectPageEditableLayers } from '../src/film/editable-check.mjs';
 import { listTemplates } from '../src/official/official-templates.mjs';
 import { CUES, DURATION } from '../vendor/templates/_kit/popupbook-original/source/timeline.js';

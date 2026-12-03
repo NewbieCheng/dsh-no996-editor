@@ -30,7 +30,7 @@ async function boot(options = {}) {
     authenticateBrowser: () => true,
     webOrigin: 'http://127.0.0.1:5999',
     officialShell: true,
-    officialRpc: async () => ({}),
+    officialRpc: options.rpc ?? (async () => ({})),
     authorizeOfficialProject: options.authorize ?? (async () => true),
     attachOfficialEvents: async () => {},
     readProjectFile: options.read,
@@ -90,6 +90,21 @@ test('opening a product is a same-origin JSON POST and nothing more', async (t) 
   });
   assert.equal(wrongOrigin.status, 403);
   assert.equal(calls.length, 1);
+});
+
+test('project recipe and cover authorization operations require caller authorization', async (t) => {
+  const seen = [];
+  const studio = await boot({ authorize: async (_req, id) => id === 'film123', rpc: async (channel, payload) => { seen.push({ channel, projectId: payload.projectId }); return { ok: true }; } });
+  t.after(() => studio.close());
+  const send = (channel, projectId) => fetch(studio.origin + '/__dsh/official-rpc', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: studio.origin, 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ channel, payload: { projectId } }),
+  });
+  for (const channel of ['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'cover:authorize-draft']) {
+    assert.equal((await send(channel, 'other123')).status, 403, channel + ' denies another project');
+    assert.equal((await send(channel, 'film123')).status, 200, channel + ' allows the authorized project');
+  }
+  assert.deepEqual(seen, ['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'cover:authorize-draft'].map(channel => ({ channel, projectId: 'film123' })));
 });
 
 test('the first-run wizard channels do not need a project scope', async (t) => {

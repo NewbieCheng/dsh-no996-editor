@@ -3,12 +3,12 @@
 // OpenFilm 0.4.0 narrowed the agent-facing `openfilm get` verbs to music, sounds
 // and stickers: transitions, effects, filters, wordart, textmotion, motions,
 // layers and templates are searched by the Host directly from the pinned package's
-// offline index (`libraryIndex` + `searchLibrary`), plus `inspect` reads their full
+// offline index (`libraryIndex` + `findInLibrary`), plus `inspect` reads their full
 // CSS vars / grade LUT / @keyframes / multi-track structure without touching disk.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadBuiltInLibraryModule } from '../film/library-presets.mjs';
+import { configureOfflineLibrary, loadBuiltInLibraryModule } from '../film/library-presets.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -24,9 +24,10 @@ let loaded;
 export async function loadBuiltInSearch() {
   if (loaded !== undefined) return loaded;
   try {
+    configureOfflineLibrary();
     const pkg = dirname(require.resolve('openfilm/package.json'));
     const module = await import(pathToFileURL(join(pkg, 'src', 'library-search.mjs')).href);
-    loaded = typeof module.searchLibrary === 'function' ? module : null;
+    loaded = typeof module.findInLibrary === 'function' ? module : null;
   } catch {
     loaded = null;
   }
@@ -186,13 +187,13 @@ export async function searchBuiltInLibrary(kind, query, options = {}) {
     if (res) return res;
   }
 
-  const { found, worded } = await module.searchLibrary(kind, query, { limit });
+  // The upstream searchLibrary may send the query to a remote embedding
+  // service even with local matches. This Host tool is explicitly offline.
+  const found = module.findInLibrary(kind, trimmed, { limit });
   if (!found.length) {
     return { code: 0, lines: [`Nothing in OpenFilm's library for “${query}”: write it in the film yourself, as a page or CSS.`] };
   }
-  const lines = [worded
-    ? `${found.length} in OpenFilm's library for “${query}”, the best first (free to use in any film):`
-    : `No words of “${query}” are in OpenFilm's library; the ${found.length} nearest in meaning, which may not fit:`, ''];
+  const lines = [`${found.length} in OpenFilm's library for “${query}”, the best first (free to use in any film):`, ''];
   found.forEach((entry, index) => formatEntryLines(entry, index, lines));
   lines.push('', 'Inspect CSS/LUT recipe: pass inspect="<openfilm/ id>".', `Take one into the film: pass take=<id> with the ${BUILT_IN}/ id above.`);
   return { code: 0, lines };

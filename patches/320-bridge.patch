@@ -1,36 +1,72 @@
 diff --git a/apps/desktop/shell/bridge.ts b/apps/desktop/shell/bridge.ts
-index d7ae66d..566f440 100644
+index e790edc..2f3a724 100644
 --- a/apps/desktop/shell/bridge.ts
 +++ b/apps/desktop/shell/bridge.ts
-@@ -310,10 +310,7 @@ export const host: StudioHost = {
-   onHover: (ref) => hover.set(ref ?? null),
+@@ -256,6 +256,27 @@ const unrefer = events<Reference>();
+ const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
+ const skillAdd = events<void>();
+ const asked = events<{ text: string; refs: Reference[] }>();
++type CoverDraftRequest = { projectId: string; requestId: string; text: string; isCurrent: () => boolean };
++let coverDraftHandler: ((request: CoverDraftRequest) => Promise<boolean>) | undefined;
++let coverDraftPending = false;
++async function askCover(request: { projectId: string; text: string; signal?: AbortSignal }): Promise<boolean> {
++  const match = /^\/projects\/([A-Za-z0-9_-]{6,40})\/?$/.exec(location.pathname);
++  if (coverDraftPending || !coverDraftHandler || !match || request?.projectId !== match[1] ||
++      typeof request.text !== 'string' || !request.text.trim() || request.text.length > 4000) return false;
++  let requestId: string;
++  try { requestId = crypto.randomUUID(); } catch { return false; }
++  if (!layout.open) setChatOpen(true);
++  coverDraftPending = true;
++  let active = true;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  const isCurrent = () => active && !request.signal?.aborted && /^\/projects\/([A-Za-z0-9_-]{6,40})\/?$/.exec(location.pathname)?.[1] === request.projectId;
++  try {
++    const timed = new Promise<boolean>(resolve => { timer = setTimeout(() => { active = false; resolve(false); }, 8000); });
++    const aborted = new Promise<boolean>(resolve => { if (request.signal?.aborted) resolve(false); else request.signal?.addEventListener('abort', () => { active = false; resolve(false); }, { once: true }); });
++    return await Promise.race([coverDraftHandler({ projectId: request.projectId, text: request.text, requestId, isCurrent }), timed, aborted]);
++  } catch { return false; }
++  finally { active = false; if (timer) clearTimeout(timer); coverDraftPending = false; }
++}
+ /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
+ const hover = signal<Reference | null>(null);
+ /** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
+@@ -367,7 +388,8 @@ const INSET_RIGHT = 138;
+ 
+ export const host: StudioHost = {
+   version: 1,
+-  name: 'OpenFilm',
++  name: 'No996 Studio',
++  no996: true,
+   projectChanged,
+   conversations: {
+     get: conversationList.get,
+@@ -416,10 +438,6 @@ export const host: StudioHost = {
+   serve: (answers) => { studio = answers; },
    onCommand: (listener) => {
      command = listener;
 -    /* an openfilm:// link opens the Community on what it names: the one that opened the app, once Studio listens */
 -    void native.takeLink().then((link) => { if (link) listener({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }); }, () => {});
 -    /* and those that come while the app runs */
 -    native.onOpenLink((link) => command?.({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }));
-+    // The embedded product does not offer Community deep links.
+     /* an agent drives a tab of the project's browser: its Browser workbench shown, so the person sees what it does */
+     native.browser?.onShow?.((shown) => { if (typeof shown?.projectId === 'string') command?.({ type: 'show-workbench', projectId: shown.projectId, workbench: 'browser' }); });
    },
-   settings: { onOpen: (listener) => native.onOpenSettings(listener) },
-   /* read live: Studio may read the panel before or after the kept layout arrives */
-@@ -374,7 +371,7 @@ function commandFor(ref: StudioRef): StudioCommand {
-   switch (ref.kind) {
-     case 'clip': return { type: 'select-clip', id: ref.id, loc: ref.loc, seek: true };
-     case 'layer': return ref.box && typeof ref.time === 'number'
--      ? { type: 'show-box', time: ref.time, box: ref.box }
-+      ? { type: 'show-box', time: ref.time, box: ref.box, clipId: ref.clipId ?? null, loc: ref.loc ?? null }
-       : { type: 'select-clip', id: ref.clipId, loc: ref.loc, seek: true };
-     case 'region': return { type: 'show-box', time: ref.time, box: ref.box };
-     case 'time': return { type: 'seek', time: ref.time };
-@@ -434,7 +431,9 @@ function commandFor(ref: StudioRef): StudioCommand {
-     return body.folder;
+@@ -479,6 +497,7 @@ export const host: StudioHost = {
+     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
    },
-   /* the composer's examples button: the examples over the film, to point at one or name a skill */
--  showExamples: (open?: CommunityItem) => command?.({ type: 'show-examples', ...(open ? { open } : {}) }),
-+  showExamples: (open?: CommunityItem) => {
-+    if (!open || open.kind === 'examples' || open.kind === 'example') command?.({ type: 'show-examples', ...(open ? { open } : {}) });
-+  },
+   ask: (request) => { setChatOpen(true); asked.set(request); },
++  ...(typeof native.chat?.authorizeCoverDraft === 'function' ? { askCover } : {}),
+ };
+ (window as unknown as { openfilmHost: StudioHost }).openfilmHost = host;
+ 
+@@ -568,6 +587,10 @@ const ready = hello.then((h) => {
+   showExamples: (open?: CommunityItem) => command?.({ type: 'show-examples', ...(open ? { open } : {}) }),
    onUseSkill: skillPicked.on,
    onAsk: asked.on,
++  onCoverDraft: (listener: (request: CoverDraftRequest) => Promise<boolean>) => {
++    coverDraftHandler = listener;
++    return () => { if (coverDraftHandler === listener) coverDraftHandler = undefined; };
++  },
    onAddSkill: skillAdd.on,
+   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => skillPicked.set(skill),
+   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */

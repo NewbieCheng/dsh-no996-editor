@@ -7,7 +7,7 @@
 import { selectedSkillContext } from './film-skill-selection.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
-import { parseToolArgs, mapToolCallForUi, convertToolContent } from './dsh-event-map.mjs';
+import { parseToolArgs, mapToolCallForUi, planEntriesFromTool, convertToolContent } from './dsh-event-map.mjs';
 import { normalizeWorkModeState, promptPrefixForWorkMode } from './work-mode.mjs';
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{6,40}$/;
@@ -226,9 +226,13 @@ export function createDshNativeAgentService({
     })).catch(() => {});
   }
 
+  /** How long a cancelled turn may keep DSH busy before the chat stops waiting on it. */
+  const CANCEL_SETTLE_MS = 6000;
+
   function settleTurn(projectId, session, { ok, stopReason, error } = {}) {
     const inflight = session.inflight;
     if (!inflight) return;
+    if (inflight.cancelTimer) { clearTimeout(inflight.cancelTimer); inflight.cancelTimer = undefined; }
     session.inflight = undefined;
     // What this turn ended with, kept for a page that lost the terminal frame and
     // asks later (agent:turn-state) instead of leaving the answer "still running".
@@ -660,7 +664,12 @@ export function createDshNativeAgentService({
     const data = event.data && typeof event.data === 'object' ? event.data : {};
 
     if (event.type === 'tool/call') {
-      const mapped = mapToolCallForUi(data.name, parseToolArgs(data.arguments));
+      const input = parseToolArgs(data.arguments);
+      const mapped = mapToolCallForUi(data.name, input);
+      const plan = planEntriesFromTool(data.name, input);
+      if (plan && typeof data.callId === 'string' && session.inflight) {
+        (session.inflight.plans ??= new Map()).set(data.callId, plan);
+      }
       void Promise.resolve(emit(projectId, {
         key,
         kind: 'update',
@@ -683,18 +692,25 @@ export function createDshNativeAgentService({
       const error = data.error && typeof data.error === 'object' ? data.error : null;
       const errorCode = typeof error?.code === 'string' && /^[a-z0-9_/-]{1,80}$/i.test(error.code) ? error.code : undefined;
       const rawOutput = content.map(item => item?.content?.text ?? '').filter(Boolean).join('\n').slice(0, 8000);
+      const failed = msg.isError === true || Boolean(error);
+      const plans = session.inflight?.plans;
+      const plan = plans?.get(msg.toolCallId);
+      plans?.delete(msg.toolCallId);
       void Promise.resolve(emit(projectId, {
         key,
         kind: 'update',
         update: {
           sessionUpdate: 'tool_call_update',
           toolCallId: msg.toolCallId,
-          status: msg.isError === true || errorCode ? 'failed' : 'completed',
+          status: failed ? 'failed' : 'completed',
           ...(errorCode ? { errorCode } : {}),
           content,
           ...(rawOutput ? { rawOutput } : {}),
         },
       })).catch(() => {});
+      if (plan && !failed) {
+        void Promise.resolve(emit(projectId, { key, kind: 'update', update: { sessionUpdate: 'plan', entries: plan } })).catch(() => {});
+      }
       return;
     }
 
@@ -703,7 +719,10 @@ export function createDshNativeAgentService({
       const blocks = Array.isArray(msg.content) ? msg.content : [];
       for (const block of blocks) {
         if (!block || typeof block !== 'object') continue;
-        if (block.type === 'reasoning' && text(block.text) && !streamState.streamedThought) {
+        // 052 chat drops kind:'stream' frames, so streamed reasoning would never
+        // show if we suppressed the committed block. Always emit it: the turn
+        // merges it into a "thought for Xs" row.
+        if (block.type === 'reasoning' && text(block.text)) {
           void Promise.resolve(emit(projectId, {
             key,
             kind: 'update',
@@ -721,6 +740,7 @@ export function createDshNativeAgentService({
         }
       }
       streamState.streamedText = false;
+      streamState.streamedThought = false;
       void syncUsage(projectId, session, data.usage);
       return;
     }
@@ -1169,8 +1189,32 @@ export function createDshNativeAgentService({
       const projectState = projects.get(projectId);
       const session = projectState ? sessionStateOf(projectState, conversation) : undefined;
       if (!projectState || !session || !session.sessionId || !session.inflight) throw failure('OFFICIAL_AGENT_NOT_RUNNING');
-      session.inflight.cancelled = true;
-      await ctx.sessionController.cancel({ sessionId: session.sessionId });
+      const inflight = session.inflight;
+      inflight.cancelled = true;
+      let reached = true;
+      try {
+        await ctx.sessionController.cancel({ sessionId: session.sessionId });
+      } catch {
+        /* the turn may already be over: the chat still must stop waiting on it */
+        reached = false;
+      }
+      /*
+       * A session that does not report its abort keeps the chat on "正在处理" and makes the next message wait on a turn
+       * that is gone (the same turn then never settles). Give DSH a moment to say it stopped, then settle it here: the
+       * page returns to ready, and the next message is a new turn.
+       */
+      if (!inflight.cancelTimer) {
+        inflight.cancelTimer = setTimeout(() => {
+          if (session.inflight !== inflight) return;
+          void log?.('native-cancel-timeout', {
+            projectId,
+            conversation: session.conversation,
+            sessionId: session.sessionId,
+            reached,
+          });
+          settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
+        }, CANCEL_SETTLE_MS);
+      }
       return { ok: true };
     },
 

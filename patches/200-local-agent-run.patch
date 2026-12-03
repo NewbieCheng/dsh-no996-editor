@@ -1,0 +1,229 @@
+diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
+index c15006b..d5cb8af 100644
+--- a/apps/desktop/chat/src/lib/local-agent-run.ts
++++ b/apps/desktop/chat/src/lib/local-agent-run.ts
+@@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
+  */
+ export function ourToolName(title: string | undefined, rawInput: unknown): string | undefined {
+   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as { server?: unknown; tool?: unknown };
+-  if (input.server === 'openfilm' && typeof input.tool === 'string') return `mcp__openfilm__${input.tool}`;
+-  const ours = /^(?:mcp__|mcp\.)?openfilm(?:__|\.|:|\/)(.+)$/i.exec((title ?? '').trim());
+-  return ours ? `mcp__openfilm__${ours[1]!.trim()}` : undefined;
++  const oursServer = input.server === 'openfilm' || input.server === 'no996-openfilm';
++  if (oursServer && typeof input.tool === 'string') return `mcp__openfilm__${input.tool}`;
++  const trimmed = (title ?? '').trim();
++  const ours = /^(?:mcp__|mcp\.)?(?:no996[-_.])?openfilm(?:__|\.|:|\/)(.+)$/i.exec(trimmed);
++  if (ours) return `mcp__openfilm__${ours[1]!.trim()}`;
++  if (/^(?:no996|openfilm)_[A-Za-z0-9_]+$/.test(trimmed)) return `mcp__openfilm__${trimmed}`;
++  return undefined;
++}
++
++/**
++ * Host MCP tools (`no996_*` and legacy `openfilm_*`) are not in upstream's publicActivity catalog, so they
++ * collapse to `act.working`. That act is ephemeral: only the live status line, never a
++ * tool row — so a turn with dozens of Host tools looks like endless thinking with no work. Map them
++ * onto closed acts that stay in the transcript.
++ */
++export function hostOpenfilmActivity(mcpName: string): LocalActivity {
++  const raw = mcpName.replace(/^mcp__openfilm__/i, '');
++  const short = raw.replace(/^(?:no996|openfilm)_/i, '');
++  switch (short) {
++    case 'transcribe':
++      return { act: 'audio.transcribe' };
++    case 'frame':
++    case 'face_analysis':
++    case 'cutout':
++      return { act: 'film.frames' };
++    case 'film':
++    case 'storyboard':
++    case 'mode':
++      return { act: 'film.review' };
++    case 'clip':
++    case 'sfx':
++    case 'audio':
++      return { act: 'film.arrange' };
++    case 'export':
++      return { act: 'film.check' };
++    case 'guide':
++    case 'library':
++    case 'kit':
++    case 'rhythm':
++    case 'fonts':
++      return { act: 'research.read' };
++    case 'assets':
++    case 'get':
++      return { act: 'files.read', detail: clipDetail(raw) };
++    case 'generate_image':
++      return { act: 'asset.genImage' };
++    case 'draft':
++      return { act: 'scene.write' };
++    case 'cli':
++    default:
++      return { act: 'command.run', detail: clipDetail(raw || 'no996') };
++  }
+ }
+ 
+ /**
+@@ -162,7 +211,20 @@ export function localToolActivity(
+      rawInput.arguments (next to server / tool). Recognize that first. */
+   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown> & { server?: unknown; tool?: unknown; arguments?: unknown };
+   const tool = ourToolName(name, rawInput);
+-  if (tool) return publicActivity(tool, input.arguments ?? (input.server === 'openfilm' ? {} : rawInput)) ?? null;
++  if (tool) {
++    const args = input.arguments ?? ((input.server === 'openfilm' || input.server === 'no996-openfilm') ? {} : rawInput);
++    const activity = publicActivity(tool, args);
++    /* Upstream catalog hit (look / check / …): keep that projection. `working` means "unknown tool" —
++       Host openfilm_* always land there, so promote them to a lasting row. */
++    if (activity && activity.act !== 'working') return activity;
++    if (activity === null) return null;
++    return hostOpenfilmActivity(tool);
++  }
++  /* Our Host MCP under an unrecognized title still belongs on the film row, not the status line. */
++  if (input.server === 'no996-openfilm' || input.server === 'openfilm') {
++    const tip = typeof input.tool === 'string' ? input.tool : name;
++    return hostOpenfilmActivity(`mcp__openfilm__${tip}`);
++  }
+   /* Other MCP tools (Codex's own browser, computer use…): not film work, not drawn */
+   if (typeof input.server === 'string' || /^mcp[._]/.test(name)) return null;
+   const files = touchedFiles(extra, input);
+@@ -231,11 +293,25 @@ export function acpUpdateToEvent(
+       if (content?.type !== 'text' || !content.text) return null;
+       return { type: 'agent-text', turnNo: ctx.turnNo, partId: `${ctx.turnNo}:${ctx.part}`, text: content.text };
+     }
+-    case 'agent_thought_chunk':
+-      return { type: 'agent-thinking' };
++    /* no996-editor: the bridging agent does report its reasoning, so carry the text through instead of
++     * dropping it — the transcript turns it into a "thought for 6s" block the person can open. */
++    case 'agent_thought_chunk': {
++      const content = update.content as { type?: string; text?: string } | undefined;
++      const text = content?.type === 'text' && content.text ? content.text : undefined;
++      return {
++        type: 'agent-thinking', turnNo: ctx.turnNo, partId: `thought:${ctx.turnNo}`,
++        ...(text ? { text } : {}),
++      };
++    }
+     case 'tool_call': {
++      /* Prefer ACP's toolName when the title is an opaque MCP label — bare openfilm_*
++         is enough for ourToolName after the no996-openfilm recognition fix. */
++      const titled = typeof update.title === 'string' ? update.title : undefined;
++      const named = typeof (update as { toolName?: unknown }).toolName === 'string'
++        ? String((update as { toolName?: string }).toolName)
++        : undefined;
+       const activity = localToolActivity(
+-        update.title as string | undefined,
++        named || titled,
+         update.kind as string | undefined,
+         update.rawInput,
+         { locations: (update as { locations?: unknown }).locations, content: (update as { content?: unknown }).content },
+@@ -247,6 +323,9 @@ export function acpUpdateToEvent(
+         turnNo: ctx.turnNo,
+         act: activity.act,
+         ...(activity.query ? { query: activity.query } : {}),
++        /* no996-editor: the real tool name travels beside the act, so the row can say what ran. The
++           bridging agent knows it; the closed act only says what it meant for the film. */
++        ...(named ? { tool: named.slice(0, 80) } : {}),
+       };
+     }
+     case 'tool_call_update': {
+@@ -605,6 +684,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+   );
+ }
+ 
++export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
++export type WorkPhase = 'chat' | 'design' | 'produce';
++export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
++
++const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
++const workModeByKey = new Map<string, WorkModeState>();
++const modeListeners = new Set<() => void>();
++const tellMode = () => { for (const listener of modeListeners) listener(); };
++
++function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
++  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' ? raw.mode : 'auto';
++  const effective: WorkPhase = raw?.effective === 'design' || raw?.effective === 'produce' || raw?.effective === 'chat'
++    ? (mode === 'auto' ? raw.effective : mode)
++    : (mode === 'auto' ? 'chat' : mode);
++  const autoExport = raw?.autoExport === true;
++  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
++  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
++  return { mode, effective, autoExport, reason, updatedAt };
++}
++
++function recordWorkMode(key: string, raw: Partial<WorkModeState> | undefined): void {
++  if (!key || !raw) return;
++  workModeByKey.set(key, normalizeWorkMode(raw));
++  tellMode();
++}
++
++export function useAgentWorkMode(projectId: string, conversation: string, agent: LocalAgentId): WorkModeState {
++  return React.useSyncExternalStore(
++    (listener) => { modeListeners.add(listener); return () => { modeListeners.delete(listener); }; },
++    () => {
++      const session = sessions.get(`${projectId}:${conversation}:${agent}`);
++      return (session ? workModeByKey.get(session.key) : undefined) ?? DEFAULT_WORK_MODE;
++    },
++    () => DEFAULT_WORK_MODE,
++  );
++}
++
++export async function setAgentWorkMode(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  mode: WorkMode,
++): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption) return null;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!target) {
++    return null;
++  }
++  const prev = workModeByKey.get(target.key);
++  const optimistic = normalizeWorkMode({
++    mode,
++    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode,
++    autoExport: prev?.autoExport ?? false,
++    updatedAt: Date.now(),
++  });
++  workModeByKey.set(target.key, optimistic);
++  tellMode();
++  const res = await bridge.setOption(target.key, 'work_mode', mode).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (res?.ok && settled) {
++    const normalized = normalizeWorkMode(settled);
++    workModeByKey.set(target.key, normalized);
++    tellMode();
++    return normalized;
++  }
++  return optimistic;
++}
++
++export async function setAgentAutoExport(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  autoExport: boolean,
++): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption) return null;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!target) return null;
++  const prev = workModeByKey.get(target.key) ?? DEFAULT_WORK_MODE;
++  const optimistic = normalizeWorkMode({ ...prev, autoExport, updatedAt: Date.now() });
++  workModeByKey.set(target.key, optimistic);
++  tellMode();
++  const res = await bridge.setOption(target.key, 'work_mode', { autoExport }).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (res?.ok && settled) {
++    const normalized = normalizeWorkMode(settled);
++    workModeByKey.set(target.key, normalized);
++    tellMode();
++    return normalized;
++  }
++  return optimistic;
++}
+ /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
+    command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
+    as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with

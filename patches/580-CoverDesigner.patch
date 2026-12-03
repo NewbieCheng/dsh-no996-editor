@@ -1,0 +1,30 @@
+diff --git a/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx b/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx
+index adbadb7..806f24a 100644
+--- a/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx
++++ b/packages/openfilm/studio/ui/src/components/cover/CoverDesigner.tsx
+@@ -363,9 +363,13 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
+     const { clip } = await coversApi.picture(projectId, here, { picture: path });
+     await putPicture(clip, 'covers.stepPicture');
+   });
+-  const agent = (words: string) => {
+-    setAi(false);
+-    studioHost?.ask?.({ text: t('covers.agentAsk').replace('{file}', `${here}/film.html`).replace('{words}', words), refs: [] });
++  const agent = async (words: string, signal: AbortSignal) => {
++    if (!studioHost?.askCover) return false;
++    const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++    const text = zh ? `请根据以下要求设计当前影片的整张封面（构图、文字层级和风格），先给我可编辑方案，等待我确认：\n${words}` : `Design the current film's whole cover (composition, typography and style) based on this request. Give me an editable proposal first and wait for my confirmation:\n${words}`;
++    const ok = await studioHost.askCover({ projectId, text, signal });
++    if (ok && !signal.aborted) setAi(false);
++    return ok;
+   };
+   const BLUR = /\s*filter:\s*blur\([^)]*\)[^;]*;?/;
+   const blurred = BLUR.test(pictureNow?.clip.style ?? '');
+@@ -545,7 +549,7 @@ function CoverEditor({ toast, projectId, open, list, filmTitle, busy, job, safe,
+ 
+       {ai ? (
+         <CoverAiPanel ratio={shapeOf(stage).ratio} hasPicture={pictureFile() != null} busy={busy === 'picture'}
+-          made={list?.made ?? []} thumbOf={actions.thumbOf} agent={Boolean(studioHost?.ask)}
++          made={list?.made ?? []} thumbOf={actions.thumbOf} agent={Boolean(studioHost?.askCover)}
+           onMake={make} onUse={use} onAgent={agent} onClose={() => setAi(false)} />
+       ) : null}
+     </div>

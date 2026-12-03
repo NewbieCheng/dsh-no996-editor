@@ -272,10 +272,18 @@ export function createNo996SettingsSection(React) {
     const skills = Array.isArray(data?.skills?.isolated) ? data.skills.isolated : [];
     const tools = Array.isArray(data?.tools) ? data.tools : [];
     const vision = catalog?.vision || null;
+    // Display aliases only: Host IDs remain unchanged for existing sessions and calls.
+    const skillLabels = {
+      'openfilm-director': '不加班 · 剪辑导演',
+      'openfilm-editing': '不加班 · 剪辑技法',
+      'openfilm-motion': '不加班 · 动效制作',
+      'openfilm-vibe-craft': '不加班 · Vibe 创作',
+    };
+    const brandedCopy = (value = '') => String(value).replace(/\bOpenFilm\b/gi, '不加班剪辑台');
 
     return h('div', { [S]: '' },
       h(Card, {
-        title: '账号与模型',
+        title: '不加班账号与模型',
         hint: '不加班 Auto · 生图 · 配音 · 联网',
         action: auth ? (formal
           ? h(Btn, { onClick: () => void logout(), disabled: busy }, busy ? '退出中…' : '退出登录')
@@ -289,9 +297,9 @@ export function createNo996SettingsSection(React) {
         }) : null,
       ),
 
-      h(Card, { title: '模型与组件', hint: '按需安装，不后台静默下载' },
+      h(Card, { title: '不加班模型与组件', hint: '按需安装，不后台静默下载' },
         vision ? h(Row, {
-          label: '本地视觉组件',
+          label: '不加班本地视觉组件',
           badge: h(Badge, { tone: vision.managed ? 'success' : 'idle' }, vision.managed ? '已安装' : '未安装'),
           detail: `压缩包约 ${fmtMb(vision.downloadBytes || 15449643)} / 解压 ${fmtMb(vision.declaredBytes)} · 运行时 ${vision.runtime?.ready ? '已就绪' : '缺失'}`,
         },
@@ -306,7 +314,7 @@ export function createNo996SettingsSection(React) {
           h('div', { [S]: 'progress-fill', style: { width: `${Math.min(100, Math.round(((Number(vision.install?.seen) || 0) / (Number(vision.install?.total) || 1)) * 100))}%` } }),
         ) : null,
         h(Row, {
-          label: '从本地压缩包导入',
+          label: '离线导入视觉组件',
           detail: '离线机器可用；导入会校验 SHA-256',
         },
           h(Btn, { onClick: () => setShowImport(v => !v) }, showImport ? '收起' : '选择压缩包'),
@@ -318,26 +326,26 @@ export function createNo996SettingsSection(React) {
         message ? h('p', { [S]: 'notice' }, message) : null,
       ),
 
-      h(Card, { title: '剪辑工作台', hint: '影片子进程实际能加载的东西' },
+      h(Card, { title: '不加班剪辑台', hint: '查看剪辑对话的预设、技能与工具' },
         h(Row, {
-          label: '预设 Preset',
+          label: '不加班剪辑预设',
           badge: h(Badge, { tone: preset?.ok ? 'success' : 'error' }, preset?.ok ? '已加载' : '未加载'),
-          detail: preset ? `${preset.id}${preset.ok ? '' : ` — ${preset.detail}`}` : '读取中…',
+          detail: !preset ? '读取中…' : preset.ok ? '剪辑对话使用此预设' : '剪辑预设未就绪，请检查插件状态',
         }),
         h(Disclosure, {
-          title: `隔离技能（${skills.length}）`,
-          summary: '仅本插件 skills/，全局目录不进影片对话',
+          title: `不加班内置技能（${skills.length}）`,
+          summary: '仅列出剪辑台内置技能，不包含 DSH 全局技能',
         }, skills.length ? skills.map(skill => h('div', { [S]: 'skill' },
-          h('div', { [S]: 'skill-name' }, skill.name || skill.id || '未命名'),
-          h('div', { [S]: 'skill-desc' }, skill.description || ''),
-        )) : h('p', { [S]: 'muted' }, '没有隔离技能。')),
+          h('div', { [S]: 'skill-name' }, (Object.hasOwn(skillLabels, skill.id) && skillLabels[skill.id]) || (Object.hasOwn(skillLabels, skill.name) && skillLabels[skill.name]) || brandedCopy(skill.name || skill.id || '未命名')),
+          h('div', { [S]: 'skill-desc' }, brandedCopy(skill.description)),
+        )) : h('p', { [S]: 'muted' }, '暂无内置技能。')),
         h(Disclosure, {
-          title: `影片工具（${tools.length}）`,
-          summary: '读文件 / 读图 / 丢 PDF 走这里，不受技能隔离影响',
+          title: `不加班剪辑工具（${tools.length}）`,
+          summary: '查看剪辑对话可用的文件、图像和影片处理工具',
         }, tools.length ? tools.map(tool => h('div', { [S]: 'skill' },
-          h('div', { [S]: 'skill-name' }, tool.name),
-          h('div', { [S]: 'skill-desc' }, tool.description || ''),
-        )) : h('p', { [S]: 'muted' }, '没有影片工具。')),
+          h('div', { [S]: 'skill-name' }, brandedCopy(tool.name?.replace(/^openfilm_/i, 'no996_'))),
+          h('div', { [S]: 'skill-desc' }, brandedCopy(tool.description)),
+        )) : h('p', { [S]: 'muted' }, '暂无剪辑工具。')),
       ),
 
       loginOpen ? h(LoginDialog, { busy, message, onLogin: login, onClose: () => { setLoginOpen(false); setMessage(''); } }) : null,

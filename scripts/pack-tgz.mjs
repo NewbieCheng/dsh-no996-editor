@@ -18,6 +18,8 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const version = pkg.version
 const devMode = process.argv.includes('--dev')
+const splitPreview = process.argv.includes('--without-offline-assets')
+if (splitPreview && !devMode) throw new Error('--without-offline-assets is only for local --dev builds')
 const outIndex = process.argv.indexOf('--out-dir')
 if (outIndex !== -1 && !process.argv[outIndex + 1]) throw new Error('--out-dir needs a path')
 const outDir = outIndex === -1 ? join(ROOT, devMode ? '.dev' : 'dist') : resolve(process.argv[outIndex + 1])
@@ -26,7 +28,7 @@ if (devMode && (outDir === distDir || outDir.startsWith(`${distDir}\\`) || outDi
   throw new Error('pack --dev refuses to write inside dist/ (use .dev/ so dev packages are never published)')
 }
 const safeName = String(pkg.name || 'package').replace(/^@/, '').replace(/\//g, '-')
-const outFile = join(outDir, devMode ? `dev-preview-${safeName}-${version}.tgz` : `${safeName}-${version}.tgz`)
+const outFile = join(outDir, devMode ? `dev-preview-${safeName}-${version}${splitPreview ? '-no-assets' : ''}.tgz` : `${safeName}-${version}.tgz`)
 
 const rawFiles = pkg.files || []
 const includes = new Set(['package.json', ...rawFiles.filter(entry => !String(entry).startsWith('!'))])
@@ -42,6 +44,7 @@ const excludes = rawFiles
   .filter(entry => String(entry).startsWith('!'))
   .map(entry => String(entry).slice(1).replace(/\/\*\*$/, '').replace(/^\/+/, ''))
   .filter(rel => !(devMode && DEV_KEPT.has(rel)))
+if (splitPreview) excludes.push('vendor/openfilm-offline-library')
 const bundled = pkg.bundledDependencies || pkg.bundleDependencies || []
 
 const stagingRoot = mkdtempSync(join(tmpdir(), 'no996-editor-pack-'))

@@ -58,6 +58,7 @@ try {
   const chatRevisions = new Map();
   const chatRows = new Map();
   const failedHistory = new Set();
+  let coverDenied = false;
   const templateRoot = join(root, 'vendor/templates');
   const brandOnly = process.argv.includes('--brand-only');
   const recipeOnly = process.argv.includes('--recipe-only');
@@ -118,6 +119,7 @@ try {
       if (channel === 'prefs:set') { mockPrefs = { ...mockPrefs, ...payload }; return { prefs: mockPrefs }; }
       if (channel === 'skills:list') return { openfilm: [], own: { agent: 'deepseek', filtered: false, skills: [] }, mine: '' };
       if (channel === 'agent:running') return { turns: [] };
+      if (channel === 'cover:authorize-draft') { if (coverDenied) throw Object.assign(new Error('mock unavailable'), { code: 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE' }); return { ok: true, requestId: payload.requestId }; }
       if (channel === 'chat:load') {
         if (failedHistory.has(payload.projectId)) throw Object.assign(new Error('mock history unavailable'), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
         const sessions = chatRows.get(payload.projectId) ?? [];
@@ -261,9 +263,79 @@ try {
     assert.ok(!channels.some(row => row.channel === 'agent:prompt'));
     console.log('isolated browser: rename preserved folder, project identity and the exact conversation across reload');
   }
+  if (process.argv.includes('--cover-draft-only')) {
+    const editor = page.locator('[data-prompt-editor]');
+    await editor.waitFor({ state: 'visible' });
+    await page.locator('[data-cover-tile]').click();
+    await page.locator('[data-cover-ai-open]').click();
+    const ai = page.locator('[data-cover-ai]');
+    await ai.getByRole('button').nth(1).click();
+    const words = ai.locator('textarea');
+    await words.fill('A bold hand-drawn title');
+    coverDenied = true;
+    await ai.getByRole('button', { name: /送到当前对话|Send to current conversation/ }).click();
+    await ai.getByRole('alert').waitFor();
+    assert.equal(await words.inputValue(), 'A bold hand-drawn title', 'a refused handoff keeps the request');
+    assert.equal(await page.locator('#no996-diag').count(), 0, 'the recoverable refusal has no global alarm');
+    coverDenied = false;
+    await ai.getByRole('button', { name: /送到当前对话|Send to current conversation/ }).click();
+    await ai.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.querySelector('[data-prompt-editor]')?.textContent.includes('A bold hand-drawn title'));
+    assert.ok(!channels.some(row => row.channel === 'agent:prompt'), 'cover design is a draft, not a sent turn');
+    const calls = channels.filter(row => row.channel === 'cover:authorize-draft');
+    assert.ok(calls.length >= 2 && calls.every(row => row.payload.projectId === projectId && row.payload.conversation && row.payload.requestId));
+    await page.locator('[data-cover-cancel]').click();
+    console.log('isolated browser: cover request retains failure, retries into exact chat draft without sending');
+  }
   if (process.argv.includes('--media-recovery-only')) {
     const editor = page.locator('[data-prompt-editor]');
     await editor.waitFor();
+    await page.waitForFunction(() => typeof window.openfilmHost?.askCover === 'function');
+    await editor.fill('');
+    const accepted = await page.evaluate(id => window.openfilmHost.askCover({ projectId: id, text: 'Cover draft mock' }), projectId);
+    assert.equal(accepted, true, 'the current chat acknowledges a draft');
+    assert.match(await editor.textContent(), /Cover draft mock/);
+    const auth = channels.find(row => row.channel === 'cover:authorize-draft');
+    assert.equal(auth?.payload.projectId, projectId);
+    assert.ok(auth?.payload.conversation && auth?.payload.requestId);
+    assert.equal(await page.evaluate(() => window.openfilmHost.askCover({ projectId: 'other123', text: 'Wrong project' })), false);
+    await editor.fill('');
+    let releaseCover, coverArrived;
+    const coverStarted = new Promise(resolve => { coverArrived = resolve; });
+    const coverGate = new Promise(resolve => { releaseCover = resolve; });
+    const delayCover = async route => {
+      const body = route.request().postDataJSON();
+      if (body?.channel !== 'cover:authorize-draft') return route.continue();
+      coverArrived();
+      await coverGate;
+      await route.fulfill({ status: 200, json: { ok: true, requestId: body.payload.requestId } });
+    };
+    await page.route('**/__dsh/official-rpc', delayCover);
+    const pendingCover = page.evaluate(id => { window.__testCoverAbort = new AbortController(); return window.openfilmHost.askCover({ projectId: id, text: 'Cancelled cover draft', signal: window.__testCoverAbort.signal }); }, projectId);
+    await coverStarted;
+    await page.evaluate(() => window.__testCoverAbort.abort());
+    assert.equal(await pendingCover, false, 'cancelled handoff is not acknowledged');
+    releaseCover();
+    await page.unroute('**/__dsh/official-rpc', delayCover, { behavior: 'wait' });
+    await page.waitForTimeout(100);
+    assert.doesNotMatch(await editor.textContent(), /Cancelled cover draft/, 'late authorization cannot insert the cancelled request');
+    assert.ok(!channels.some(row => row.channel === 'agent:prompt'), 'cover handoff never sends a turn');
+    await editor.fill('Existing user draft');
+    await editor.evaluate(element => element.blur());
+    const incoming = 'Incoming Studio request';
+    const cancelDialog = page.waitForEvent('dialog');
+    await page.evaluate(text => window.openfilmHost.ask({ text, refs: [] }), incoming);
+    await (await cancelDialog).dismiss();
+    assert.match(await editor.textContent(), /Existing user draft/);
+    assert.doesNotMatch(await editor.textContent(), /Incoming Studio request/);
+    const appendDialog = page.waitForEvent('dialog');
+    await page.evaluate(text => window.openfilmHost.ask({ text, refs: [] }), incoming);
+    await (await appendDialog).accept();
+    await page.waitForFunction(() => document.querySelector('[data-prompt-editor]')?.textContent.includes('Incoming Studio request'));
+    assert.match(await editor.textContent(), /Existing user draft/);
+    assert.equal(await editor.evaluate(element => document.activeElement === element), false, 'incoming draft does not steal focus');
+    assert.ok(!asked.some(entry => entry?.channel === 'agent:prompt'), 'incoming requests are drafts only');
+    await editor.fill('');
     const paths = ['assets/audio/bgm-1202.wav', 'assets/audio/sfx-1202.wav'];
     const replies = await page.evaluate(async ({ id, paths }) => {
       return Promise.all([...paths, ...paths].map(async path => {
@@ -316,7 +388,26 @@ try {
     assert.ok(count >= 1);
     for (let i = 1; i < count; i++) await sceneBoxes.nth(i).uncheck();
     await page.screenshot({ path: join(output, 'recipe-preview.png') });
-    await form.getByRole('button', { name: /保存本地模板|Save local template/ }).click();
+    const expiredDialogSave = async route => {
+      if (route.request().postDataJSON()?.channel === 'template:recipe-save') await route.fulfill({ status: 422, contentType: 'text/plain', body: 'RECIPE_PREVIEW_STALE (template:recipe-save)' });
+      else await route.continue();
+    };
+    await page.route('**/__dsh/official-rpc', expiredDialogSave);
+    const dialogSave = form.getByRole('button', { name: /保存本地模板|Save local template/ });
+    await dialogSave.click();
+    await dialog.getByText(/预览已失效或影片已变化|The preview expired or the film changed/).waitFor();
+    assert.equal(await dialogSave.isDisabled(), true, 'stale direct-dialog token is disabled');
+    assert.equal(await page.locator('#no996-diag').count(), 0, 'handled validation must not open the global error banner');
+    await page.unroute('**/__dsh/official-rpc', expiredDialogSave);
+    await dialog.getByRole('button', { name: /取消|Cancel/ }).click();
+    await page.locator('[data-project-title-name]').click();
+    await page.getByRole('button', { name: /另存为本地模板|Save as local template/ }).click();
+    await dialog.waitFor();
+    await form.getByRole('textbox', { name: /模板名称|Template name/ }).fill('Smoke recipe');
+    const newCount = await sceneBoxes.count();
+    assert.ok(newCount >= 1);
+    for (let i = 1; i < newCount; i++) await sceneBoxes.nth(i).uncheck();
+    await dialogSave.click();
     await dialog.getByText(/本地模板已保存|Local template saved/).waitFor();
     const savedId = (await dialog.locator('code').textContent()).trim();
     assert.ok(savedId.startsWith('local-'));
@@ -329,24 +420,72 @@ try {
     await page.getByRole('button', { name: /^示例$|^Examples$/ }).click();
     const templatesRegion = page.getByRole('region', { name: /No996 templates|No996 模板/ });
     await templatesRegion.getByRole('button', { name: /本地模板与分享|Local templates & sharing/ }).waitFor({ timeout: 15000 }).catch(async () => {
+      await page.screenshot({ path: join(output, 'library-missing.png') });
+      throw new Error('Local library entry missing: ' + (await templatesRegion.innerText()).slice(0, 1500));
+    });
     // "Create my template" can start from a film the person already made: the
     // panel must list real projects and read a chosen one's shots without
     // opening or changing it.
     await templatesRegion.getByRole('button', { name: /＋ 创建我的模板|\+ Create my template/ }).click();
+    const realProjectId = projectId;
+    const manyProjects = async route => {
+      const extra = Array.from({ length: 55 }, (_, i) => ({ id: 'mock-project-' + i, name: 'Mock project ' + i }));
+      await route.fulfill({ status: 200, json: { projects: [...extra, { id: realProjectId, name: 'Temporary project' }] } });
+    };
+    await page.route('**/api/projects', manyProjects);
     await templatesRegion.getByRole('button', { name: /列出我的项目|List my films/ }).click();
-    const projectPicks = templatesRegion.locator('div.flex.flex-wrap.gap-1 > button');
-    await projectPicks.first().waitFor({ timeout: 15000 }).catch(async () => {
-      await page.screenshot({ path: join(output, 'create-project-list-missing.png') });
-      throw new Error('No projects offered: ' + (await templatesRegion.innerText()).slice(-900));
-    });
-    await projectPicks.first().click();
+    const projectPicker = templatesRegion.getByRole('combobox', { name: /选择项目|Choose a project/ });
+    await projectPicker.waitFor({ timeout: 15000 });
+    assert.ok(realProjectId, 'the isolated project appears in the response');
+    assert.equal(await projectPicker.locator('option:not([value=""])').count(), 50, 'the first page is bounded');
+    await templatesRegion.getByRole('button', { name: /下一页|Next/ }).click();
+    assert.equal(await projectPicker.locator('option:not([value=""])').count(), 6);
+    await templatesRegion.getByRole('textbox', { name: /搜索项目|Search projects/ }).fill(realProjectId);
+    assert.equal(await projectPicker.locator('option:not([value=""])').count(), 1, 'search includes projects beyond the initial page');
+    let releasePreview, previewArrived;
+    const previewStarted = new Promise(resolve => { previewArrived = resolve; });
+    const previewGate = new Promise(resolve => { releasePreview = resolve; });
+    const delayedPreview = async route => {
+      if (route.request().postDataJSON()?.channel !== 'template:recipe-preview') return route.continue();
+      previewArrived();
+      await previewGate;
+      await route.fulfill({ status: 200, json: { previewToken: 'obsolete-token', clips: [{ id: 'obsolete-clip', title: 'Obsolete' }] } });
+    };
+    await page.route('**/__dsh/official-rpc', delayedPreview);
+    await projectPicker.selectOption(realProjectId);
+    await previewStarted;
+    await templatesRegion.getByRole('tab', { name: /模板市场|Template market/ }).click();
+    await templatesRegion.getByRole('tab', { name: /我的模板|My templates/ }).click();
+    releasePreview();
+    await page.unroute('**/__dsh/official-rpc', delayedPreview, { behavior: 'wait' });
+    await page.waitForFunction(element => !element.disabled, await projectPicker.elementHandle());
+    assert.equal(await templatesRegion.getByRole('button', { name: /保存为我的模板|Save as my template/ }).count(), 0, 'a late preview cannot restore an abandoned project');
+    await projectPicker.selectOption(realProjectId);
+    await page.unroute('**/api/projects', manyProjects);
     await templatesRegion.getByRole('button', { name: /保存为我的模板|Save as my template/ }).waitFor({ timeout: 15000 });
     assert.ok(channels.some(entry => entry.channel === 'template:recipe-preview'), 'the chosen project was read for its shots');
     await page.screenshot({ path: join(output, 'create-from-project.png') });
-      await page.screenshot({ path: join(output, 'library-missing.png') });
-      throw new Error('Local library entry missing: ' + (await templatesRegion.innerText()).slice(0, 1500));
-    });
-    await templatesRegion.getByRole('button', { name: /本地模板与分享|Local templates & sharing/ }).click();
+    const staleSave = async route => {
+      if (route.request().postDataJSON()?.channel === 'template:recipe-save') {
+        await route.fulfill({ status: 422, contentType: 'text/plain', body: 'RECIPE_PREVIEW_STALE (template:recipe-save)' });
+      } else await route.continue();
+    };
+    await page.route('**/__dsh/official-rpc', staleSave);
+    const saveButton = templatesRegion.getByRole('button', { name: /保存为我的模板|Save as my template/ });
+    await saveButton.click();
+    await templatesRegion.getByText(/预览已失效或项目已变化|The preview expired or the project changed/).waitFor();
+    assert.equal(await saveButton.isDisabled(), true, 'stale token cannot be saved again');
+    await page.unroute('**/__dsh/official-rpc', staleSave);
+    await projectPicker.selectOption(realProjectId);
+    await saveButton.waitFor({ state: 'visible' });
+    assert.equal(await saveButton.isEnabled(), true, 'choosing the project again renews the preview');
+    await templatesRegion.getByRole('textbox', { name: /模板名称|Template name/ }).fill('Picker smoke');
+    await saveButton.click();
+    const pickerCard = templatesRegion.locator('article').filter({ hasText: 'Picker smoke' });
+    await pickerCard.waitFor({ timeout: 15000 });
+    assert.equal((await recipeStore.list()).length, 2, 'picker save adds exactly one recipe');
+    await pickerCard.getByRole('button', { name: /删除 Picker smoke|Delete Picker smoke/ }).click();
+    await pickerCard.waitFor({ state: 'detached' });
     const localCard = templatesRegion.locator('article').filter({ hasText: 'Smoke recipe' });
     await localCard.waitFor();
     await localCard.getByRole('button', { name: /导出分享 ZIP|Export share ZIP/ }).click();

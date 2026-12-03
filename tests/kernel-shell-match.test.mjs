@@ -6,7 +6,13 @@
 // exactly that once — this test is the tripwire.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { resolveOfficialShell } from '../src/official/official-shell.mjs';
+
+test('the production loader accepts every bundled shell asset', async () => {
+  assert.equal(await resolveOfficialShell(), fileURLToPath(new URL('../vendor/official-shell/ui', import.meta.url)));
+});
 
 const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 
@@ -90,8 +96,9 @@ test('the shell snapshot declares its one upstream patch, or none at all', () =>
   // The former film-type gate is retained for patch history but not mounted.
   // New and example projects share Studio's native Projects/Examples window.
   assert.doesNotMatch(diff, /^\+.*<OnboardingGate\b/m, 'the old first-run gate must stay unmounted');
-  assert.match(diff, /supplement=\{<No996Templates/, 'product templates must use the native examples gallery');
-  assert.match(diff, /showExamples\?\.\(\{ kind: 'examples' \}\)/, 'the chat reference button must open native examples');
+  assert.match(diff, /localTemplates/, 'template kinds resolve through the local template registry');
+  assert.match(diff, /No996TemplateLibrary/, 'product templates mount the native template library');
+  assert.match(diff, /onCreate/, 'template creation goes through the native project flow');
 
   // The product deliberately turns off only the upstream Community starter.
   assert.ok(manifest.patch.files.includes('apps/desktop/chat/src/components/ProjectStarters.tsx'));

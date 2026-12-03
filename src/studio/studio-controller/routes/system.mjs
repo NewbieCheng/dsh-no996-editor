@@ -4,7 +4,7 @@
 // The Host RPC (`system:*`) and the panel's HTTP routes must answer from the same
 // snapshot — a person watching the wizard and the panel must not see two different
 // progress bars — so both call the functions this module returns.
-export function createSystemRoutes({ ctx, register, transcribeService, toolInstaller, detectHostComponents }) {
+export function createSystemRoutes({ ctx, register, transcribeService, toolInstaller, detectHostComponents, chromiumSetup, applyMediaPaths = () => {} }) {
   const unregisterTranscribeRoute = register({
     kind: 'exact', path: '/api/no996-openfilm/asr',
     async handler(req, res) {
@@ -37,10 +37,12 @@ export function createSystemRoutes({ ctx, register, transcribeService, toolInsta
   // already usable. The detector answers "can it run"; the installer answers
   // "is something arriving and what went wrong".
   const systemSnapshot = async () => {
-    const [components, installer, asrState] = await Promise.all([
+    const [components, installer, asrState, chromium] = await Promise.all([
       detectHostComponents(),
       toolInstaller.snapshot(),
+      // Probe below keeps its own short cache; never downloads on a check.
       transcribeService.status().catch(() => ({ ready: false })),
+      chromiumSetup?.check(),
     ]);
     const asr = {
       ready: asrState.ready === true,
@@ -56,6 +58,7 @@ export function createSystemRoutes({ ctx, register, transcribeService, toolInsta
     };
     return {
       platform: components.platform,
+      chromium,
       tools: components.tools,
       installer,
       asr,
@@ -63,9 +66,10 @@ export function createSystemRoutes({ ctx, register, transcribeService, toolInsta
     };
   };
   const startSystemInstall = tool => {
+    if (tool === 'chromium') { chromiumSetup?.install(); return; }
     if (tool === 'asr') { void transcribeService.setup().catch(() => undefined); return; }
     const wanted = tool === 'ffmpeg' || tool === 'ffprobe' ? [tool] : ['ffmpeg', 'ffprobe'];
-    for (const item of wanted) void toolInstaller.install(item).catch(() => undefined);
+    for (const item of wanted) void toolInstaller.install(item).then(() => applyMediaPaths()).catch(() => undefined);
   };
   const unregisterSystemCheck = register({
     kind: 'exact', path: '/api/no996-openfilm/system/check',

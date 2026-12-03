@@ -30,7 +30,10 @@ export function createStudioHttp({ studio, fetchImpl = globalThis.fetch, timeout
   }
 
   function url(live, path, query) {
-    const target = new URL(path, live.origin);
+    // The 0.5.2 film plugin owns edit and export; media and project reads
+    // still belong to Studio. Route before sending, never retry mutations.
+    const moved = live.version === '0.5.2' && /^\/api\/projects\/[^/?#]+\/(?:edit|exports(?:\/[^?#]+)?)(?:[?#]|$)/.test(path);
+    const target = new URL(moved ? '/api/plugins/film' + path.slice('/api'.length) : path, live.origin);
     if (query) for (const [name, value] of Object.entries(query)) {
       if (value !== undefined && value !== null) target.searchParams.set(name, String(value));
     }

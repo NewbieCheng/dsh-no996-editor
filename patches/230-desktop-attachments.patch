@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/desktop-attachments.ts b/apps/desktop/chat/src/lib/desktop-attachments.ts
-index eb12f7b..b24ab24 100644
+index 1141cb5..9df2654 100644
 --- a/apps/desktop/chat/src/lib/desktop-attachments.ts
 +++ b/apps/desktop/chat/src/lib/desktop-attachments.ts
 @@ -64,6 +64,10 @@ export function useDesktopAttachments(project: string) {

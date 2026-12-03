@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx b/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx
+index 8fae360..064be46 100644
+--- a/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx
++++ b/packages/openfilm/studio/ui/src/components/cover/CoverAi.tsx
+@@ -77,7 +77,7 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
+             <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={3}
+               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
+               placeholder={t('covers.aiMakePlaceholder')}
+-              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
++              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)]" />
+             <div className="flex flex-wrap gap-1.5">
+               {chip(fromPicture && hasPicture && !keepSubject, t('covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !hasPicture)}
+               {chip(keepSubject && hasPicture, t('covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !hasPicture)}
+@@ -110,7 +110,7 @@ export function CoverAiPanel({ ratio, hasPicture, busy, made, thumbOf, agent, on
+             <textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} rows={4}
+               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
+               placeholder={t('covers.aiAgentPlaceholder')}
+-              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--accent)]" />
++              className="resize-none rounded-lg bg-[var(--bg-field)] px-3 py-2.5 leading-relaxed outline-none placeholder:text-[var(--text-faint)]" />
+             <div className="flex items-center gap-3">
+               <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--text-faint)]">{agent ? t('covers.aiAgentNote') : t('covers.aiAgentNone')}</span>
+               <button type="submit" disabled={!agent || !words.trim()}

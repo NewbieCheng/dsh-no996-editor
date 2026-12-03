@@ -119,7 +119,7 @@ test('a failed start offers exactly one retry that re-runs bootstrap', async () 
     panel.render(); await new Promise(resolve => setImmediate(resolve));
     let tree = panel.render();
     const alert = find(tree, 'h2').find(node => node.props.role === 'alert');
-    assert.match(text(tree), /studioRestartHint/);
+    assert.doesNotMatch(text(tree), /studioRestartHint/);
     assert.match(text(tree), /studioCopyDiagnostic/);
     assert.match(text(alert), /studioFailed/);
     const retry = find(tree, 'button')[0];
@@ -131,6 +131,32 @@ test('a failed start offers exactly one retry that re-runs bootstrap', async () 
     tree = panel.render();
     assert.equal(attempts, 2);
     assert.equal(find(tree, 'iframe').length, 0);
+  } finally { panel.close(); cleanup(); }
+});
+
+test('restart guidance is shown only for a restart-required failure', async () => {
+  browser();
+  const panel = mount(createStudioPanel, {
+    t: key => key,
+    startStudio: async () => { throw Object.assign(new Error('restart'), { code: 'RESTART_REQUIRED' }); },
+  });
+  try {
+    panel.render(); await new Promise(resolve => setImmediate(resolve));
+    assert.match(text(panel.render()), /studioRestartHint/);
+  } finally { panel.close(); cleanup(); }
+});
+
+test('proxy bind failure displays its bounded diagnostic trace', async () => {
+  browser();
+  const panel = mount(createStudioPanel, {
+    t: key => key,
+    startStudio: async () => { throw Object.assign(new Error('bind failed'), { code: 'STUDIO_PROXY_LISTEN_FAILED', httpStatus: 503, traceId: 'bind-deadbeef' }); },
+  });
+  try {
+    panel.render(); await new Promise(resolve => setImmediate(resolve));
+    const report = text(panel.render());
+    assert.match(report, /STUDIO_PROXY_LISTEN_FAILED/);
+    assert.match(report, /Trace: bind-deadbeef/);
   } finally { panel.close(); cleanup(); }
 });
 

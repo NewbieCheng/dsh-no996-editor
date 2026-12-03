@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/host.ts b/packages/openfilm/studio/ui/src/lib/host.ts
+index 77b1ea5..5e966f6 100644
+--- a/packages/openfilm/studio/ui/src/lib/host.ts
++++ b/packages/openfilm/studio/ui/src/lib/host.ts
+@@ -51,6 +51,8 @@ export interface StudioHost {
+    * (the examples' "Explain how it's made"). Sent only when the person sends it.
+    */
+   ask?: (request: { text: string; refs: StudioRef[] }) => void;
++  /** DSH-only: authorize and place a cover request as a draft, never send it. */
++  askCover?: (request: { projectId: string; text: string; signal?: AbortSignal }) => Promise<boolean>;
+   /** The desktop composer's model picker and the options to use for the next canvas writing request. */
+   canvasWriting?: { Picker: React.ComponentType<{ triggerClassName?: string }>; selection: () => HostWritingModel | null };
+   /**
+@@ -470,7 +472,7 @@ export type StudioCommand =
+   | { type: 'select-clip'; id?: string | null; loc?: string | null; seek?: boolean }
+   | { type: 'seek'; time: number }
+   | { type: 'show-range'; start: number; end: number }
+-  | { type: 'show-box'; time: number; box: StageBox }
++  | { type: 'show-box'; time: number; box: StageBox; clipId?: string | null; loc?: string | null }
+   | { type: 'show-track'; track: number }
+   | { type: 'show-file'; path: string }
+   /* a node of the canvas: the canvas opened, the node selected and in view */

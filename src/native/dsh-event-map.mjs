@@ -20,7 +20,7 @@ export function mapToolCallForUi(name, rawInput) {
   if (lower.startsWith('no996_') || lower.startsWith('openfilm_')) {
     return { title: name, toolName: name, kind: 'other', rawInput: input };
   }
-  if (lower === 'pwsh' || lower === 'bash' || lower === 'shell' || lower === 'terminal') {
+  if (['pwsh', 'bash', 'ops_bash', 'shell', 'terminal'].includes(lower)) {
     const cmd = input.command ?? input.cmd ?? input.script ?? '';
     return {
       title: 'bash',
@@ -29,7 +29,7 @@ export function mapToolCallForUi(name, rawInput) {
       rawInput: { ...input, ...(typeof cmd === 'string' && cmd ? { command: cmd } : {}) },
     };
   }
-  if (lower === 'read' || lower === 'read_image' || lower === 'read_file' || lower === 'view_file') {
+  if (['read', 'read_image', 'read_file', 'view_file', 'ops_inspect_local_file'].includes(lower)) {
     const p = input.path ?? input.file_path ?? input.file ?? '';
     return {
       title: 'read',
@@ -38,7 +38,7 @@ export function mapToolCallForUi(name, rawInput) {
       rawInput: { ...input, ...(typeof p === 'string' && p ? { path: p } : {}) },
     };
   }
-  if (lower === 'glob' || lower === 'grep' || lower === 'search') {
+  if (['glob', 'grep', 'ops_glob', 'ops_grep', 'search'].includes(lower)) {
     const q = input.pattern ?? input.query ?? input.path ?? '';
     return {
       title: 'grep',
@@ -76,6 +76,20 @@ export function mapToolCallForUi(name, rawInput) {
     };
   }
   return { title: name, toolName: name, kind: 'other', rawInput: input };
+}
+
+/** Plan tools report a full replacement, never an inferred plan from prose. */
+export function planEntriesFromTool(name, rawInput) {
+  const tool = String(name ?? '').toLowerCase();
+  const rows = tool === 'todo_write' ? rawInput?.todos : tool === 'update_plan' ? rawInput?.plan : null;
+  if (!Array.isArray(rows) || rows.length > 100) return null;
+  const result = [];
+  for (const row of rows) {
+    const content = tool === 'todo_write' ? row?.content : row?.step;
+    if (typeof content !== 'string' || !content.trim() || !['pending', 'in_progress', 'completed'].includes(row?.status)) return null;
+    result.push({ content: content.trim().slice(0, 500), status: row.status, priority: 'medium' });
+  }
+  return result;
 }
 
 export function convertToolContent(blocks) {

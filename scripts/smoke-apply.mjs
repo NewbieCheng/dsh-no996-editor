@@ -27,10 +27,19 @@ const stub = () => {
 };
 
 const any = stub();
+const registered = new Set();
+const tools = { register(tool) {
+  if (!tool.output?.schema || typeof tool.output.render !== 'function') {
+    throw new TypeError('Tool ' + tool.name + ' must declare output { schema, render }');
+  }
+  registered.add(tool.name);
+  return () => {};
+} };
 const ctx = new Proxy(any, {
   get: (target, key) => {
     if (key === 'effect') return fn => { const out = fn(); return typeof out === 'function' ? out : () => {}; };
     if (key === 'get') return () => undefined;
+    if (key === 'tools') return tools;
     if (key === 'connection') return { allowsRemoteAuthorities: false };
     if (key === 'webServer') return { getOrigin: () => 'http://127.0.0.1:1', register: () => () => {} };
     return Reflect.get(target, key);
@@ -40,6 +49,7 @@ const ctx = new Proxy(any, {
 const { apply } = await import('../index.js');
 try {
   apply(ctx);
+  if (!registered.has('no996_template')) throw new Error('Template tool was not registered during activation');
   console.log('smoke: plugin assembly is clean');
   process.exit(0);
 } catch (error) {

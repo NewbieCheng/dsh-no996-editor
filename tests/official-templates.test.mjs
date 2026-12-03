@@ -7,7 +7,7 @@ import { createBlankOfficialProject, finishTemplateCreation, installTemplate, li
 import { searchTemplates, templateCatalog } from '../src/film/template-catalog.mjs';
 import { selectBundledTemplateLayout } from '../src/film/template-layouts.mjs';
 import { shotWall } from '../vendor/templates/_kit/render.mjs';
-import { readFilmFile } from 'openfilm/film-doc';
+import { readFilmFile } from '../vendor/film-doc.mjs';
 
 async function fixture(t) {
   const base = await mkdtemp(join(tmpdir(), 'openfilm-template-test-'));

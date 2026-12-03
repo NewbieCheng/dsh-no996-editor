@@ -1,7 +1,11 @@
 import { createRequire } from 'node:module';
+import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ensureStudioLibraryMirror } from './studio-library-mirror.mjs';
 import { visionPackDir } from '../vision/vision-pack.mjs';
+import { configureOfflineLibrary } from '../film/library-presets.mjs';
+import { adaptStudioInstance, matchesStudioHealth, studioContract } from './studio-upstream-contract.mjs';
 
 const require = createRequire(import.meta.url);
 const dependency = require('../../package.json').dependencies?.openfilm;
@@ -14,6 +18,39 @@ export const OPENFILM_VERSION = match[1] || match[2];
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
 /**
+ * A package file written this long after this process started means the files were replaced under it: an install or an
+ * update ran while DSH was open. That is not a crash to report but a restart to ask for — the process keeps the modules
+ * it already imported, and anything imported later comes from the new files, which is how a plugin ends up half loaded.
+ */
+const RESTART_SLACK_MS = 5_000;
+
+/** The package files whose replacement leaves this process running code that is no longer on disk. */
+export function studioPackageFiles() {
+  const files = [fileURLToPath(new URL('../../package.json', import.meta.url))];
+  try { files.push(require.resolve('openfilm/package.json')); } catch { /* not installed: nothing to compare */ }
+  return files;
+}
+
+/**
+ * Whether any of `files` appeared on this disk after this process started (and not in the future, where a clock change,
+ * not an install, moved the timestamp). Paths never reach a message: only the answer does.
+ *
+ * A tarball keeps the mtime it was built with, so mtime says when the code was written, not when it was installed. The
+ * inode's change time cannot be carried in an archive: for a file an install just unpacked, it is the install itself.
+ */
+export function installedAfterStart({ files = studioPackageFiles(), startedAt = Date.now() - process.uptime() * 1000, now = Date.now(), stat = statSync } = {}) {
+  for (const file of files) {
+    let written;
+    try {
+      const info = stat(file);
+      written = info.ctimeMs > 0 ? info.ctimeMs : info.mtimeMs;
+    } catch { continue; }
+    if (written > startedAt + RESTART_SLACK_MS && written <= now + RESTART_SLACK_MS) return true;
+  }
+  return false;
+}
+
+/**
  * Load the published Studio export lazily. No network installation, workspace
  * lookup, or local .codex checkout is involved. The installed package must match
  * the exact official release URL declared in this plugin's package.json.
@@ -24,7 +61,8 @@ export async function loadPinnedStudio() {
   catch { throw failure('STUDIO_DEPENDENCY', `Install openfilm@${OPENFILM_VERSION} in the Host dependency tree`); }
   if (version !== OPENFILM_VERSION) throw failure('STUDIO_DEPENDENCY', `OpenFilm Studio must be version ${OPENFILM_VERSION}`);
   try {
-    const studio = await import('openfilm/studio');
+    configureOfflineLibrary();
+    const studio = await import(studioContract(OPENFILM_VERSION).entry);
     if (typeof studio.startStudio !== 'function') throw new Error();
     return studio.startStudio;
   } catch {
@@ -38,8 +76,7 @@ async function studioHealthy(instance) {
     const response = await fetch(`http://127.0.0.1:${instance.port}/api/health`, { signal: AbortSignal.timeout(2000), redirect: 'error' });
     if (!response.ok) return false;
     const health = await response.json();
-    return health.product === 'openfilm-studio' && health.version === OPENFILM_VERSION
-      && health.app === true && health.filmOrigin === instance.filmOrigin;
+    return matchesStudioHealth(instance, health, OPENFILM_VERSION);
   } catch { return false; }
 }
 
@@ -63,9 +100,10 @@ async function studioHealthy(instance) {
  * disabled, upstream itself may read/write its normal HOME and make network
  * requests. This wrapper never changes HOME or writes there itself.
  */
-export function createStudioRuntime({ loadStudio = loadPinnedStudio, attach, askAgent, editorDir, resolveEditorDir, port = 0, checkHealth = studioHealthy } = {}) {
+export function createStudioRuntime({ loadStudio = loadPinnedStudio, attach, askAgent, editorDir, resolveEditorDir, port = 0, checkHealth = studioHealthy, replacedSinceStart = installedAfterStart } = {}) {
   if (typeof loadStudio !== 'function') throw new TypeError('loadStudio must be a function');
   if (typeof checkHealth !== 'function') throw new TypeError('checkHealth must be a function');
+  if (typeof replacedSinceStart !== 'function') throw new TypeError('replacedSinceStart must be a function');
   if (attach !== undefined && typeof attach !== 'function') throw new TypeError('attach must be a function');
   if (askAgent !== undefined && typeof askAgent !== 'function') throw new TypeError('askAgent must be a function');
   if (editorDir !== undefined && (typeof editorDir !== 'string' || !isAbsolute(editorDir))) throw new TypeError('editorDir must be an absolute path');
@@ -98,11 +136,27 @@ export function createStudioRuntime({ loadStudio = loadPinnedStudio, attach, ask
         await cleanup();
       }
       if (instance || disposer) throw failure('STUDIO_CLOSE', 'OpenFilm Studio cleanup is required before restart');
+      // The files on disk are not the ones this process imported: starting Studio here would load a mix of both, and
+      // its plugins then fail one by one with errors that say nothing about the cause (a 500 per film endpoint).
+      if (replacedSinceStart()) throw failure('RESTART_REQUIRED', 'The workbench was updated while DSH was running; restart DSH before Studio can start');
+      let startPhase = 'dependency';
       try {
-        const startStudio = await loadStudio();
-        if (typeof startStudio !== 'function') throw new Error();
-        const resolvedEditorDir = resolveEditorDir ? await resolveEditorDir() : editorDir;
+        // The embedded product does not opt into OpenFilm's community install telemetry.
+        // Set before importing upstream, and preserve an explicit Host setting.
+        if (process.env.OPENFILM_NO_STATS == null) process.env.OPENFILM_NO_STATS = '1';
+        let startStudio;
+        try { startStudio = await loadStudio(); }
+        catch { throw failure('STUDIO_DEPENDENCY', 'Studio dependency is unavailable'); }
+        if (typeof startStudio !== 'function') throw failure('STUDIO_DEPENDENCY', 'Studio dependency is unavailable');
+        startPhase = 'shell';
+        let resolvedEditorDir;
+        try { resolvedEditorDir = resolveEditorDir ? await resolveEditorDir() : editorDir; }
+        catch (error) {
+          if (error?.code === 'OFFICIAL_SHELL_UNAVAILABLE') throw failure('OFFICIAL_SHELL_UNAVAILABLE', 'Studio interface is unavailable');
+          throw error;
+        }
         if (resolvedEditorDir !== undefined && (typeof resolvedEditorDir !== 'string' || !isAbsolute(resolvedEditorDir))) throw new TypeError('Resolved editorDir must be an absolute path');
+        startPhase = 'start';
         // The Studio fetches local models from OPENFILM_LIBRARY_URL; point it at
         // the loopback mirror so SenseVoice comes from hf-mirror while Whisper
         // and BiRefNet still redirect to OpenFilm's own library.
@@ -120,7 +174,8 @@ export function createStudioRuntime({ loadStudio = loadPinnedStudio, attach, ask
         if (!result || typeof result.close !== 'function') throw new Error();
         instance = result;
         try {
-          const attached = attach ? await attach(result) : undefined;
+          instance = adaptStudioInstance(result, OPENFILM_VERSION);
+          const attached = attach ? await attach(instance) : undefined;
           if (attached != null && typeof attached !== 'function') throw new TypeError();
           disposer = attached ?? null;
         } catch {
@@ -130,8 +185,11 @@ export function createStudioRuntime({ loadStudio = loadPinnedStudio, attach, ask
         }
         ready = true;
         return status();
-      } catch {
-        // Never propagate upstream errors: they may contain a key or keyed URL.
+      } catch (error) {
+        // Only re-create known wrapper failures; upstream errors may contain secrets.
+        if (error?.code === 'RESTART_REQUIRED') throw failure('RESTART_REQUIRED', 'The workbench was updated while DSH was running; restart DSH before Studio can start');
+        if (startPhase === 'dependency' && error?.code === 'STUDIO_DEPENDENCY') throw failure('STUDIO_DEPENDENCY', 'Studio dependency is unavailable');
+        if (startPhase === 'shell' && error?.code === 'OFFICIAL_SHELL_UNAVAILABLE') throw failure('OFFICIAL_SHELL_UNAVAILABLE', 'Studio interface is unavailable');
         throw failure('STUDIO_START', 'OpenFilm Studio could not start');
       }
     }).finally(() => { starting = null; });
