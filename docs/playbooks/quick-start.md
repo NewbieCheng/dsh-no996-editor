@@ -2,7 +2,7 @@
 id: playbooks-quick-start
 reader: 视频创作者、想在其他 AI 中接入的用户
 fact-source: README.md、package.json、src/studio/studio-entry.js、docs/playbooks/publish.md
-checked: 0.22.0
+checked: 0.25.0
 rot-if: 视频创作入口、安装来源、独立接入或模板文件交付方式变化
 -->
 

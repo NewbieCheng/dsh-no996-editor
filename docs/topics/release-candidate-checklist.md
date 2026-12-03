@@ -2,7 +2,7 @@
 id: release-candidate-checklist
 reader: 发版人（用户本人）
 fact-source: 实测 npm run check、scripts/pack-tgz.mjs 产物、CHANGELOG.md、docs/STATE.md
-checked: 0.22.0
+checked: 0.25.0
 rot-if: 版本号、打包方式或发布流程变化
 -->
 

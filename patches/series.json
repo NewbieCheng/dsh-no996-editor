@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "3ba6c9c31a9371244021d97761bddb11e2de010c532c06ec81075328612a1a68"
+    "sha256": "905e41137288434c389180308f68e18cbb5ac5420f73f7a98caac6a87a104a11"
   },
   "patches": [
     {
@@ -245,8 +245,8 @@
       "file": "300-LoginGate.patch",
       "source": "apps/desktop/shell/LoginGate.tsx",
       "group": "chat",
-      "sha256": "01334e64dcdc656b7289c96a8e2647998a6b86899f15918208411c0ebffdbd88",
-      "bytes": 39818
+      "sha256": "34c3231599a8c45807d8f502329f2d91ca866d2c58970a3b13748c34f7e354ba",
+      "bytes": 40029
     },
     {
       "id": "310-No996Components",
@@ -325,8 +325,8 @@
       "file": "400-App.patch",
       "source": "packages/openfilm/studio/ui/src/App.tsx",
       "group": "chat",
-      "sha256": "9810b572d356bec4e5cd6c2ebb0498953a402f86bed4987058c249517c063fe3",
-      "bytes": 3131
+      "sha256": "ec582d24a1a288f6a43a489ef9aad1f6933b49742c15ace9349f12912e83d411",
+      "bytes": 3227
     },
     {
       "id": "410-AppMenu",
@@ -365,8 +365,8 @@
       "file": "450-DiagnosticLogsDrawer.patch",
       "source": "packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx",
       "group": "chat",
-      "sha256": "941d4c6029982ebff814d30520b8654121cc862d7db22e61aa067a9a543e07cd",
-      "bytes": 28249
+      "sha256": "36ba781be7268ac7f52fef349cdaf92f46be7f93fc21b8c6dd2f5b080f61cb1a",
+      "bytes": 28257
     },
     {
       "id": "460-No996Brand",
@@ -377,328 +377,336 @@
       "bytes": 22763
     },
     {
-      "id": "470-No996TemplateLibrary",
-      "file": "470-No996TemplateLibrary.patch",
-      "source": "packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx",
+      "id": "470-No996OnboardingTour",
+      "file": "470-No996OnboardingTour.patch",
+      "source": "packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx",
       "group": "chat",
-      "sha256": "36e0413de0efe455225d47aa8f052ef01f7911e5f2aaaa229579e44f58bd8a3f",
-      "bytes": 29796
+      "sha256": "000ff41165a418389314555627c03f133ec5c9fb80946747d175f4ac7fb59769",
+      "bytes": 6999
     },
     {
-      "id": "480-No996TemplateRecipe",
-      "file": "480-No996TemplateRecipe.patch",
+      "id": "480-No996TemplateLibrary",
+      "file": "480-No996TemplateLibrary.patch",
+      "source": "packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx",
+      "group": "chat",
+      "sha256": "8da46fc8cfd5e6904aed1bde6599e6509b5f64570fc1d7cc9518ed0761cadba1",
+      "bytes": 31107
+    },
+    {
+      "id": "490-No996TemplateRecipe",
+      "file": "490-No996TemplateRecipe.patch",
       "source": "packages/openfilm/studio/ui/src/components/No996TemplateRecipe.tsx",
       "group": "chat",
       "sha256": "8f4867502ecc28f9d56958b3d28de536ca2729749e966e8fbc59ff4ab51a698f",
       "bytes": 10003
     },
     {
-      "id": "490-ProjectStarts",
-      "file": "490-ProjectStarts.patch",
+      "id": "500-ProjectStarts",
+      "file": "500-ProjectStarts.patch",
       "source": "packages/openfilm/studio/ui/src/components/ProjectStarts.tsx",
       "group": "chat",
       "sha256": "9c3cc0e5e4898b63b00a73ed172e0cf871eb49fa4a6e59d99d2e6a8f13bdebe8",
       "bytes": 2201
     },
     {
-      "id": "500-ProjectsLibrary",
-      "file": "500-ProjectsLibrary.patch",
+      "id": "510-ProjectsLibrary",
+      "file": "510-ProjectsLibrary.patch",
       "source": "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx",
       "group": "chat",
       "sha256": "7497e020045e69d8565b98fcc4fea7b75fa48d2a19efccc815df334121af7a17",
       "bytes": 5493
     },
     {
-      "id": "510-ProjectsSidebar",
-      "file": "510-ProjectsSidebar.patch",
+      "id": "520-ProjectsSidebar",
+      "file": "520-ProjectsSidebar.patch",
       "source": "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx",
       "group": "chat",
       "sha256": "b6539b1fac58b11cc85692d7c4e2064e5e7d2e2e265338181c9a1bf85cd9de24",
       "bytes": 1873
     },
     {
-      "id": "520-ProjectsView",
-      "file": "520-ProjectsView.patch",
+      "id": "530-ProjectsView",
+      "file": "530-ProjectsView.patch",
       "source": "packages/openfilm/studio/ui/src/components/ProjectsView.tsx",
       "group": "chat",
       "sha256": "a19fa588077a787f2d7f419513cb0a9836bd66c95b36538149d97ae43bfdf56e",
       "bytes": 2631
     },
     {
-      "id": "530-TemplateStartDialog",
-      "file": "530-TemplateStartDialog.patch",
+      "id": "540-TemplateStartDialog",
+      "file": "540-TemplateStartDialog.patch",
       "source": "packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx",
       "group": "chat",
       "sha256": "a143db529e930e9e7f09f84d003121c701737ee3e968b7458432f52877c5b3da",
       "bytes": 18413
     },
     {
-      "id": "540-VisionUpgradeNotice",
-      "file": "540-VisionUpgradeNotice.patch",
+      "id": "550-VisionUpgradeNotice",
+      "file": "550-VisionUpgradeNotice.patch",
       "source": "packages/openfilm/studio/ui/src/components/VisionUpgradeNotice.tsx",
       "group": "chat",
       "sha256": "8ad6984972d1487dda568df03bc44839ada6cfc3ab8f0c679ea6928796d83a21",
       "bytes": 3697
     },
     {
-      "id": "550-WorkbenchAccount",
-      "file": "550-WorkbenchAccount.patch",
+      "id": "560-WorkbenchAccount",
+      "file": "560-WorkbenchAccount.patch",
       "source": "packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx",
       "group": "chat",
       "sha256": "a6cbf600347c536cbe5645434575ed48cf982aaba506f78938a9880d1457af92",
       "bytes": 40196
     },
     {
-      "id": "560-LibraryDrawer",
-      "file": "560-LibraryDrawer.patch",
+      "id": "570-LibraryDrawer",
+      "file": "570-LibraryDrawer.patch",
       "source": "packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx",
       "group": "chat",
       "sha256": "4bb1bf1fa3a7dc4f8e990c550f90704b8695005e95ee5905a735ffd7c7b22ddf",
       "bytes": 7696
     },
     {
-      "id": "570-DiagnosticsGroup",
-      "file": "570-DiagnosticsGroup.patch",
+      "id": "580-DiagnosticsGroup",
+      "file": "580-DiagnosticsGroup.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/DiagnosticsGroup.tsx",
       "group": "chat",
       "sha256": "9052e6bab86bb6b507d018f87eb2cf4823ac309725c6f95b8078056bac5c3755",
       "bytes": 1233
     },
     {
-      "id": "580-ExtensionsSection",
-      "file": "580-ExtensionsSection.patch",
+      "id": "590-ExtensionsSection",
+      "file": "590-ExtensionsSection.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/ExtensionsSection.tsx",
       "group": "chat",
       "sha256": "1ac018436d5539412ab782714ae7f9d2ae7c1f74b329e7d376aad97f7d3ff000",
       "bytes": 11419
     },
     {
-      "id": "590-LocalModels",
-      "file": "590-LocalModels.patch",
+      "id": "600-LocalModels",
+      "file": "600-LocalModels.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/LocalModels.tsx",
       "group": "chat",
-      "sha256": "671c4e51827c7668a730930a8ac09f49f8bd35795986a7d884bf6daa32f50fe3",
-      "bytes": 8781
+      "sha256": "122b7842c3b342729aaaf11b3ee5a2e38627b8e579e1a86e7d8159df4ed80dc8",
+      "bytes": 8787
     },
     {
-      "id": "600-ModelsSection",
-      "file": "600-ModelsSection.patch",
+      "id": "610-ModelsSection",
+      "file": "610-ModelsSection.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx",
       "group": "chat",
       "sha256": "e9cd1bfc005bcbe88697d0427f5ae3537e452f37e7dd23e84c2ac28d1c8727d0",
       "bytes": 1181
     },
     {
-      "id": "610-ProvidersSection",
-      "file": "610-ProvidersSection.patch",
+      "id": "620-ProvidersSection",
+      "file": "620-ProvidersSection.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx",
       "group": "chat",
       "sha256": "f32f5897f8a445de904c1f731b0f80e079411127edd8302bb62ed65418201083",
       "bytes": 8157
     },
     {
-      "id": "620-SettingsModal",
-      "file": "620-SettingsModal.patch",
+      "id": "630-SettingsModal",
+      "file": "630-SettingsModal.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx",
       "group": "chat",
-      "sha256": "050507b273c5e9e0d0ffb84f1cf217ebc36fc68f280b536693bba6bc6516e4b7",
-      "bytes": 15789
+      "sha256": "e3e64329b09fb046b567a1417694a2c90375ac7574ce0f7d6557ebe6ff3c1b19",
+      "bytes": 17229
     },
     {
-      "id": "630-StorageGroup",
-      "file": "630-StorageGroup.patch",
+      "id": "640-StorageGroup",
+      "file": "640-StorageGroup.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx",
       "group": "chat",
       "sha256": "ed17a226f3c1a3d478e7051edd341acf24ef300fc3866fdafb8b8003b4f245f5",
       "bytes": 3759
     },
     {
-      "id": "640-use-settings",
-      "file": "640-use-settings.patch",
+      "id": "650-use-settings",
+      "file": "650-use-settings.patch",
       "source": "packages/openfilm/studio/ui/src/components/settings/use-settings.ts",
       "group": "chat",
       "sha256": "ee070c4224b30e53424c221e92862c3891b21c6f73fac1138245258786ce0a27",
       "bytes": 1036
     },
     {
-      "id": "650-globals.css",
-      "file": "650-globals.css.patch",
+      "id": "660-globals.css",
+      "file": "660-globals.css.patch",
       "source": "packages/openfilm/studio/ui/src/globals.css",
       "group": "chat",
       "sha256": "537f303d3ac8f42ff25157474130e4d5f59ae5e268b359714a5a4dc4c8b1031a",
       "bytes": 796
     },
     {
-      "id": "660-en",
-      "file": "660-en.patch",
+      "id": "670-en",
+      "file": "670-en.patch",
       "source": "packages/openfilm/studio/ui/src/i18n/en.ts",
       "group": "chat",
       "sha256": "2adc78fdf78b0da3267461293be7bbf917c484c3b65d483a1d38b1b9bb314063",
       "bytes": 10656
     },
     {
-      "id": "670-es",
-      "file": "670-es.patch",
+      "id": "680-es",
+      "file": "680-es.patch",
       "source": "packages/openfilm/studio/ui/src/i18n/es.ts",
       "group": "chat",
       "sha256": "ec59ffaf2bbb832e342b1ccf021e2a551bc2138463607908b3d3c6f64cb1da69",
       "bytes": 5162
     },
     {
-      "id": "680-ja",
-      "file": "680-ja.patch",
+      "id": "690-ja",
+      "file": "690-ja.patch",
       "source": "packages/openfilm/studio/ui/src/i18n/ja.ts",
       "group": "chat",
       "sha256": "87bebb18000155f2a8d7d54caccbc63542883148eeadfa9a56c56dacb7b95c71",
       "bytes": 6077
     },
     {
-      "id": "690-ko",
-      "file": "690-ko.patch",
+      "id": "700-ko",
+      "file": "700-ko.patch",
       "source": "packages/openfilm/studio/ui/src/i18n/ko.ts",
       "group": "chat",
       "sha256": "e5c02ab29bd64dd0e459e3aec3d29b176ab86c5e2444622666e9d909f8e04d81",
       "bytes": 5522
     },
     {
-      "id": "700-zh-CN",
-      "file": "700-zh-CN.patch",
+      "id": "710-zh-CN",
+      "file": "710-zh-CN.patch",
       "source": "packages/openfilm/studio/ui/src/i18n/zh-CN.ts",
       "group": "chat",
       "sha256": "a1150d5adc9eaf49b7ee87cc82d6c21230d662b627156290bfba36583585a6e5",
       "bytes": 14631
     },
     {
-      "id": "710-host",
-      "file": "710-host.patch",
+      "id": "720-host",
+      "file": "720-host.patch",
       "source": "packages/openfilm/studio/ui/src/lib/host.ts",
       "group": "chat",
       "sha256": "a4633ad2437959c64f2c3e4123c4dfe08ae091348e0e4c4efd003baa00de76ca",
       "bytes": 1329
     },
     {
-      "id": "720-hover-open",
-      "file": "720-hover-open.patch",
+      "id": "730-hover-open",
+      "file": "730-hover-open.patch",
       "source": "packages/openfilm/studio/ui/src/lib/hover-open.ts",
       "group": "chat",
       "sha256": "59d05bc49564bb82e22a58284fc1bdd38446f639821ae3ed6b1481520bccc312",
       "bytes": 2250
     },
     {
-      "id": "730-navigate",
-      "file": "730-navigate.patch",
+      "id": "740-navigate",
+      "file": "740-navigate.patch",
       "source": "packages/openfilm/studio/ui/src/lib/navigate.ts",
       "group": "chat",
       "sha256": "796cffece9f53507382f6f80567fce37bccd509d090a6a2b31c1ca228d050eed",
       "bytes": 1568
     },
     {
-      "id": "740-no996-native-models",
-      "file": "740-no996-native-models.patch",
+      "id": "750-no996-native-models",
+      "file": "750-no996-native-models.patch",
       "source": "packages/openfilm/studio/ui/src/lib/no996-native-models.ts",
       "group": "chat",
       "sha256": "c117c2e624f99dd8d6b29cd9966d69ac452736c68f905e73f6564f3e31fb6be3",
       "bytes": 6791
     },
     {
-      "id": "750-plugins-window",
-      "file": "750-plugins-window.patch",
+      "id": "760-plugins-window",
+      "file": "760-plugins-window.patch",
       "source": "packages/openfilm/studio/ui/src/lib/plugins-window.ts",
       "group": "chat",
       "sha256": "dbfb3e00e911541f9e274f06553db318b8cb77b7cf79e6386e7c8c2688586e13",
       "bytes": 896
     },
     {
-      "id": "760-providers",
-      "file": "760-providers.patch",
+      "id": "770-providers",
+      "file": "770-providers.patch",
       "source": "packages/openfilm/studio/ui/src/lib/providers.ts",
       "group": "chat",
       "sha256": "4d97b8359c1c5095cfc3ff83c81d7e40611569e42bc641b3a1fe3388dfbb44c7",
       "bytes": 6136
     },
     {
-      "id": "770-whats-new",
-      "file": "770-whats-new.patch",
+      "id": "780-whats-new",
+      "file": "780-whats-new.patch",
       "source": "packages/openfilm/studio/ui/src/lib/whats-new.ts",
       "group": "chat",
       "sha256": "b3bde6ce78fe976f2a6f5472e0d79404b7c03a0724dec77dc8e1eb90279584c2",
       "bytes": 3122
     },
     {
-      "id": "780-ProjectFrame",
-      "file": "780-ProjectFrame.patch",
+      "id": "790-ProjectFrame",
+      "file": "790-ProjectFrame.patch",
       "source": "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx",
       "group": "chat",
       "sha256": "7c85e5a36a706d11eea4d9ccaa087c1a9b7e22ddeff5a6209738ff644f2a8e87",
       "bytes": 2522
     },
     {
-      "id": "790-desktop-home",
-      "file": "790-desktop-home.patch",
+      "id": "800-desktop-home",
+      "file": "800-desktop-home.patch",
       "source": "packages/openfilm/studio/ui/src/shell/desktop-home.tsx",
       "group": "chat",
       "sha256": "1bca56b2eae2da5a3d9bfc7c3b7d718e50ee0a7d7a91fdfd00154097fb1cf783",
       "bytes": 694
     },
     {
-      "id": "800-top-bar",
-      "file": "800-top-bar.patch",
+      "id": "810-top-bar",
+      "file": "810-top-bar.patch",
       "source": "packages/openfilm/studio/ui/src/shell/top-bar.tsx",
       "group": "chat",
       "sha256": "c0fc0cd37431cbb38971f7322ae99a088075f51e0e10174aed7b9c278476496c",
       "bytes": 13751
     },
     {
-      "id": "810-agent-activity",
-      "file": "810-agent-activity.patch",
+      "id": "820-agent-activity",
+      "file": "820-agent-activity.patch",
       "source": "packages/shared/src/agent-activity.ts",
       "group": "shared",
       "sha256": "1e8b0d0ceea79f3efa4c41b2c569d492becaaf30616f8b71d7682bc9d024f9a0",
       "bytes": 491
     },
     {
-      "id": "820-contract",
-      "file": "820-contract.patch",
+      "id": "830-contract",
+      "file": "830-contract.patch",
       "source": "packages/shared/src/contract.ts",
       "group": "shared",
       "sha256": "05f9759a1e433a16d0c1678d6eeda3a277484158a1d0f2500ac6047a507dad3e",
       "bytes": 2649
     },
     {
-      "id": "830-markdown-blocks",
-      "file": "830-markdown-blocks.patch",
+      "id": "840-markdown-blocks",
+      "file": "840-markdown-blocks.patch",
       "source": "packages/shared/src/markdown-blocks.ts",
       "group": "shared",
       "sha256": "243c34cd0c7d5002d57c479fd62cbc6e7933a3ccdb6d7a69310a76d51f191bae",
       "bytes": 1354
     },
     {
-      "id": "840-no996-brand",
-      "file": "840-no996-brand.patch",
+      "id": "850-no996-brand",
+      "file": "850-no996-brand.patch",
       "source": "packages/shared/src/no996-brand.ts",
       "group": "shared",
       "sha256": "2315e134dba19cf03438f750f99b7eae4db26831d22495c6e29e6abdb233a1cc",
       "bytes": 4849
     },
     {
-      "id": "850-CoverDesigner",
-      "file": "850-CoverDesigner.patch",
+      "id": "860-CoverDesigner",
+      "file": "860-CoverDesigner.patch",
       "source": "plugins/cut/src/components/cover/CoverDesigner.tsx",
       "group": "chat",
       "sha256": "fb6f6df5566ae143c0a97713a624cfead1c75b451e6613f9dd42e0cf3d528d02",
       "bytes": 1898
     },
     {
-      "id": "860-CoverInspector",
-      "file": "860-CoverInspector.patch",
+      "id": "870-CoverInspector",
+      "file": "870-CoverInspector.patch",
       "source": "plugins/cut/src/components/cover/CoverInspector.tsx",
       "group": "chat",
       "sha256": "e7b57d4f501d12156ab43f7dd2c118b9a4a21c85e6fcc9831b67a47df9241038",
       "bytes": 1175
     },
     {
-      "id": "870-No996CoverDraft",
-      "file": "870-No996CoverDraft.patch",
+      "id": "880-No996CoverDraft",
+      "file": "880-No996CoverDraft.patch",
       "source": "plugins/cut/src/components/cover/No996CoverDraft.tsx",
       "group": "chat",
       "sha256": "0a6804ed5d42c08307b04d2f2785419872e241b92933c2fffc6ae7a1f7fc7734",

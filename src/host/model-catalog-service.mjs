@@ -27,15 +27,15 @@ import {
 } from '../vision/vision-pack.mjs';
 
 const UPSTREAM_VISION_EXTRAS = Object.freeze([
-  { id: 'subject.onnx', label: 'BiRefNet Lite (OpenFilm 缓存)', category: 'cutout', bytes: 98484532, sha256: 'eff9216bb2f9d3f023d9c2b7196845a7485739ab1f231593633e4d2344ffc516', license: 'MIT', usedBy: ['OpenFilm 精精细主体抠像'] },
-  { id: 'refine.onnx', label: 'ViTMatte Small (OpenFilm 缓存)', category: 'cutout', bytes: 103885865, sha256: 'bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225', license: 'Apache-2.0', usedBy: ['OpenFilm 边缘细化'] },
-  { id: 'face-parse.onnx', label: 'BiSeNet 人脸解析 (OpenFilm 缓存)', category: 'face', bytes: 53205364, sha256: '0d9bd318e46987c3bdbfacae9e2c0f461cae1c6ac6ea6d43bbe541a91727e33f', license: 'MIT', usedBy: ['OpenFilm 语义美颜'] },
+  { id: 'subject.onnx', label: 'BiRefNet Lite (本地缓存)', category: 'cutout', bytes: 98484532, sha256: 'eff9216bb2f9d3f023d9c2b7196845a7485739ab1f231593633e4d2344ffc516', license: 'MIT', usedBy: ['不加班剪辑精细主体抠像'] },
+  { id: 'refine.onnx', label: 'ViTMatte Small (本地缓存)', category: 'cutout', bytes: 103885865, sha256: 'bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225', license: 'Apache-2.0', usedBy: ['不加班剪辑边缘细化'] },
+  { id: 'face-parse.onnx', label: 'BiSeNet 人脸解析 (本地缓存)', category: 'face', bytes: 53205364, sha256: '0d9bd318e46987c3bdbfacae9e2c0f461cae1c6ac6ea6d43bbe541a91727e33f', license: 'MIT', usedBy: ['不加班剪辑语义美颜'] },
 ]);
 
 const UPSTREAM_LIBRARY_META = Object.freeze({
-  'whisper-small': { label: 'Whisper Small', category: 'asr', license: 'MIT', usedBy: ['OpenFilm 本地转写'] },
-  'whisper-large-v3-turbo': { label: 'Whisper Large v3 Turbo', category: 'asr', license: 'MIT', usedBy: ['OpenFilm 本地转写'] },
-  'birefnet-lite': { label: 'BiRefNet Lite (库缓存)', category: 'cutout', license: 'MIT', usedBy: ['OpenFilm 本地抠像'] },
+  'whisper-small': { label: 'Whisper Small', category: 'asr', license: 'MIT', usedBy: ['不加班剪辑本地转写'] },
+  'whisper-large-v3-turbo': { label: 'Whisper Large v3 Turbo', category: 'asr', license: 'MIT', usedBy: ['不加班剪辑本地转写'] },
+  'birefnet-lite': { label: 'BiRefNet Lite (库缓存)', category: 'cutout', license: 'MIT', usedBy: ['不加班剪辑本地抠像'] },
 });
 
 function isInside(rootDir, targetPath) {
@@ -295,7 +295,7 @@ export function createModelCatalogService({
         label: meta.label,
         category: meta.category,
         sourceKind: 'external_shared',
-        sourceLabel: 'OpenFilm 库缓存 (由 OpenFilm 本地服务管理)',
+        sourceLabel: '不加班剪辑库缓存 (由本地服务管理)',
         installState: installed ? 'installed' : hasResiduals ? 'incomplete' : 'missing',
         runtimeState: meta.category === 'asr' ? 'unsupported' : 'ready',
         enabledState: installed ? (info.offExists ? 'installed_unused' : 'enabled') : 'available',
@@ -311,7 +311,7 @@ export function createModelCatalogService({
         usedBy: meta.usedBy,
         canDelete: false,
         canCleanResiduals: false,
-        deleteBlockedReason: '由 OpenFilm 本地服务管理（可在「设置 → 服务 → 本地服务」卸载）',
+        deleteBlockedReason: '由本地服务管理（可在「设置 → 服务 → 本地服务」卸载）',
         inHome: isInside(openfilmHomeDir({ env, home }), cacheRoot) || isInside(env?.OPENFILM_SHARED_HOME || openfilmHomeDir({ env, home }), cacheRoot),
       });
     }
@@ -341,7 +341,7 @@ export function createModelCatalogService({
         label: extra.label,
         category: extra.category,
         sourceKind: 'external_shared',
-        sourceLabel: 'OpenFilm 按需视觉缓存',
+        sourceLabel: '不加班剪辑按需视觉缓存',
         installState: valid ? 'installed' : corrupt ? 'corrupt' : 'missing',
         runtimeState: 'ready',
         enabledState: valid ? 'installed_unused' : 'available',

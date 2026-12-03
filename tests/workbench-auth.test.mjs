@@ -225,3 +225,44 @@ test('enterGuest does not mask a real persisted session', async () => {
   assert.equal(again.account, 'a@b.com');
   assert.equal(auth.guest, false);
 });
+
+test('release mode disables guest login and reports guestAllowed: false', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'nof-auth-no-guest-'));
+  const auth = createWorkbenchAuth({ home, allowGuest: false });
+  const st = await auth.status();
+  assert.equal(st.loggedIn, false);
+  assert.equal(st.guestAllowed, false);
+  await assert.rejects(() => auth.enterGuest(), { code: 'GUEST_DISABLED', status: 403 });
+  await assert.rejects(() => dispatchAuthAction(auth, { action: 'guest' }), { code: 'GUEST_DISABLED', status: 403 });
+  assert.equal(auth.guest, false);
+});
+
+test('AUTH_ACCOUNT_EXPIRED on authedRequest clears local session and surfaces backend message', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'nof-auth-expired-'));
+  const auth = createWorkbenchAuth({
+    home,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/v1/auth/login')) {
+        return {
+          ok: true, status: 200,
+          text: async () => JSON.stringify({
+            data: { access_token: 'a1', refresh_token: 'r1', expires_at: '2099-01-01T00:00:00Z', user_id: 9 },
+          }),
+        };
+      }
+      return {
+        ok: false, status: 403,
+        text: async () => JSON.stringify({
+          error: { code: 'AUTH_ACCOUNT_EXPIRED', message: '账号已过期或无效，请联系管理员' },
+        }),
+      };
+    },
+  });
+  await auth.login({ account: 'test@b.com', password: 'StrongPass!9', captchaId: 'c', captchaCode: 'x' });
+  await assert.rejects(
+    () => auth.authedRequest('/api/v1/account/balance'),
+    (err) => err?.code === 'AUTH_ACCOUNT_EXPIRED' && err?.message === '账号已过期或无效，请联系管理员',
+  );
+  const after = await auth.status();
+  assert.equal(after.loggedIn, false);
+});

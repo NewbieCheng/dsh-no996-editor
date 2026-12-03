@@ -2,7 +2,7 @@
 id: video-to-template-plan
 reader: 产品负责人、实现视频创作的开发者与后续编码 Agent
 fact-source: src/native/dsh-native-agent-service.mjs、src/studio/template-recipe-rpc.mjs、src/film/template-recipe.mjs、src/official/local-template-store.mjs、src/media/no996-studio-bridge.mjs、patches/series.json
-checked: 0.22.0
+checked: 0.25.0
 rot-if: 默认推理档位策略、模板配方格式、市场分发方式或绘画供应商契约变化
 -->
 

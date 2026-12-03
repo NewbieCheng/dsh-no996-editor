@@ -2,7 +2,7 @@
 id: state
 reader: 想知道"现在到哪了"的人或智能体
 fact-source: package.json、docs/decisions、最近一次真机验收
-checked: 0.22.0
+checked: 0.25.0
 rot-if: 每次发版、或某项从"待验"变成"验过"
 -->
 
@@ -10,7 +10,8 @@ rot-if: 每次发版、或某项从"待验"变成"验过"
 
 > 只有这一篇写进度。别的文档不写"已实现某版本"，只写怎么用、为什么这么定。以下描述以当前工作区源码为准，不等于已发布包或用户桌面已更新；真机结果以具体验收证据为准。
 
-- 当前版本 **0.24.0**（本地测试，未发布）（`package.json`，包名 `@newbiecheng/dsh-no996-editor`，小写 scope——DSH 版本检测只认小写包名；配套视觉权重包 `@newbiecheng/no996-models-vision@0.2.0`），内置上游 **OpenFilm 0.5.2**（commit `8ab695b0`）。安装/更新/发版见 [`playbooks/publish.md`](playbooks/publish.md)。源码仍推 GitHub。
+- 当前版本 **0.25.0**（源码已就绪、待真机验收与 npm 发布）（`package.json`，包名 `@newbiecheng/dsh-no996-editor`，小写 scope——DSH 版本检测只认小写包名；配套视觉权重包 `@newbiecheng/no996-models-vision@0.2.0`），内置上游 **OpenFilm 0.5.2**（commit `8ab695b0`）。安装/更新/发版见 [`playbooks/publish.md`](playbooks/publish.md)。源码仍推 GitHub。
+- **2026-12-04 0.25.0 落地完成（未发 npm）**：在备份 0.24.0（`529b8cfc`）后，完成官方视频模板市场直连（`market-index.json` + `.motion`/`.zip` 双格式 SHA-256 校验安装 + 官网外链）、发布版彻底关闭游客模式（`guestAllowed = !releaseBuild && NO996_OPENFILM_ALLOW_GUEST === '1'` + `GUEST_DISABLED` 403 门禁 + `LoginGate` 隐藏按钮）、`AUTH_ACCOUNT_EXPIRED` 到期清理本地会话、3 步非阻塞新手引导 `No996OnboardingTour`（自动触发 + 设置页随时重看）、清理用户可见 `OpenFilm` 残留文案；官方壳由 `.dev/upgrade-052` 重建并重分 88 个补丁。
 - **GUI 更新检测（2026-11-19 实证）**：GitLab/GitHub Packages 不保存 `dsh` 元数据，DSH 的 `pnpm view name@version` 读不到 `dsh.bundle`，GUI 会显示「没有声明组合包，无法安装」。发布通道已切到 npmjs.org（保留完整 packument），诊断闸门 `node scripts/verify-registry-dsh.mjs`。
 
 - 2026-12-04 `watched is not defined` 热修：恢复历史回合加载分支依赖的实时观看标记，与活动区默认折叠解耦。隔离浏览器覆盖已保存回答、无转录的已停止回合和展开思考，未出现页面异常；87 补丁重放通过。已按授权将 `acceptance-watched-052` 本地包换装到 `desktop`；换装前备份了 profile，已核对安装来源和壳清单哈希，并从安装目录通过 OpenFilm 0.5.2 隔离启动探针。真实桌面待完全重启后验收，未发布。

@@ -1,6 +1,14 @@
+<!-- doc
+id: upgrade-0250-plan
+reader: 维护者、智能体
+fact-source: package.json、patches/series.json、src/auth/workbench-auth.mjs、src/studio/template-recipe-rpc.mjs
+checked: 0.25.0
+rot-if: 0.25.0 后端接口契约或 0.5.2 壳补丁结构变化
+-->
+
 # No996 Studio 0.25.0 升级计划与后端对接文档
 
-> **状态**：规划与接口契约已就绪（后端与门户官网基础服务已落地，插件侧待按本计划实施）  
+> **状态**：0.25.0 源码、官方壳、88 个补丁与自动化校验已落地（待真机验收与维护者发布 npm）  
 > **目标版本**：`0.24.0` → `0.25.0`  
 > **适用仓库**：`dsh-openfilm`（No996 Studio 剪辑插件）  
 > **配套服务**：`不加班智能团后端`（Migration `101`–`102`）· `no996ai-portal`（`/video-templates`）
@@ -81,22 +89,20 @@
 
 > **红线提醒**：所有官方壳 UI 改动必须在固定 commit 的 `.upstream/openfilm` 源码树中修改，通过 `npm run shell:dev` 验证后，执行 `node scripts/build-official-shell.mjs <checkout>` → `npm run patches:split` → `npm run patches:check` → `npm run shell:bake` → `npm run check`，**严禁手改 `vendor/official-shell/ui/`**。
 
-### 2.1 移除 OpenFilm「示例」Tab 并接入官方模板市场
+### 2.1 接入官方模板市场（OpenFilm 0.5.2 已移除旧示例画廊）
 - **修改目标**：
-  - `.upstream/openfilm/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx`（对应 `patches/520-ProjectsLibrary.patch`）
-  - `.upstream/openfilm/packages/openfilm/studio/ui/src/components/ExamplesGallery.tsx`（对应 `patches/420-ExamplesGallery.patch`）
-  - `.upstream/openfilm/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx`（对应 `patches/450-No996TemplateLibrary.patch`）
-  - `patches/720-zh-CN.patch` / `patches/680-en.patch`
+  - `packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx`（对应 `patches/500-ProjectsLibrary.patch`）
+  - `packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx`（对应 `patches/470-No996TemplateLibrary.patch`）
+  - `patches/700-zh-CN.patch` / `patches/660-en.patch`
 - **具体改动**：
-  1. 在 `ProjectsLibrary.tsx` 中移除顶部 `['examples', '示例']` Tab，仅保留「No996 模板」单视图，不再发起 `GET /api/examples` 请求。
-  2. 左侧栏 `projects.sideExamples` 文案从「示例」改为「模板」（英文改为 `Templates`）。
-  3. 在 `No996TemplateLibrary.tsx`（「本地模板与分享」）中保留 `.zip` / `.motion` 手动导入按钮，并新增「前往模板市场下载」外链及一键拉取 `market-index.json` 安装官方模板。
+  1. 0.5.2 壳已移除旧 OpenFilm 示例 Tab，仅保留不加班模板与本地模板库。
+  2. 在 `No996TemplateLibrary.tsx`（「本地模板与分享 → 模板市场」）中保留 `.zip` / `.motion` 手动导入，新增「连接官方模板市场」一键刷新 `market-index.json` 与「前往官网浏览模板」外链（`https://bujiaban.top/video-templates`）。
 
 ### 2.2 全量清理用户可见 `OpenFilm` 品牌字样
 - **需要替换的用户可见文案**（统一替换为「不加班剪辑 / No996 Studio」）：
-  - `patches/620-LocalModels.patch`：`'OpenFilm 缓存'` → `'不加班剪辑缓存'`
-  - `patches/410-DiagnosticLogsDrawer.patch`：诊断提示词中的 `OpenFilm`
-  - `patches/650-SettingsModal.patch` + 5 语言 i18n 补丁：设置页、导出说明、断开重连提示、服务商介绍中残留的 `OpenFilm`
+  - `patches/590-LocalModels.patch`：`'OpenFilm 缓存'` → `'不加班剪辑缓存'`
+  - `patches/450-DiagnosticLogsDrawer.patch`：诊断提示词中的 `OpenFilm`
+  - `patches/620-SettingsModal.patch`：新增「新手引导 → 重新查看引导」入口（保留内核版本归属）
   - `src/host/model-catalog-service.mjs`：`(OpenFilm 缓存)`、`OpenFilm 精精细主体抠像`（同时修正错别字）、`sourceLabel`、`deleteBlockedReason`
   - `src/ui/sidebar-editing.mjs:704`、 `src/ui/client-entry.js`、`src/studio/studio-proxy.mjs`、`src/tools/sfx-tool.mjs`
 - **严禁改名的内部协议/路径**（保留兼容）：
@@ -127,7 +133,7 @@
     - **第 3 步 · 保存工程与导出成片**：高亮顶部保存/导出按钮，说明成片导出流程。
   - **状态持久化**：支持「上一步 / 下一步 / 跳过 / 完成」，结束时通过 `prefs:set` 写入 `onboardingCompleted: true`。
 - **设置页重看入口**：
-  - 在 `SettingsModal.tsx`（`patches/650-SettingsModal.patch`）的 `GeneralSection`（「创作偏好」）新增一行 `SettingsItem`：「新手引导」+「重新查看引导」按钮；
+  - 在 `SettingsModal.tsx`（`patches/620-SettingsModal.patch`）的 `GeneralSection` 新增一行 `SettingsItem`：「新手引导」+「重新查看引导」按钮；
   - 点击后先 `onClose()` 关闭设置弹窗，再派发 `window.dispatchEvent(new Event('no996-openfilm:reopen-onboarding'))` 立即从第 1 步重新播放引导。
 
 ### 2.5 版本升级清单（`0.24.0` → `0.25.0`）

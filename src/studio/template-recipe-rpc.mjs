@@ -223,7 +223,22 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
         const url = marketUrl(item?.url);
         if (!idOkay(item?.id) || ids.has(item.id) || typeof item.title !== 'string' || !item.title.trim() || !url || !/^[a-f0-9]{64}$/.test(item.sha256)) throw bad('RECIPE_MARKET_UNAVAILABLE');
         ids.add(item.id);
-        return { id: item.id, title: item.title.slice(0, 80), description: typeof item.description === 'string' ? item.description.slice(0, 400) : '', url, sha256: item.sha256 };
+        const description = typeof item.description === 'string'
+          ? item.description.slice(0, 400)
+          : typeof item.summary === 'string'
+            ? item.summary.slice(0, 400)
+            : '';
+        const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
+        const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
+        return {
+          id: item.id,
+          title: item.title.slice(0, 80),
+          description,
+          url,
+          sha256: item.sha256,
+          ...(format ? { format } : {}),
+          ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        };
       });
       return { market: (await preferences.set({ templateMarket: { url: market.url, refreshedAt: new Date().toISOString(), items } })).templateMarket };
     }
@@ -231,7 +246,16 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       if (!idOkay(payload?.id)) throw bad('RECIPE_INPUT');
       const item = (await preferences.get()).templateMarket.items.find(entry => entry.id === payload.id);
       if (!item) throw bad('RECIPE_MARKET_UNAVAILABLE');
-      const recipe = readRecipeZip(await fetchMarketZip(item.url, item.sha256, fetchImpl));
+      const bytes = await fetchMarketZip(item.url, item.sha256, fetchImpl);
+      if (item.format === 'motion') {
+        const pkg = readMotionPackage(bytes);
+        const entries = readZipEntries(bytes);
+        const files = new Map(pkg.assets.map(asset => [asset.path, entries.get(asset.path)]));
+        const recipe = motionToRecipe(pkg, files, { title: item.title });
+        const saved = await store.save(recipe);
+        return { id: saved.id, format: 'motion' };
+      }
+      const recipe = readRecipeZip(bytes);
       if (recipe.id !== item.id) throw bad('RECIPE_MARKET_HASH');
       await store.save(recipe);
       return { id: recipe.id };

@@ -210,6 +210,47 @@ test('market refresh is data-only and install verifies the indexed hash before s
   await assert.rejects(rpc('template:market-refresh'), { code: 'RECIPE_MARKET_UNAVAILABLE' });
 });
 
+test('market install supports format: motion from market-index.json with summary and sha256 verification', async t => {
+  const manifest = Buffer.from(JSON.stringify({
+    version: '1.0.0-rc.1',
+    id: 'vibe-science-intro',
+    title: '科普剧场开场',
+    description: '',
+    canvas: { w: 1080, h: 1920, ratio: '9:16' },
+    duration: 5,
+    params: [{ id: 'headline', label: '主标题', type: 'text', required: true }],
+    assets: [],
+    license: { code: 'MIT' },
+  }));
+  const motionZip = writeZip([{ name: 'motion.json', bytes: manifest }]);
+  const sha256 = createHash('sha256').update(motionZip).digest('hex');
+  const fetchImpl = async url => {
+    if (url === 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json') {
+      return new Response(JSON.stringify({
+        version: 1,
+        templates: [{
+          id: 'vibe-science-intro',
+          title: '科普剧场开场模板',
+          summary: '适合知识科普：竖屏独立构图',
+          format: 'motion',
+          aspect_ratio: '9:16',
+          url: 'https://worker.bujiaban.top/api/v1/video-templates/vtpl_1/download',
+          sha256,
+        }],
+      }));
+    }
+    return new Response(motionZip);
+  };
+  const { rpc } = await fixture(t, { fetchImpl });
+  await rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  const refreshed = await rpc('template:market-refresh');
+  assert.equal(refreshed.market.items[0].format, 'motion');
+  assert.equal(refreshed.market.items[0].description, '适合知识科普：竖屏独立构图');
+  const installed = await rpc('template:market-install', { id: 'vibe-science-intro' });
+  assert.equal(installed.format, 'motion');
+  assert.equal((await rpc('template:local-list')).templates.length, 1);
+});
+
 function filmPath(root) {
   // The test project parent has exactly one newly created template directory.
   return readdirSync(root).find(name => name.startsWith('Test-'));

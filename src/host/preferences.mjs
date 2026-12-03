@@ -71,8 +71,23 @@ function sanitizeMarket(raw) {
     const id = typeof item?.id === 'string' && TEMPLATE_ID.test(item.id) && !seen.has(item.id) ? item.id : '';
     const sha256 = typeof item?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256) ? item.sha256 : '';
     if (!id || !itemUrl || !sha256 || typeof item.title !== 'string' || !item.title.trim()) return [];
+    const description = typeof item.description === 'string'
+      ? item.description.slice(0, 400)
+      : typeof item.summary === 'string'
+        ? item.summary.slice(0, 400)
+        : '';
+    const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
+    const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
     seen.add(id);
-    return [{ id, title: item.title.slice(0, 80), description: typeof item.description === 'string' ? item.description.slice(0, 400) : '', url: itemUrl, sha256 }];
+    return [{
+      id,
+      title: item.title.slice(0, 80),
+      description,
+      url: itemUrl,
+      sha256,
+      ...(format ? { format } : {}),
+      ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+    }];
   }) : [];
   return { url, refreshedAt, items };
 }

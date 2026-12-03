@@ -2,7 +2,7 @@
 id: template-market-first-release
 reader: 发版人、准备首发模板内容的人
 fact-source: src/film/market-index.mjs、scripts/market-build.mjs、src/studio/template-recipe-rpc.mjs
-checked: 0.22.0
+checked: 0.25.0
 rot-if: 市场索引格式、配方格式或首发模板选择变化
 -->
 

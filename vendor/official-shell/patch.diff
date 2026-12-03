@@ -4010,10 +4010,10 @@ index 0000000..1f0b36a
 +const BUTTON = { padding: '6px 10px', border: '1px solid #777', borderRadius: 6, background: '#34312d', color: '#fff', cursor: 'pointer', font: 'inherit' } as const;
 diff --git a/apps/desktop/shell/LoginGate.tsx b/apps/desktop/shell/LoginGate.tsx
 new file mode 100644
-index 0000000..de9e47b
+index 0000000..b66fc26
 --- /dev/null
 +++ b/apps/desktop/shell/LoginGate.tsx
-@@ -0,0 +1,856 @@
+@@ -0,0 +1,860 @@
 +'use client';
 +
 +/**
@@ -4167,6 +4167,7 @@ index 0000000..de9e47b
 +  const tRef = React.useRef(t);
 +  tRef.current = t;
 +  const [visible, setVisible] = React.useState(false);
++  const [guestAllowed, setGuestAllowed] = React.useState(false);
 +  const [accountPrompt, setAccountPrompt] = React.useState(false);
 +  const [mode, setMode] = React.useState<Mode>('login');
 +  const [account, setAccount] = React.useState('');
@@ -4406,7 +4407,10 @@ index 0000000..de9e47b
 +    const openPreview = () => { setMode('login'); setAccountPrompt(true); setVisible(true); };
 +    const syncGate = () => {
 +      if (isLoginPreview()) { openPreview(); return; }
-+      void rpc('auth:status').then((data: { loggedIn?: boolean }) => setVisible(data?.loggedIn !== true)).catch(() => setVisible(true));
++      void rpc('auth:status').then((data: { loggedIn?: boolean; guestAllowed?: boolean }) => {
++        setGuestAllowed(data?.guestAllowed === true);
++        setVisible(data?.loggedIn !== true);
++      }).catch(() => { setGuestAllowed(false); setVisible(true); });
 +    };
 +    const openAccountLogin = () => { openPreview(); };
 +    syncGate();
@@ -4781,7 +4785,7 @@ index 0000000..de9e47b
 +          <button type="submit" className="lg-go" disabled={busy}>{goLabel}</button>
 +          {accountPrompt ? (
 +            <button type="button" className="lg-go-guest" disabled={busy} onClick={leavePreview}>{t('login.backWorkbench')}</button>
-+          ) : mode === 'login' ? (
++          ) : mode === 'login' && guestAllowed ? (
 +            <button type="button" className="lg-go-guest" disabled={busy} onClick={() => void enterGuest()}>
 +              {t('login.guestEnter')}
 +            </button>
@@ -6140,18 +6144,19 @@ index 7135fa9..6026539 100644
    return merged.index;
  }
 diff --git a/packages/openfilm/studio/ui/src/App.tsx b/packages/openfilm/studio/ui/src/App.tsx
-index e4c854c..99f255c 100644
+index e4c854c..83b3465 100644
 --- a/packages/openfilm/studio/ui/src/App.tsx
 +++ b/packages/openfilm/studio/ui/src/App.tsx
-@@ -14,6 +14,7 @@ import { useT } from './i18n';
+@@ -14,6 +14,8 @@ import { useT } from './i18n';
  import { ProjectPage } from './components/ProjectPage';
  import { BrandLoadingScreen } from './components/BrandLoadingScreen';
  import { ProjectsPopover } from './components/ProjectsLibrary';
 +import { VisionUpgradeNotice } from './components/VisionUpgradeNotice';
++import { No996OnboardingTour } from './components/No996OnboardingTour';
  import { DesktopHome } from './shell/desktop-home';
  import { studioHost } from './lib/host';
  import { go } from './lib/navigate';
-@@ -29,7 +30,7 @@ export function App() {
+@@ -29,7 +31,7 @@ export function App() {
    /* the app's tabs, when Studio is a tab of an app's window */
    const tabs = studioHost?.tabs ?? null;
    /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
@@ -6160,7 +6165,7 @@ index e4c854c..99f255c 100644
  
    /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
    useEffect(() => { sourcesApi.preload(); }, []);
-@@ -43,9 +44,12 @@ export function App() {
+@@ -43,9 +45,12 @@ export function App() {
      }
    }, [librariesOn]);
    const id = projectIn(path);
@@ -6174,7 +6179,7 @@ index e4c854c..99f255c 100644
      window.addEventListener('popstate', onPop);
      /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
      const stop = listen('events', (event) => {
-@@ -61,6 +65,8 @@ export function App() {
+@@ -61,6 +66,8 @@ export function App() {
    const [none, setNone] = useState(false);
    useEffect(() => {
      if (id || tabs) return;
@@ -6183,7 +6188,7 @@ index e4c854c..99f255c 100644
      let alive = true;
      /* the list not read (refused, or no answer in time): the Projects window, which says so and tries again */
      void within(api.projects(), LIST_WAIT_MS).then((projects) => {
-@@ -70,7 +76,7 @@ export function App() {
+@@ -70,7 +77,7 @@ export function App() {
        else setNone(true);
      }, () => { if (alive) setNone(true); });
      return () => { alive = false; setNone(false); };
@@ -6192,12 +6197,12 @@ index e4c854c..99f255c 100644
  
    const page = id ? <ProjectPage key={id} projectId={id} />
      : tabs ? <DesktopHome />
-@@ -80,7 +86,7 @@ export function App() {
+@@ -80,7 +87,7 @@ export function App() {
            <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
          </div>
        );
 -  return <>{page}<ConnectionNotice /><WhatsNew /></>;
-+  return <>{page}<ConnectionNotice /><WhatsNew /><VisionUpgradeNotice /></>;
++  return <>{page}<ConnectionNotice /><WhatsNew /><VisionUpgradeNotice /><No996OnboardingTour /></>;
  }
  
  /**
@@ -6297,7 +6302,7 @@ index 31b852f..a7cab9b 100644
      <div ref={tree} className={styles.tree}>
 diff --git a/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
 new file mode 100644
-index 0000000..314db76
+index 0000000..e19293b
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
 @@ -0,0 +1,659 @@
@@ -6441,7 +6446,7 @@ index 0000000..314db76
 +    : [];
 +  const excerpt = (report.markdown || '').slice(0, 4200);
 +  return [
-+    '请帮我诊断下面这个 No996 Studio / OpenFilm 异常，定位根因并给出修复建议：',
++    '请帮我诊断下面这个不加班剪辑（No996 Studio）异常，定位根因并给出修复建议：',
 +    logDir,
 +    ...focusLines,
 +    excerpt,
@@ -7213,18 +7218,195 @@ index 0000000..53a3402
 +  </div>;
 +}
 \ No newline at end of file
+diff --git a/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
+new file mode 100644
+index 0000000..7a2a51c
+--- /dev/null
++++ b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
+@@ -0,0 +1,169 @@
++import React from 'react';
++import { Sparkles, X, ChevronLeft, ChevronRight, Check } from 'lucide-react';
++import { useLanguage } from '@/i18n';
++
++const REOPEN_EVENT = 'no996-openfilm:reopen-onboarding';
++
++type HostPrefsApi = {
++  get?: () => Promise<{ onboardingCompleted?: boolean }>;
++  set?: (patch: { onboardingCompleted: boolean }) => Promise<unknown>;
++};
++
++function getHostPrefs(): HostPrefsApi | null {
++  const native = (window as unknown as { openfilmNative?: { hostPrefs?: HostPrefsApi } }).openfilmNative;
++  return native?.hostPrefs ?? null;
++}
++
++const STEPS_ZH = [
++  {
++    title: '第 1 步 · 选模板或新建草稿',
++    body: '从「项目 / 模板」入口可直接选用内置片型，或打开「本地模板与分享 → 模板市场」一键导入官网 .motion / .no996-template.zip 模板，也可新建横竖屏空白草稿。',
++  },
++  {
++    title: '第 2 步 · 左侧对话剪辑，右侧实时预览',
++    body: '在左侧对话区直接说出想法、拖入视频/音频素材或要求修改字幕与镜头，右侧画布与多轨时间轴会实时更新，改哪句直接说。',
++  },
++  {
++    title: '第 3 步 · 保存工程与导出成片',
++    body: '编辑完成后可随时保存工程、设计封面并导出横竖屏成片。后续可随时在「设置 → 常规 → 新手引导」重新查看本指引。',
++  },
++];
++
++const STEPS_EN = [
++  {
++    title: 'Step 1 · Pick a Template or Start Blank',
++    body: 'Open Projects / Templates to use built-in styles, import .motion or .no996-template.zip packages from the Template Market, or create a blank 9:16 / 16:9 project.',
++  },
++  {
++    title: 'Step 2 · Edit via Chat & Live Preview',
++    body: 'Describe your video idea, drop clips, or ask to tweak captions and shots in the chat panel on the left—the canvas and multi-track timeline update live.',
++  },
++  {
++    title: 'Step 3 · Save & Export Final Cut',
++    body: 'Save your project, design a cover, and export your final video anytime. You can replay this guide anytime under Settings → General → Onboarding Guide.',
++  },
++];
++
++export function No996OnboardingTour() {
++  const language = useLanguage();
++  const zh = language.toLowerCase().startsWith('zh');
++  const steps = zh ? STEPS_ZH : STEPS_EN;
++
++  const [open, setOpen] = React.useState(false);
++  const [step, setStep] = React.useState(0);
++
++  React.useEffect(() => {
++    let alive = true;
++    const hostPrefs = getHostPrefs();
++    if (hostPrefs?.get) {
++      void hostPrefs.get().then((prefs) => {
++        if (!alive) return;
++        if (prefs && prefs.onboardingCompleted === false) {
++          setStep(0);
++          setOpen(true);
++        }
++      }).catch(() => {});
++    }
++    const onReopen = () => {
++      setStep(0);
++      setOpen(true);
++    };
++    window.addEventListener(REOPEN_EVENT, onReopen);
++    return () => {
++      alive = false;
++      window.removeEventListener(REOPEN_EVENT, onReopen);
++    };
++  }, []);
++
++  const finish = React.useCallback(() => {
++    setOpen(false);
++    const hostPrefs = getHostPrefs();
++    if (hostPrefs?.set) {
++      void hostPrefs.set({ onboardingCompleted: true }).catch(() => {});
++    }
++  }, []);
++
++  if (!open) return null;
++
++  const current = steps[step] ?? steps[0];
++  const isLast = step >= steps.length - 1;
++
++  return (
++    <aside
++      role="dialog"
++      aria-label={zh ? '不加班剪辑新手引导' : 'No996 Studio Onboarding Guide'}
++      data-no996-onboarding-tour=""
++      className="fixed bottom-5 right-5 z-[9980] w-[348px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-4 shadow-[var(--shadow-lg)]"
++    >
++      <div className="flex items-center justify-between gap-2">
++        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
++          <Sparkles size={14} aria-hidden />
++          <span>{zh ? `新手引导 (${step + 1}/${steps.length})` : `Quick Guide (${step + 1}/${steps.length})`}</span>
++        </div>
++        <button
++          type="button"
++          onClick={finish}
++          aria-label={zh ? '关闭引导' : 'Close guide'}
++          className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
++        >
++          <X size={14} />
++        </button>
++      </div>
++
++      <h3 className="mt-2.5 text-[14.5px] font-semibold text-[var(--text)]">{current.title}</h3>
++      <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-muted)]">{current.body}</p>
++
++      <div className="mt-4 flex items-center justify-between gap-2">
++        <div className="flex items-center gap-1.5" aria-hidden="true">
++          {steps.map((_, idx) => (
++            <span
++              key={idx}
++              className={`h-1.5 rounded-full transition-all ${idx === step ? 'w-5 bg-[var(--accent)]' : 'w-1.5 bg-[var(--border)]'}`}
++            />
++          ))}
++        </div>
++
++        <div className="flex items-center gap-1.5">
++          {step > 0 ? (
++            <button
++              type="button"
++              onClick={() => setStep((s) => Math.max(0, s - 1))}
++              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
++            >
++              <ChevronLeft size={13} />
++              {zh ? '上一步' : 'Back'}
++            </button>
++          ) : (
++            <button
++              type="button"
++              onClick={finish}
++              className="rounded-lg px-2.5 py-1 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
++            >
++              {zh ? '跳过' : 'Skip'}
++            </button>
++          )}
++
++          {isLast ? (
++            <button
++              type="button"
++              onClick={finish}
++              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-90"
++            >
++              <Check size={13} />
++              {zh ? '开始创作' : 'Done'}
++            </button>
++          ) : (
++            <button
++              type="button"
++              onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
++              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-90"
++            >
++              {zh ? '下一步' : 'Next'}
++              <ChevronRight size={13} />
++            </button>
++          )}
++        </div>
++      </div>
++    </aside>
++  );
++}
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..77fcdf3
+index 0000000..8104c3b
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,243 @@
 +import React from 'react';
 +import { Download, FolderOpen, RefreshCw, Trash2, Upload } from 'lucide-react';
 +
 +type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
 +type PackTemplate = { id: string; title: string; titleZh: string; description: string; descriptionZh: string };
-+type Market = { url: string; refreshedAt: string; items: Array<{ id: string; title: string; description: string; url: string; sha256: string }> };
++type Market = { url: string; refreshedAt: string; items: Array<{ id: string; title: string; description: string; url: string; sha256: string; format?: 'motion' | 'recipe_zip'; aspect_ratio?: string }> };
++const OFFICIAL_MARKET_URL = 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json';
++const PORTAL_MARKET_URL = 'https://bujiaban.top/video-templates';
 +const button = 'rounded-md border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50';
 +const field = 'w-full rounded-md border border-[var(--border)] bg-[var(--bg-field)] px-2.5 py-1.5 text-sm text-[var(--text)]';
 +const chinese = () => document.documentElement.lang.toLowerCase().startsWith('zh');
@@ -7452,9 +7634,9 @@ index 0000000..77fcdf3
 +      </article>)}</div>
 +      {share ? <div className="space-y-2 rounded-md bg-[var(--bg-field)] p-3 text-xs"><p className="font-medium">{zh ? `分享「${share.title}」` : `Share “${share.title}”`}</p><label className="flex gap-2"><input type="checkbox" disabled={!share.hasBrand} checked={includeBrand} onChange={event => setIncludeBrand(event.target.checked)} />{zh ? '包含本片品牌与 Logo（确认可分发）' : 'Include project brand and logo (confirm redistribution rights)'}</label><label className="flex gap-2"><input type="checkbox" disabled={!share.hasBgm} checked={includeBgm} onChange={event => setIncludeBgm(event.target.checked)} />{zh ? '包含配乐与拍点（确认可分发）' : 'Include music and beats (confirm redistribution rights)'}</label><div className="flex gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void exportTemplate()}>{zh ? '下载 ZIP' : 'Download ZIP'}</button><button type="button" className={button} onClick={() => setShare(undefined)}>{zh ? '取消' : 'Cancel'}</button></div></div> : null}
 +</> : null}
-+      {tab === 'market' ? <details open className="rounded-md border border-[var(--border)] p-3"><summary className="cursor-pointer text-sm font-medium">{zh ? '模板市场（可选）' : 'Template market (optional)'}</summary><div className="mt-3 space-y-2"><p className="text-xs leading-relaxed text-[var(--text-muted)]">{zh ? '地址留空即关闭。刷新只下载索引；安装时校验 SHA-256，且只读取配方数据，不执行 HTML/JS。' : 'Leave blank to disable. Refresh downloads only the index; install verifies SHA-256 and reads recipe data without executing HTML/JS.'}</p><input className={field} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://example.test/no996-index.json" inputMode="url" /><div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void action('market-set', async () => { const result = await rpc<{ market: Market }>('template:market-set', { url: url.trim() }); setMarket(result.market); })}>{zh ? '保存地址' : 'Save address'}</button><button type="button" className={button} disabled={Boolean(busy) || !market?.url} onClick={() => void action('market-refresh', async () => { const result = await rpc<{ market: Market }>('template:market-refresh'); setMarket(result.market); })}>{zh ? '刷新索引' : 'Refresh index'}</button></div>
++      {tab === 'market' ? <details open className="rounded-md border border-[var(--border)] p-3"><summary className="cursor-pointer text-sm font-medium">{zh ? '模板市场（官方 / 自定义）' : 'Template market (official / custom)'}</summary><div className="mt-3 space-y-2"><p className="text-xs leading-relaxed text-[var(--text-muted)]">{zh ? '支持一键连接不加班官方视频模板市场（兼容 .motion 与 .no996-template.zip），也可填写自定义索引地址。安装时自动校验 SHA-256。' : 'Connect to the official No996 template market (.motion & .no996-template.zip) or use a custom index URL. All installs verify SHA-256.'}</p><div className="flex flex-wrap items-center gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void action('market-official', async () => { setUrl(OFFICIAL_MARKET_URL); await rpc<{ market: Market }>('template:market-set', { url: OFFICIAL_MARKET_URL }); const refreshed = await rpc<{ market: Market }>('template:market-refresh'); setMarket(refreshed.market); })}>{zh ? '连接官方模板市场' : 'Connect official market'}</button><a href={PORTAL_MARKET_URL} target="_blank" rel="noreferrer" className={`${button} inline-flex items-center no-underline`}>{zh ? '前往官网浏览模板 ↗' : 'Browse web market ↗'}</a></div><input className={field} value={url} onChange={event => setUrl(event.target.value)} placeholder={OFFICIAL_MARKET_URL} inputMode="url" /><div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void action('market-set', async () => { const result = await rpc<{ market: Market }>('template:market-set', { url: url.trim() }); setMarket(result.market); })}>{zh ? '保存地址' : 'Save address'}</button><button type="button" className={button} disabled={Boolean(busy) || !market?.url} onClick={() => void action('market-refresh', async () => { const result = await rpc<{ market: Market }>('template:market-refresh'); setMarket(result.market); })}>{zh ? '刷新索引' : 'Refresh index'}</button></div>
 +        {market?.refreshedAt ? <p className="text-xs text-[var(--text-muted)]">{zh ? '最近刷新' : 'Last refreshed'}: {new Date(market.refreshedAt).toLocaleString()}</p> : null}
-+        {market?.items.map(item => <div key={item.id} className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs"><div className="min-w-0"><b className="block truncate">{item.title}</b><span className="text-[var(--text-muted)]">{item.description}</span></div><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void action(`market-${item.id}`, async () => { await rpc('template:market-install', { id: item.id }); await refresh(); })}>{zh ? '安装到本地' : 'Install locally'}</button></div>)}
++        {market?.items.map(item => <div key={item.id} className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs"><div className="min-w-0"><div className="flex items-center gap-1.5"><b className="truncate">{item.title}</b>{item.format ? <span className="rounded bg-[var(--bg-field)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">{item.format === 'motion' ? '.motion' : '.zip'}</span> : null}{item.aspect_ratio ? <span className="rounded bg-[var(--bg-field)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">{item.aspect_ratio}</span> : null}</div><span className="text-[var(--text-muted)]">{item.description}</span></div><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void action(`market-${item.id}`, async () => { await rpc('template:market-install', { id: item.id }); await refresh(); })}>{zh ? '安装到本地' : 'Install locally'}</button></div>)}
 +      </div></details> : null}
 +      <p className="text-xs leading-relaxed text-[var(--text-muted)]">{zh ? '教程：项目标题菜单 → 另存为本地模板 → 选镜头 → 保存；需要给别人时，再单独导出分享 ZIP。' : 'Tutorial: Project title menu → Save as local template → choose scenes → save. Export a separate share ZIP when needed.'}</p>
 +    </div> : null}
@@ -9295,7 +9477,7 @@ index 0000000..43dca35
 +}
 \ No newline at end of file
 diff --git a/packages/openfilm/studio/ui/src/components/settings/LocalModels.tsx b/packages/openfilm/studio/ui/src/components/settings/LocalModels.tsx
-index d52a20d..9aa8f5b 100644
+index d52a20d..99f323e 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/LocalModels.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/LocalModels.tsx
 @@ -10,6 +10,8 @@ import React from 'react';
@@ -9347,7 +9529,7 @@ index d52a20d..9aa8f5b 100644
 +              {([
 +                ['all', '全部'],
 +                ['managed_download', '工作台管理'],
-+                ['openfilm_library', 'OpenFilm 缓存'],
++                ['openfilm_library', '不加班剪辑缓存'],
 +              ] as const).map(([key, label]) => (
 +                <button
 +                  key={key}
@@ -9580,7 +9762,7 @@ index af7c66a..b2d522d 100644
    );
  }
 diff --git a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
-index 1253d58..e259f57 100644
+index 1253d58..6d9284a 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 @@ -6,21 +6,20 @@
@@ -9667,15 +9849,23 @@ index 1253d58..e259f57 100644
          </>
        )}>
        {/* one column in the middle of whatever room the window gives */}
-@@ -135,6 +129,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
-         {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
+@@ -132,23 +126,32 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+             {t('settings.storage.group')}
+           </span>
+         ) : showing ? nameOf(showing) : undefined}>
+-        {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
++        {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} onClose={onClose} />)}
          {showing === 'agents' && <AgentsSection />}
          {showing === 'models' && <ModelsSection />}
 +        {showing === 'extensions' && <ExtensionsSection />}
          {showing === 'developer' && <DeveloperSection />}
        </LargeDialogPage>
      </LargeDialog>
-@@ -145,10 +140,18 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+   );
+ }
+ 
+-function GeneralSection({ onStorage }: { onStorage: () => void }) {
++function GeneralSection({ onStorage, onClose }: { onStorage: () => void; onClose: () => void }) {
    const t = useT();
    const [mode, setMode] = useThemeMode();
    const [language, setLanguage] = useLanguageChoice();
@@ -9695,7 +9885,30 @@ index 1253d58..e259f57 100644
        <SettingsGroup title={t('settings.appearance.group')}>
          <SettingsItem
            title={t('settings.appearance.theme')}
-@@ -188,7 +191,7 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+@@ -183,12 +186,30 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+           )}
+         />
+       </SettingsGroup>
++      <SettingsGroup title={zh ? '新手引导' : 'Onboarding guide'}>
++        <SettingsItem
++          title={zh ? '使用引导' : 'Quick start tour'}
++          description={zh ? '分步查看模板导入、对话剪辑与导出成片流程' : 'Replay the 3-step guide for templates, chat editing, and export'}
++          control={(
++            <button
++              type="button"
++              onClick={() => {
++                onClose();
++                window.dispatchEvent(new Event('no996-openfilm:reopen-onboarding'));
++              }}
++              className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
++            >
++              {zh ? '重新查看引导' : 'Replay guide'}
++            </button>
++          )}
++        />
++      </SettingsGroup>
+       {/* what OpenFilm takes on this computer, and where its projects live: one row, its page a click away */}
+       <SettingsGroup title={t('settings.storage.group')}>
          <StorageEntry onOpen={onStorage} />
        </SettingsGroup>
        {studioHost?.notifications ? <NotificationsGroup /> : null}
@@ -9704,7 +9917,7 @@ index 1253d58..e259f57 100644
      </SettingsPage>
    );
  }
-@@ -216,148 +219,25 @@ function NotificationsGroup() {
+@@ -216,148 +237,25 @@ function NotificationsGroup() {
  }
  
  /**

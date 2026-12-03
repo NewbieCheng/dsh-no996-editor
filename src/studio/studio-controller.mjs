@@ -172,8 +172,13 @@ export function createStudioController(ctx, createProxy, {
   let lastHealthRunning;
   // The one live view of DSH's durable archive set. Optional: a profile without
   // the Workspace registry reports `available: false` instead of guessing.
+  const releaseBuild = isReleasePackage();
+  const guestAllowed = !releaseBuild && process.env.NO996_OPENFILM_ALLOW_GUEST === '1';
   const archive = createArchiveWatcher(ctx);
-  const workbenchAuth = providedAuth || createWorkbenchAuth({ dev: process.env.NO996_OPENFILM_DEV === '1' });
+  const workbenchAuth = providedAuth || createWorkbenchAuth({
+    dev: !releaseBuild && process.env.NO996_OPENFILM_DEV === '1',
+    allowGuest: guestAllowed,
+  });
   let walletDirtyAt = 0;
   const markWalletDirty = () => { walletDirtyAt = Date.now(); };
   registerWalletDirtyListener?.(markWalletDirty);
@@ -259,7 +264,6 @@ export function createStudioController(ctx, createProxy, {
   // `dsh-app://app`. Standalone browser portal (`src/dev/dev-browser-portal.mjs`)
   // is physically omitted from release `.tgz` builds and refused whenever
   // `isReleasePackage()` is true, even if dev env vars are set.
-  const releaseBuild = isReleasePackage();
   const devEnvRequested = process.env.NO996_OPENFILM_DEV === '1'
     || process.env.NO996_OPENFILM_DEV_HMR === '1'
     || process.env.NO996_OPENFILM_DEBUG_EDITOR === '1'
@@ -642,6 +646,7 @@ export function createStudioController(ctx, createProxy, {
           loggedIn: status.loggedIn === true,
           dev: status.dev === true,
           guest,
+          guestAllowed: status.guestAllowed === true,
           account: typeof status.account === 'string' ? status.account : '',
           displayName: typeof status.displayName === 'string' ? status.displayName : '',
           // Chip uses cached available points (permanent + period). Fresh pull is account:balance.

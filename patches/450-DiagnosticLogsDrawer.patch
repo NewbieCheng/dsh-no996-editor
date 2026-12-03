@@ -1,6 +1,6 @@
 diff --git a/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
 new file mode 100644
-index 0000000..314db76
+index 0000000..e19293b
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
 @@ -0,0 +1,659 @@
@@ -144,7 +144,7 @@ index 0000000..314db76
 +    : [];
 +  const excerpt = (report.markdown || '').slice(0, 4200);
 +  return [
-+    '请帮我诊断下面这个 No996 Studio / OpenFilm 异常，定位根因并给出修复建议：',
++    '请帮我诊断下面这个不加班剪辑（No996 Studio）异常，定位根因并给出修复建议：',
 +    logDir,
 +    ...focusLines,
 +    excerpt,

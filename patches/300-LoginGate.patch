@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/shell/LoginGate.tsx b/apps/desktop/shell/LoginGate.tsx
 new file mode 100644
-index 0000000..de9e47b
+index 0000000..b66fc26
 --- /dev/null
 +++ b/apps/desktop/shell/LoginGate.tsx
-@@ -0,0 +1,856 @@
+@@ -0,0 +1,860 @@
 +'use client';
 +
 +/**
@@ -157,6 +157,7 @@ index 0000000..de9e47b
 +  const tRef = React.useRef(t);
 +  tRef.current = t;
 +  const [visible, setVisible] = React.useState(false);
++  const [guestAllowed, setGuestAllowed] = React.useState(false);
 +  const [accountPrompt, setAccountPrompt] = React.useState(false);
 +  const [mode, setMode] = React.useState<Mode>('login');
 +  const [account, setAccount] = React.useState('');
@@ -396,7 +397,10 @@ index 0000000..de9e47b
 +    const openPreview = () => { setMode('login'); setAccountPrompt(true); setVisible(true); };
 +    const syncGate = () => {
 +      if (isLoginPreview()) { openPreview(); return; }
-+      void rpc('auth:status').then((data: { loggedIn?: boolean }) => setVisible(data?.loggedIn !== true)).catch(() => setVisible(true));
++      void rpc('auth:status').then((data: { loggedIn?: boolean; guestAllowed?: boolean }) => {
++        setGuestAllowed(data?.guestAllowed === true);
++        setVisible(data?.loggedIn !== true);
++      }).catch(() => { setGuestAllowed(false); setVisible(true); });
 +    };
 +    const openAccountLogin = () => { openPreview(); };
 +    syncGate();
@@ -771,7 +775,7 @@ index 0000000..de9e47b
 +          <button type="submit" className="lg-go" disabled={busy}>{goLabel}</button>
 +          {accountPrompt ? (
 +            <button type="button" className="lg-go-guest" disabled={busy} onClick={leavePreview}>{t('login.backWorkbench')}</button>
-+          ) : mode === 'login' ? (
++          ) : mode === 'login' && guestAllowed ? (
 +            <button type="button" className="lg-go-guest" disabled={busy} onClick={() => void enterGuest()}>
 +              {t('login.guestEnter')}
 +            </button>

@@ -2,7 +2,7 @@
 id: template-extensions-plan
 reader: 产品负责人、实现视频创作的开发者与后续编码 Agent
 fact-source: https://motiongit.com/（1.0.0-rc.1 候选规范页面）、src/film/template-recipe.mjs、src/film/template-analysis.mjs、src/studio/template-recipe-rpc.mjs、patches/series.json
-checked: 0.22.0
+checked: 0.25.0
 rot-if: .motion 规范版本、配方格式、开屏引导的壳实现变化
 -->
 

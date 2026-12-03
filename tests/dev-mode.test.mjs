@@ -81,7 +81,8 @@ test('the environment check is source now, and nothing probes on load', () => {
 
 test('controller enables dig only from the explicit environment flag', () => {
   const source = readFileSync(join(root, 'src', 'studio', 'studio-controller.mjs'), 'utf8');
-  assert.match(source, /createWorkbenchAuth\(\{ dev: process\.env\.NO996_OPENFILM_DEV === '1' \}\)/);
+  assert.match(source, /const guestAllowed = !releaseBuild && process\.env\.NO996_OPENFILM_ALLOW_GUEST === '1';/);
+  assert.match(source, /createWorkbenchAuth\(\{\s*dev: !releaseBuild && process\.env\.NO996_OPENFILM_DEV === '1',\s*allowGuest: guestAllowed,\s*\}\)/);
   assert.match(source, /dev: status\.dev === true/);
   assert.match(source, /action\.action === 'captcha'/);
 });

@@ -1,0 +1,39 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectsView.tsx b/packages/openfilm/studio/ui/src/components/ProjectsView.tsx
+index f2fb5a4..ad2e195 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectsView.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectsView.tsx
+@@ -85,7 +85,7 @@ export function ProjectsView({
+   display,
+   onDisplay,
+   navigation, onBin,
+-  firstStarts, barEnd, onFolder,
++  firstStarts, barEnd, onFolder, localTemplates,
+ }: {
+   /** the folder looked at now (null: the top level), told as it changes (the sidebar pages' history) */
+   onFolder?: (folderId: string | null) => void;
+@@ -130,6 +130,8 @@ export function ProjectsView({
+   onMoveToFolder: (projectId: string, folderId: string | null) => void;
+   /** a folder into another (null: the top level) */
+   onMoveFolder: (folderId: string, parentId: string | null) => void;
++  /** The embedded host may offer its own local templates, independent of Community. */
++  localTemplates?: React.ReactNode;
+   /** false: another place of the window is shown (the examples, the library), and the projects wait as they were */
+   shown?: boolean;
+   display: ResourceView;
+@@ -389,7 +391,7 @@ export function ProjectsView({
+     { id: 'import', icon: <FolderOpen size={14} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
+     { id: 'github', icon: <Github size={14} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
+     /* the desktop's page: an example film to start from, in the Community */
+-    ...(inPage ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
++    ...(inPage && !localTemplates ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
+     ...(inPage && display !== 'list' ? [{ id: 'sep-size', separator: true } as const, { id: 'size', icon: <LayoutGrid size={14} />, label: t('resourceCenter.view'),
+       submenu: TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) }] : []),
+     { id: 'sep', separator: true },
+@@ -907,6 +909,7 @@ export function ProjectsView({
+                 />
+               </div>
+             ) : null}
++            {localTemplates ? <div className="px-5 pb-5">{localTemplates}</div> : null}
+             {marquee ? <div className={styles.marquee} style={marquee} /> : null}
+           </div>
+           {inPage ? null : <footer className={styles.status} aria-live="polite">

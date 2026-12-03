@@ -1,0 +1,188 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
+index 0af767c..133add0 100644
+--- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
++++ b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
+@@ -1,3 +1,14 @@
++
++function No996ComponentButton() {
++  const hasUpdate = React.useSyncExternalStore(subscribeNo996Updates, () => Boolean((window as Window & { no996UpdateAvailable?: boolean }).no996UpdateAvailable));
++  const zh = document.documentElement.lang.startsWith('zh');
++  return <button type="button" data-no996-components-trigger="" className="rounded px-2 py-1 text-xs hover:bg-[var(--bg-hover)]" onClick={() => window.dispatchEvent(new Event('no996:components'))}>{zh ? '更新与组件' : 'Updates and components'}{hasUpdate ? <span className="ml-1 font-semibold" data-no996-update-available="">{zh ? '有更新' : 'Update available'}</span> : null}</button>;
++}
++function subscribeNo996Updates(listener: () => void) {
++  window.addEventListener('no996:update-status', listener);
++  return () => window.removeEventListener('no996:update-status', listener);
++}
++
+ /**
+  * The page's top bar, and the windows of the page's own that are opened from it: the shell draws them whichever
+  * workbench is shown, and with none. On the bar: the app's menu (Settings in it), the app's tabs or the project's
+@@ -15,7 +26,7 @@
+  */
+ import * as React from 'react';
+ import { createPortal } from 'react-dom';
+-import { MonitorDown, Puzzle, Settings } from 'lucide-react';
++import { CopyPlus, MonitorDown, Puzzle, Settings } from 'lucide-react';
+ import { api, type ProjectRead } from '@/api';
+ import { useT } from '@/i18n';
+ import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
+@@ -38,11 +49,13 @@ import { SidebarEdge } from '@/components/SidebarEdge';
+ import { SideSteps } from '@/components/SidePage';
+ import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
+ import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
+-import { ModeSwitcher } from '@/components/ModeSwitcher';
+ import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
+ import { closePluginSettings, openPluginSettings, usePluginSettingsOpen } from '@/lib/plugin-settings';
+ import { useWorkbenchGuide, WorkbenchGuide } from '@/components/WorkbenchGuide';
+ import { ProjectsPopover } from '@/components/ProjectsLibrary';
++import { No996TemplateRecipe } from '@/components/No996TemplateRecipe';
++import { TemplateStartDialog } from '@/components/TemplateStartDialog';
++import { WorkbenchAccountControls } from '@/components/WorkbenchAccount';
+ import { ProjectTabs } from '@/components/ProjectTabs';
+ import tabStyles from '@/components/ProjectTabs.module.css';
+ import { ProjectTitle } from '@/components/ProjectTitle';
+@@ -75,13 +88,15 @@ export function usePageWindows(loaded: ProjectRead | null) {
+   const [projectsOpen, setProjectsOpen] = React.useState(false);
+   const [settingsOpen, setSettingsOpen] = useSettings();
+   const [desktopOpen, setDesktopOpen] = React.useState(false);
++  /* 「选择模板」: the examples/templates chooser the chat's "Start from an example" opens (no Community in this build) */
++  const [templateStartOpen, setTemplateStartOpen] = React.useState(false);
+   /* Studio in a browser has no Community: every way into it says what the desktop app adds (lib/plugins-window) */
+   React.useEffect(() => {
+     if (studioHost) return undefined;
+     setDesktopOffer(() => setDesktopOpen(true));
+     return () => setDesktopOffer(null);
+   }, []);
+-  return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, desktopOpen, setDesktopOpen };
++  return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, desktopOpen, setDesktopOpen, templateStartOpen, setTemplateStartOpen };
+ }
+ 
+ /** The top bar, in the page's grid before the workbench's element: drawn once the project was read. */
+@@ -96,6 +111,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+   const bar = useWiring('topBar')?.topBar;
+   const {
+     projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen, desktopOpen, setDesktopOpen,
++    templateStartOpen, setTemplateStartOpen,
+     nowShown, showWorkbench, benchPlugins, pickBench, toggleBench,
+     /* the page's panels are being rearranged (shell/layout): the workbench shown stays the one it is meanwhile */
+     layoutEditing,
+@@ -122,6 +138,8 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+   }, []);
+   const [renaming, setRenaming] = React.useState(false);
+   const [titleDraft, setTitleDraft] = React.useState('');
++  const [saveTemplateOpen, setSaveTemplateOpen] = React.useState(false);
++  React.useEffect(() => { setSaveTemplateOpen(false); }, [projectId]);
+   const picking = frame.newWorkbenchTab === 'active';
+   /* the workbench shown, as its manifest says (src/plugins.mjs placingOf): Version history where it says `history`; the
+      layout menu draws nothing for one whose layout is fixed */
+@@ -173,6 +191,9 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+       </button>
+     </Tooltip>
+   ) : null;
++  const isNo996 = Boolean((window as unknown as { openfilmNative?: { hostPrefs?: unknown } }).openfilmNative?.hostPrefs);
++  const saveTemplateLabel = document.documentElement.lang.toLowerCase().startsWith('zh') ? '另存为本地模板' : 'Save as local template';
++  const saveTemplateButton = isNo996 ? <Tooltip label={saveTemplateLabel} side="bottom"><button type="button" data-no996-save-template aria-label={saveTemplateLabel} aria-haspopup="dialog" disabled={layoutEditing} onClick={() => setSaveTemplateOpen(true)} className={TOP_BTN}><CopyPlus size={16} /></button></Tooltip> : null;
+   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
+     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
+     facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
+@@ -180,6 +201,8 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+     onAll={() => setProjectsOpen(true)} />;
+   const appButton = <AppMenu onSettings={setSettingsOpen} />;
+   const dialogs = <>
++    {saveTemplateOpen ? <No996TemplateRecipe key={projectId} projectId={projectId} projectName={title} onClose={() => setSaveTemplateOpen(false)} /> : null}
++    {templateStartOpen ? <TemplateStartDialog onClose={() => setTemplateStartOpen(false)} /> : null}
+     {history.over}
+     {settingsPlugin ? <PluginSettingsDialog key={settingsPlugin.id} plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
+     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
+@@ -192,11 +215,14 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+           onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
+           onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
+         <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
++          {saveTemplateButton}
+           {fullscreenButton}
+           {!picking && layoutButton}
+           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
+           {historyButton}
+           {!picking && <>{bar?.tools}{pluginSettingsButton}<PluginTools /></>}
++          {/* NO996: the workbench account chip and the diagnostics (Bug) button, as the browser's bar has them */}
++          <WorkbenchAccountControls onSettings={setSettingsOpen} />
+         </div>
+       </DesktopHeader>
+       {dialogs}
+@@ -228,24 +254,19 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+       </div>
+       <div className="min-w-0 flex-1" />
+       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
++        {saveTemplateButton}
+         {fullscreenButton}
+         {layoutButton}
+         {historyButton}
++        {/* NO996: workbench account chip sits with the bar's other buttons. */}
++        <WorkbenchAccountControls onSettings={setSettingsOpen} />
+         {/* the workbench's own: for the edit its export (the canvas has its own bars) */}
+         {bar?.tools}
+         {/* the shown plugin's own settings, beside its buttons */}
+         {pluginSettingsButton}
+         {/* the buttons plugins put on the bar (openfilm/studio topBar) */}
+         <PluginTools />
+-        {/* the workbench in the panes' place: with more than two, the one shown by its name, opening the menu of them;
+-            with two (the edit and the canvas), the one shown, and a click for the other */}
+-        {pickBench && nowShown ? <ModeSwitcher now={nowShown} plugins={benchPlugins} onPick={showWorkbench} onGuide={guide.open} disabled={layoutEditing} />
+-          : toggleBench && nowShown && shownPlugin && otherPlugin ? <Tooltip label={t('canvas.switchTo').replace('{name}', words(otherPlugin).title)} action="work-mode" side="bottom">
+-          <button type="button" aria-label={t('canvas.switchTo').replace('{name}', words(otherPlugin).title)} data-work-mode={nowShown} disabled={layoutEditing} onClick={() => showWorkbench(otherPlugin.workbench!)}
+-            className="flex h-[26px] shrink-0 items-center rounded-md bg-[var(--bg-hover)] px-2.5 text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--bg-pressed)]">
+-            {words(shownPlugin).title}
+-          </button>
+-        </Tooltip> : null}
++        {/* 不加班工作台：只要剪辑，不做剪辑/画布切换。 */}
+       </div>
+       <div aria-hidden className="shrink-0 self-stretch" style={{ width: 'var(--titlebar-right-x)' }} />
+     </div>
+@@ -314,6 +335,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+   const pluginsWindow = usePluginsWindow();
+   const community = pluginsWindow.open;
+   const [library, setLibrary] = React.useState(false);
++  const [templateLauncher, setTemplateLauncher] = React.useState(false);
+   /* the project whose archived conversations are shown (its More's Archived), or none */
+   const [chatsOf, setChatsOf] = React.useState<string | null>(null);
+   /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
+@@ -370,12 +392,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+     if (!home && page === null && frame.projectId && session !== undefined) sideHistory.here({ page: 'chat', project: frame.projectId, session });
+   }, [home, page, frame.projectId, session]);
+   /* the person's Community page read as the window opens: it is there at once when they open it */
+-  React.useEffect(() => { prefetchOwnProfile(); }, []);
++  React.useEffect(() => { if (!studioHost?.no996) prefetchOwnProfile(); }, []);
+   /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window; ⌘[ and ⌘] back and on (as Codex
+      and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
+   const [searching, setSearching] = React.useState(false);
+   const toggleSidebar = React.useRef(() => {});
+-  toggleSidebar.current = frame.layoutEditing ? () => {} : sidebar.toggle;
++  toggleSidebar.current = frame.layoutEditing || studioHost?.no996 ? () => {} : sidebar.toggle;
+   React.useEffect(() => {
+     const press = (event: KeyboardEvent) => {
+       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+@@ -390,6 +412,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+     return () => window.removeEventListener('keydown', press);
+   }, []);
+   const newProject = async () => {
++    if (studioHost?.no996) { setTemplateLauncher(true); return; }
+     try {
+       const project = await api.newProject(t('project.untitled'));
+       showPage(null);
+@@ -474,7 +497,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
+       <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
+         onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
+-        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
++        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} />{studioHost?.no996 ? <No996ComponentButton /> : <NotificationsButton />}</>} />
+       {/* the sidebar's top drags the window, as the rest of the bar does */}
+       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
+       {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
+@@ -507,6 +530,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+       onOpenProject={id => { showPage(null); if (id !== frame.projectId) openProject(id); }}
+       onOpenChat={(id, session) => { showPage(null); void navigation.open(id, session); }}
+       onNewChat={newChat} onNewProject={() => void newProject()} onPage={showPage} />
++    {templateLauncher ? <TemplateStartDialog onClose={() => setTemplateLauncher(false)} onCreated={id => { showPage(null); openProject(id); }} /> : null}
+   </>;
+ }
+ 

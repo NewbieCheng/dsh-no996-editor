@@ -65,6 +65,8 @@ export function createWorkbenchAuth({
   // the auth file, and never calls the workbench: a real session and a dev session
   // must be distinguishable at a glance, so nobody mistakes one for the other.
   dev = process.env.NO996_OPENFILM_DEV === '1',
+  // Release builds pass allowGuest: false so guest mode cannot be enabled by env or RPC.
+  allowGuest = true,
 } = {}) {
   const base = normalizeBase(baseUrl);
   const file = authFilePath(home);
@@ -186,6 +188,10 @@ export function createWorkbenchAuth({
     try {
       return await workbench(path, { ...options, token });
     } catch (error) {
+      if (error?.code === 'AUTH_ACCOUNT_EXPIRED') {
+        await persist(null);
+        throw error;
+      }
       if (error?.status === 401 && session?.refreshToken) {
         const refreshed = await refresh();
         if (refreshed?.accessToken) {
@@ -224,6 +230,7 @@ export function createWorkbenchAuth({
     return {
       loggedIn: true,
       dev: true,
+      guestAllowed: allowGuest === true,
       baseUrl: 'dev',
       userId: 0,
       account: 'dev@local',
@@ -236,6 +243,7 @@ export function createWorkbenchAuth({
     return {
       loggedIn: true,
       guest: true,
+      guestAllowed: allowGuest === true,
       baseUrl: 'guest',
       userId: 0,
       account: 'guest@local',
@@ -258,10 +266,11 @@ export function createWorkbenchAuth({
 
   function statusSnapshot() {
     if (!session?.refreshToken) {
-      return { loggedIn: false, baseUrl: base };
+      return { loggedIn: false, guestAllowed: allowGuest === true, baseUrl: base };
     }
     return {
       loggedIn: true,
+      guestAllowed: allowGuest === true,
       baseUrl: base,
       userId: session.userId || 0,
       account: session.account || '',
@@ -273,6 +282,7 @@ export function createWorkbenchAuth({
   const apiMethods = {
     baseUrl: base,
     dev,
+    allowGuest: allowGuest === true,
     get guest() { return guest === true; },
     async status() {
       if (dev) return devSnapshot();
@@ -291,6 +301,9 @@ export function createWorkbenchAuth({
     /** Enter a no-token guest session (Host memory only). No workbench call. */
     async enterGuest() {
       if (dev) return devSnapshot();
+      if (!allowGuest) {
+        throw publicError('GUEST_DISABLED', '游客模式已在正式版关闭，请登录账号使用', 403);
+      }
       await load();
       // A real session already opens the workbench; do not mask it with guest.
       if (session?.refreshToken) return statusSnapshot();

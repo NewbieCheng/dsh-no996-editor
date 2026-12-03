@@ -1,6 +1,6 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/no996-native-models.ts b/packages/openfilm/studio/ui/src/lib/no996-native-models.ts
 new file mode 100644
-index 0000000..6112e54
+index 0000000..a7cd8f4
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/lib/no996-native-models.ts
 @@ -0,0 +1,213 @@
@@ -217,3 +217,4 @@ index 0000000..6112e54
 +
 +  return { catalog, busy, error, setError, refresh, runAction };
 +}
+\ No newline at end of file

@@ -78,6 +78,7 @@ function main() {
     "packages/openfilm/studio/ui/src/App.tsx",
     "packages/openfilm/studio/ui/src/components/No996Brand.tsx",
     "packages/openfilm/studio/ui/src/components/VisionUpgradeNotice.tsx",
+    "packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx",
     "packages/openfilm/studio/ui/src/components/settings/ExtensionsSection.tsx",
     "packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx",
     "packages/openfilm/studio/ui/src/components/settings/LocalModels.tsx",

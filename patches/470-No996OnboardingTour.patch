@@ -1,0 +1,175 @@
+diff --git a/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
+new file mode 100644
+index 0000000..7a2a51c
+--- /dev/null
++++ b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
+@@ -0,0 +1,169 @@
++import React from 'react';
++import { Sparkles, X, ChevronLeft, ChevronRight, Check } from 'lucide-react';
++import { useLanguage } from '@/i18n';
++
++const REOPEN_EVENT = 'no996-openfilm:reopen-onboarding';
++
++type HostPrefsApi = {
++  get?: () => Promise<{ onboardingCompleted?: boolean }>;
++  set?: (patch: { onboardingCompleted: boolean }) => Promise<unknown>;
++};
++
++function getHostPrefs(): HostPrefsApi | null {
++  const native = (window as unknown as { openfilmNative?: { hostPrefs?: HostPrefsApi } }).openfilmNative;
++  return native?.hostPrefs ?? null;
++}
++
++const STEPS_ZH = [
++  {
++    title: '第 1 步 · 选模板或新建草稿',
++    body: '从「项目 / 模板」入口可直接选用内置片型，或打开「本地模板与分享 → 模板市场」一键导入官网 .motion / .no996-template.zip 模板，也可新建横竖屏空白草稿。',
++  },
++  {
++    title: '第 2 步 · 左侧对话剪辑，右侧实时预览',
++    body: '在左侧对话区直接说出想法、拖入视频/音频素材或要求修改字幕与镜头，右侧画布与多轨时间轴会实时更新，改哪句直接说。',
++  },
++  {
++    title: '第 3 步 · 保存工程与导出成片',
++    body: '编辑完成后可随时保存工程、设计封面并导出横竖屏成片。后续可随时在「设置 → 常规 → 新手引导」重新查看本指引。',
++  },
++];
++
++const STEPS_EN = [
++  {
++    title: 'Step 1 · Pick a Template or Start Blank',
++    body: 'Open Projects / Templates to use built-in styles, import .motion or .no996-template.zip packages from the Template Market, or create a blank 9:16 / 16:9 project.',
++  },
++  {
++    title: 'Step 2 · Edit via Chat & Live Preview',
++    body: 'Describe your video idea, drop clips, or ask to tweak captions and shots in the chat panel on the left—the canvas and multi-track timeline update live.',
++  },
++  {
++    title: 'Step 3 · Save & Export Final Cut',
++    body: 'Save your project, design a cover, and export your final video anytime. You can replay this guide anytime under Settings → General → Onboarding Guide.',
++  },
++];
++
++export function No996OnboardingTour() {
++  const language = useLanguage();
++  const zh = language.toLowerCase().startsWith('zh');
++  const steps = zh ? STEPS_ZH : STEPS_EN;
++
++  const [open, setOpen] = React.useState(false);
++  const [step, setStep] = React.useState(0);
++
++  React.useEffect(() => {
++    let alive = true;
++    const hostPrefs = getHostPrefs();
++    if (hostPrefs?.get) {
++      void hostPrefs.get().then((prefs) => {
++        if (!alive) return;
++        if (prefs && prefs.onboardingCompleted === false) {
++          setStep(0);
++          setOpen(true);
++        }
++      }).catch(() => {});
++    }
++    const onReopen = () => {
++      setStep(0);
++      setOpen(true);
++    };
++    window.addEventListener(REOPEN_EVENT, onReopen);
++    return () => {
++      alive = false;
++      window.removeEventListener(REOPEN_EVENT, onReopen);
++    };
++  }, []);
++
++  const finish = React.useCallback(() => {
++    setOpen(false);
++    const hostPrefs = getHostPrefs();
++    if (hostPrefs?.set) {
++      void hostPrefs.set({ onboardingCompleted: true }).catch(() => {});
++    }
++  }, []);
++
++  if (!open) return null;
++
++  const current = steps[step] ?? steps[0];
++  const isLast = step >= steps.length - 1;
++
++  return (
++    <aside
++      role="dialog"
++      aria-label={zh ? '不加班剪辑新手引导' : 'No996 Studio Onboarding Guide'}
++      data-no996-onboarding-tour=""
++      className="fixed bottom-5 right-5 z-[9980] w-[348px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-4 shadow-[var(--shadow-lg)]"
++    >
++      <div className="flex items-center justify-between gap-2">
++        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
++          <Sparkles size={14} aria-hidden />
++          <span>{zh ? `新手引导 (${step + 1}/${steps.length})` : `Quick Guide (${step + 1}/${steps.length})`}</span>
++        </div>
++        <button
++          type="button"
++          onClick={finish}
++          aria-label={zh ? '关闭引导' : 'Close guide'}
++          className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
++        >
++          <X size={14} />
++        </button>
++      </div>
++
++      <h3 className="mt-2.5 text-[14.5px] font-semibold text-[var(--text)]">{current.title}</h3>
++      <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-muted)]">{current.body}</p>
++
++      <div className="mt-4 flex items-center justify-between gap-2">
++        <div className="flex items-center gap-1.5" aria-hidden="true">
++          {steps.map((_, idx) => (
++            <span
++              key={idx}
++              className={`h-1.5 rounded-full transition-all ${idx === step ? 'w-5 bg-[var(--accent)]' : 'w-1.5 bg-[var(--border)]'}`}
++            />
++          ))}
++        </div>
++
++        <div className="flex items-center gap-1.5">
++          {step > 0 ? (
++            <button
++              type="button"
++              onClick={() => setStep((s) => Math.max(0, s - 1))}
++              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
++            >
++              <ChevronLeft size={13} />
++              {zh ? '上一步' : 'Back'}
++            </button>
++          ) : (
++            <button
++              type="button"
++              onClick={finish}
++              className="rounded-lg px-2.5 py-1 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
++            >
++              {zh ? '跳过' : 'Skip'}
++            </button>
++          )}
++
++          {isLast ? (
++            <button
++              type="button"
++              onClick={finish}
++              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-90"
++            >
++              <Check size={13} />
++              {zh ? '开始创作' : 'Done'}
++            </button>
++          ) : (
++            <button
++              type="button"
++              onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
++              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-90"
++            >
++              {zh ? '下一步' : 'Next'}
++              <ChevronRight size={13} />
++            </button>
++          )}
++        </div>
++      </div>
++    </aside>
++  );
++}

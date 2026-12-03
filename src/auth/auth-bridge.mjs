@@ -41,6 +41,7 @@ function publicStatus(result) {
     ...(typeof result.expiresAt === 'string' ? { expiresAt: result.expiresAt } : {}),
     ...(result.dev === true ? { dev: true } : {}),
     ...(result.guest === true ? { guest: true } : {}),
+    ...(typeof result.guestAllowed === 'boolean' ? { guestAllowed: result.guestAllowed } : {}),
     ...(result.ok === true ? { ok: true } : {}),
   };
 }
