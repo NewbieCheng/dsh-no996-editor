@@ -70,8 +70,18 @@ export function createOfficialChatRpc(store, agent, options = {}) {
       if (channel === 'chat:starters' && exact(payload, ['projectId'])) {
         if (!starters) throw failure();
         const ids = await starters(payload.projectId);
-        if (!Array.isArray(ids) || ids.length === 0 || ids.length > 4 || ids.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9-]{2,63}$/.test(id))) throw failure();
+        if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5 || ids.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9-]{2,63}$/.test(id))) throw failure();
         return { ids };
+      }
+      if (channel === 'chat:navigation' && exact(payload, ['projectId'])) {
+        const current = await inspect(payload.projectId);
+        if (current.archived) return { sessions: [], last: null, archived: true };
+        const loaded = await store.load(payload.projectId);
+        const sessions = loaded.sessions.filter(row => row.archived !== true && typeof row.title === 'string').slice(0, 500).map(row => ({
+          id: row.id, title: row.title.slice(0, 200), pinned: row.pinned === true, unread: row.unread === true,
+          ...(typeof row.updatedAt === 'string' && row.updatedAt.length <= 40 ? { updatedAt: row.updatedAt } : {}),
+        }));
+        return { sessions, last: sessions.some(row => row.id === loaded.last) ? loaded.last : null, archived: false };
       }
       if (channel === 'chat:load' && exact(payload, ['projectId'])) {
         const loaded = await store.load(payload.projectId);

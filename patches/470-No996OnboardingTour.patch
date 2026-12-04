@@ -1,6 +1,6 @@
 diff --git a/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
 new file mode 100644
-index 0000000..7a2a51c
+index 0000000..fce274f
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
 @@ -0,0 +1,169 @@
@@ -22,12 +22,12 @@ index 0000000..7a2a51c
 +
 +const STEPS_ZH = [
 +  {
-+    title: '第 1 步 · 选模板或新建草稿',
-+    body: '从「项目 / 模板」入口可直接选用内置片型，或打开「本地模板与分享 → 模板市场」一键导入官网 .motion / .no996-template.zip 模板，也可新建横竖屏空白草稿。',
++    title: '第 1 步 · 新建项目',
++    body: '点「项目 → 新建项目」，可选空白、内置模板、我的模板或离线示例。用模板会创建一个新项目，不会覆盖手上的影片。已有工程则选「打开已有项目」。',
 +  },
 +  {
-+    title: '第 2 步 · 左侧对话剪辑，右侧实时预览',
-+    body: '在左侧对话区直接说出想法、拖入视频/音频素材或要求修改字幕与镜头，右侧画布与多轨时间轴会实时更新，改哪句直接说。',
++    title: '第 2 步 · 在项目内开始对话',
++    body: '「新建对话」只在当前项目开一个讨论，不会新建影片。可以先放入素材，再说：「帮我把这段口播剪成 30 秒，保留三个重点。」',
 +  },
 +  {
 +    title: '第 3 步 · 保存工程与导出成片',
@@ -38,11 +38,11 @@ index 0000000..7a2a51c
 +const STEPS_EN = [
 +  {
 +    title: 'Step 1 · Pick a Template or Start Blank',
-+    body: 'Open Projects / Templates to use built-in styles, import .motion or .no996-template.zip packages from the Template Market, or create a blank 9:16 / 16:9 project.',
++    body: 'Go to Projects → New project to start blank, choose a template, or open an existing project. A template makes a new project and never replaces the current film.',
 +  },
 +  {
 +    title: 'Step 2 · Edit via Chat & Live Preview',
-+    body: 'Describe your video idea, drop clips, or ask to tweak captions and shots in the chat panel on the left—the canvas and multi-track timeline update live.',
++    body: 'New conversation starts a discussion in the current project, not another film. Add material and try: “Cut this talking-head clip to 30 seconds and keep the three key points.”',
 +  },
 +  {
 +    title: 'Step 3 · Save & Export Final Cut',

@@ -47,12 +47,15 @@ test('the settings section factory builds a component without a browser', () => 
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: initial => [initial, () => {}],
     useEffect: () => {},
+    useSyncExternalStore: (_subscribe, read) => read(),
     useCallback: fn => fn,
   };
   const Component = createNo996SettingsSection(React);
   assert.equal(typeof Component, 'function');
   const tree = Component();
   assert.ok(tree && typeof tree === 'object');
+  assert.match(JSON.stringify(tree), /沉浸模式（默认）/);
+  assert.match(JSON.stringify(tree), /嵌入模式/);
   assert.equal(typeof injectSettingsCss, 'function');
 });
 
@@ -71,6 +74,7 @@ test('settings show No996 branding instead of exposing legacy identifiers', () =
       return [value, () => {}];
     },
     useEffect: () => {},
+    useSyncExternalStore: (_subscribe, read) => read(),
     useCallback: fn => fn,
   };
   const view = JSON.stringify(createNo996SettingsSection(React)());

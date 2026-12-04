@@ -1,11 +1,12 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx b/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx
-index f4d089e..df5f800 100644
+index 5b5f464..b29a7de 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx
-@@ -126,6 +126,44 @@ function StorageRow({ icon, name, note, bytes, action, children }: {
+@@ -127,9 +127,47 @@ function StorageRow({ icon, name, note, bytes, action, children }: {
    );
  }
  
++/* no996-editor: the workbench's own disk usage (local models, downloaded resources, data & logs). */
 +interface AppBreakdown {
 +  localModelsBytes: number;
 +  resourcesBytes: number;
@@ -45,9 +46,13 @@ index f4d089e..df5f800 100644
 +}
 +
  /** Projects as a list under their row: each one's name, its size, its cache; where it is, to the pointer. */
- function ProjectList({ projects }: { projects: ProjectUsage[] }) {
-   const t = useT();
-@@ -280,11 +318,12 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
+-function ProjectList({ projects }: { projects: ProjectUsage[] }) {
+-  const t = useT();
++function ProjectList({ projects }: { projects: ProjectUsage[] }) {  const t = useT();
+   return (
+     <ul data-storage-projects="" className="max-h-[220px] overflow-y-auto">
+       {projects.map((p) => (
+@@ -304,11 +342,12 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
              {/* measured, an area that takes nothing is left out (the projects and the cache stay) */}
              {KINDS.filter((k) => !kinds || k.key === 'projects' || k.key === 'cache' || kinds[k.key] >= SHOWN).map((k) => {
                const list = k.key === 'projects' ? of(false) : k.key === 'linked' ? of(true) : null;

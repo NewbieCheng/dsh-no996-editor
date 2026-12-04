@@ -3,6 +3,7 @@ import { startDesktopStudio } from './panel-failure.mjs';
 import { createNo996SettingsSection, injectSettingsCss } from '../ui/settings-section.mjs';
 import appIconSvg from '../../icon.svg';
 import { createActivationStore } from './panel-keepalive.mjs';
+import { findSidebarFrame, focusSidebar, getStudioPresentation, setStudioPresentation, subscribeStudioPresentation, trackStudioReturn } from './focus-layout.mjs';
 import { installWorkspaceSwitch } from '../ui/sidebar-editing.mjs';
 import { createWorkspaceEditingAction } from '../ui/workspace-editing-action.mjs';
 import { areaBus } from '../host/area-bus.mjs';
@@ -19,7 +20,7 @@ window.__ModuleLoader__.load({
     const NS = 'no996Openfilm';
     const PANEL = 'no996-openfilm';
     const en = {
-      panel: 'Video studio',
+      panel: 'Video studio', returnToDsh: 'Return to DSH', presentation: 'Display mode', focusMode: 'Immersive', embeddedMode: 'Embedded',
       envTitle: 'Editing environment',
       editingTargetOpen: 'Continue in Video studio', editingTargetRetry: 'Retry editing conversation',
       editingTargetOpening: 'Locating conversation…', editingTargetArchived: 'Restore this conversation before editing',
@@ -39,7 +40,7 @@ window.__ModuleLoader__.load({
       authChecking: 'Checking sign-in…', loginTitle: 'Sign in', loggedIn: 'Signed in', logout: 'Sign out',
     };
     const zh = {
-      panel: '视频创作',
+      panel: '视频创作', returnToDsh: '返回 DSH', presentation: '显示模式', focusMode: '沉浸模式', embeddedMode: '嵌入模式',
       envTitle: '剪辑环境',
       editingTargetOpen: '在剪辑区续聊', editingTargetRetry: '重试定位剪辑会话',
       editingTargetOpening: '正在定位会话…', editingTargetArchived: '恢复会话后可在剪辑区续聊',
@@ -76,25 +77,35 @@ window.__ModuleLoader__.load({
       const [mounted, setMounted] = React.useState(activation.isActive());
       const box = React.useRef(null);
       React.useEffect(() => activation.subscribe(active => { setShown(active); if (active) setMounted(true); }), []);
+      const { layout, navigation, returnLabel, modeLabel, focusLabel, embeddedLabel } = props;
+      const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+      const focus = mode === 'focus';
+      // Keep the entire Windows titlebar outside the plugin overlay. Electron
+      // owns its menus, drag region, and caption controls; the iframe starts below it.
+      const desktopCaption = focus && (DESKTOP_PROTOCOL || navigator.windowControlsOverlay?.visible === true) && /^Win/i.test(navigator.platform);
+      const captionOffset = desktopCaption ? 'max(40px, env(titlebar-area-height, 40px))' : '0px';
+      const titleControl = {
+        color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: 6, minHeight: 27, maxWidth: '100%', padding: '2px 8px', font: 'inherit', fontSize: 12,
+        cursor: 'pointer', whiteSpace: 'nowrap', WebkitAppRegion: 'no-drag',
+      };
       React.useLayoutEffect(() => {
-        if (!shown || !props.toggleSidebar) return;
-        let collapsedByStudio = false;
-        const collapsed = () => Boolean(document.querySelector('[data-sidebar-collapsed]:not([data-sidebar-collapsed="false"])'));
-        const frame = requestAnimationFrame(() => {
-          // Layout exposes a toggle, not a setter. An inset of this size proves
-          // the full sidebar is taking space, not just a collapsed rail.
-          const left = activation.seat()?.getBoundingClientRect().left;
-          if (typeof left !== 'number' || left < 120 || collapsed()) return;
-          props.toggleSidebar();
-          collapsedByStudio = true;
-        });
-        return () => {
-          cancelAnimationFrame(frame);
-          if (collapsedByStudio && collapsed()) props.toggleSidebar();
-        };
-      }, [shown, props.toggleSidebar]);
-      React.useEffect(() => {
-        if (!shown) return;
+        if (!shown || !focus || typeof layout?.toggleSidebar !== 'function') return;
+        return focusSidebar({ frame: findSidebarFrame(activation.seat()), toggle: () => layout.toggleSidebar() });
+      }, [shown, focus, layout]);
+      React.useLayoutEffect(() => {
+        const element = box.current;
+        if (!shown || typeof element?.showModal !== 'function') return;
+        if (desktopCaption && typeof element.showPopover === 'function') {
+          element.setAttribute('popover', 'manual');
+          element.showPopover();
+          return () => { element.hidePopover(); element.removeAttribute('popover'); };
+        }
+        if (focus && !desktopCaption) element.showModal(); else element.show();
+        return () => element.close();
+      }, [shown, focus, desktopCaption]);
+      React.useLayoutEffect(() => {
+        if (!shown || focus) return;
         // Follow the placeholder's rectangle so the panel tracks the sidebar and
         // zoom changes without knowing the shell's layout internals.
         const place = () => {
@@ -108,17 +119,34 @@ window.__ModuleLoader__.load({
         };
         place();
         window.addEventListener('resize', place);
+        const seat = activation.seat();
+        const resize = seat && typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+        resize?.observe(seat);
         const timer = setInterval(place, 500);
-        return () => { window.removeEventListener('resize', place); clearInterval(timer); };
-      }, [shown]);
+        return () => { window.removeEventListener('resize', place); resize?.disconnect(); clearInterval(timer); };
+      }, [shown, focus]);
       if (!mounted) return null;
-      return h('div', {
-        ref: box,
+      return h('dialog', {
+        ref: box, 'data-no996-presentation': focus ? 'focus' : 'embedded', 'data-no996-below-caption': desktopCaption ? '' : undefined,
+        'aria-label': returnLabel ? 'No996 Studio' : undefined,
+        onCancel: event => event.preventDefault(),
         style: {
-          position: 'fixed', zIndex: 30, display: shown ? 'block' : 'none', overflow: 'hidden',
-          background: 'var(--dsw-alias-bg-base, #fff)', borderLeft: '1px solid var(--dsw-alias-separator, #0000)',
+          position: 'fixed', boxSizing: 'border-box', ...(focus ? { left: 0, top: captionOffset, bottom: 'auto', width: '100vw', height: `calc(100dvh - ${captionOffset})` } : {}),
+          zIndex: focus ? 1000 : 30, pointerEvents: 'auto', display: shown ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden',
+          margin: 0, padding: 0, border: 0, maxWidth: 'none', maxHeight: 'none', color: 'var(--dsw-alias-label-primary)',
+          background: 'var(--dsw-alias-bg-base, #fff)', borderLeft: focus ? 0 : '1px solid var(--dsw-alias-separator, #0000)',
         },
-      }, h(Panel, props));
+      }, navigation && h('header', { 'data-no996-studio-chrome': 'panel-strip', style: {
+        boxSizing: 'border-box', flex: '0 0 auto', display: 'flex', alignItems: 'center', background: 'var(--dsw-alias-bg-layer-1)',
+        borderBottom: '1px solid var(--dsw-alias-separator)',
+        minHeight: 34,
+      } }, h('div', { style: {
+        boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px', minWidth: 0,
+
+      } }, h('button', { type: 'button', onClick: navigation.returnToDsh, 'data-no996-return-to-dsh': '', style: titleControl }, h('span', { 'aria-hidden': true }, '← '), returnLabel),
+      h('select', { 'aria-label': modeLabel, 'data-no996-presentation-select': '', value: mode, onChange: event => setStudioPresentation(event.target.value), style: titleControl },
+        h('option', { value: 'focus' }, focusLabel), h('option', { value: 'embedded' }, embeddedLabel)))), 
+      h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, props)));
     }
     // The desktop window loads the UI from `dsh-app://app`, where a relative
     // `/api/...` goes to the app protocol handler (which answers 404) instead of
@@ -225,7 +253,16 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@newbiecheng/dsh-no996-editor', locale: NS, label: () => t('settingsLabel') }, SettingsSection));
         // `shell.overlay` is rendered for the whole frame lifetime, so the panel
         // it hosts survives page switches instead of reloading Studio each time.
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS, inject: () => ({ startStudio, toggleSidebar: () => layout?.toggleSidebar?.() }) }, PanelKeepAlive));
+        ctx.slots.inject('shell.overlay', () => {
+          const liveLayout = ctx.get('layout');
+          const navigation = typeof liveLayout?.selectPanel === 'function' ? trackStudioReturn(liveLayout, PANEL) : null;
+          const unregister = ctx.slots.register({
+            name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS,
+            inject: () => ({ startStudio, layout: liveLayout, navigation, returnLabel: t('returnToDsh'),
+              modeLabel: t('presentation'), focusLabel: t('focusMode'), embeddedLabel: t('embeddedMode') }),
+          }, PanelKeepAlive);
+          return () => { navigation?.dispose(); unregister(); };
+        });
         // Brand seats are optional. Single-seat brand slots throw when DSH
         // already owns them; keep failures local so the panel entry stays up.
         try {

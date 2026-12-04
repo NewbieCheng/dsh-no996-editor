@@ -12,8 +12,8 @@ test('No996 uses verified tiers, drops stale Auto effort, and explains an upstre
       if (new URL(url).pathname === '/v1/models') {
         assert.equal(new URL(url).searchParams.get('include'), 'reasoning');
         return Response.json({ data: [
-          { id: 'auto' },
-          { id: 'fixed', reasoning_efforts: ['low', 'high', 'high', 'invalid'] },
+          { id: 'auto', reasoning_efforts: ['low', 'high', 'max'], default_effort: 'high', context_window: 500000 },
+          { id: 'fixed', reasoning_efforts: ['low', 'high', 'high', 'invalid'], context_window: 1000000 },
           { id: 'with-medium', reasoning_efforts: ['medium'] },
           { id: 'unknown' },
         ] });
@@ -26,9 +26,16 @@ test('No996 uses verified tiers, drops stale Auto effort, and explains an upstre
     },
   });
   await adapter.listModels('no996');
-  assert.equal((await adapter.resolveModel('no996', 'auto')).reasoning, undefined);
-  assert.equal((await adapter.resolveModel('no996', 'unknown')).reasoning, undefined);
-  const reasoning = (await adapter.resolveModel('no996', 'fixed')).reasoning;
+  const auto = await adapter.resolveModel('no996', 'auto');
+  assert.deepEqual(auto.reasoning.efforts.map(e => e.id), ['low', 'high', 'max']);
+  assert.equal(auto.reasoning.defaultEffort, 'high');
+  assert.equal(auto.context.contextWindow, 500000);
+  const unknown = await adapter.resolveModel('no996', 'unknown');
+  assert.equal(unknown.reasoning, undefined);
+  assert.equal(unknown.context.contextWindow, 128000);
+  const fixed = await adapter.resolveModel('no996', 'fixed');
+  assert.equal(fixed.context.contextWindow, 1000000);
+  const { reasoning } = fixed;
   assert.deepEqual(reasoning.efforts.map(e => e.id), ['low', 'high']);
   assert.equal(reasoning.defaultEffort, undefined);
   const run = async (model, reasoningEffort) => {

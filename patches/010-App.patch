@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 96e4bd7..04f150c 100644
+index 96e4bd7..a2bdb9a 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,7 +8,7 @@
@@ -33,17 +33,19 @@ index 96e4bd7..04f150c 100644
    useAgentContext,
    useLocalAgentTurn,
    useRunningLocalTurns,
-@@ -77,6 +81,9 @@ import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-
+@@ -77,6 +81,11 @@ import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-
  import { studioRefsFromTransfer, transferHasStudioRefs } from '@/lib/studio-transfer';
  import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredOption, useLocalAgents } from '@/state/local-agent-store';
  import { useLiveActivityFromStore } from '@/lib/live-activity';
 +import { readRequestedConversation, refreshChatSessions } from '@/lib/chat-store';
 +import { MicRecorderError, ParentCaptureMissing, startMicRecorder, startParentRecorder, type DictationRecorder } from '@/lib/dictation';
 +import { ContextUsage } from '@/components/ContextUsage';
++import { DictationWaveform } from '@/components/DictationWaveform';
++import { DictationNoticeToast } from '@/components/DictationNoticeToast';
  import { loadLastSession, loadSessions, newSession, saveLastSession, saveSessions } from '@/lib/local-sessions';
  import type { ProjectSessionItem } from '@/lib/project-sessions';
  import { conversationAgent, conversationAgentOverrides, conversationPrefs, conversationPrefsAfterTurn, keptPrefs } from '@/lib/conversation-agent';
-@@ -157,6 +164,17 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -157,6 +166,17 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  
    /* the project's chat record, read from its folder before its conversation shows */
    const chatReady = useProjectChat(project);
@@ -61,7 +63,7 @@ index 96e4bd7..04f150c 100644
    const ffState = typeof ffmpeg === 'object' && ffmpeg ? ffmpeg : null;
    /* what Studio and its tools tell, as notices on the composer: each closed stays closed for what it said */
    const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
-@@ -185,7 +203,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -185,7 +205,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
        {/* shell.css owns the single line below the window's top bar. The seam on the right is the resize handle. */}
        <Divider />
        <div className="flex min-h-0 flex-1 flex-col">
@@ -70,7 +72,7 @@ index 96e4bd7..04f150c 100644
            ? <ChatPane key={`${project.id}:${project.path}`} project={project} banners={banners} selection={selection && selection.projectId === project.id ? selection : null} assetsOpen={assetsOpen} assetsOverlay={assetsOverlay} />
            /* no project open (the window's home): a conversation begun here makes a folder of its own (HomeChat) */
            : !project && !/^\/projects\//.test(location.pathname) ? <HomeChat banners={banners} />
-@@ -207,19 +225,94 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -207,19 +227,94 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  /** the app tells no placement: nothing to listen to */
  const noPlacementChange = () => () => {};
  
@@ -168,7 +170,7 @@ index 96e4bd7..04f150c 100644
    const touchSession = React.useCallback((id: string, patch: (s: ProjectSessionItem) => Partial<ProjectSessionItem>) => {
      setSessions((list) => {
        const now = new Date().toISOString();
-@@ -377,6 +470,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -377,6 +472,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const [scrolled, setScrolled] = React.useState(false);
    const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
    const composerRef = React.useRef<PromptEditorHandle>(null);
@@ -194,7 +196,7 @@ index 96e4bd7..04f150c 100644
    /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
       are open, the drawer above meeting it */
    const composerBlockRef = React.useRef<HTMLDivElement>(null);
-@@ -442,6 +554,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -442,6 +556,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /* Skills and references open as typing `/` and `@` does, where the caret is */
    const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
    const [dropping, setDropping] = React.useState(false);
@@ -203,7 +205,7 @@ index 96e4bd7..04f150c 100644
    /** files of the project pointed at with @ (their pills turn back into their paths when sent) */
    const [fileRefs, setFileRefs] = React.useState<PromptReference[]>([]);
    const followUpFilled = followUp.trim().length > 0;
-@@ -449,6 +563,126 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -449,6 +565,126 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    latestDraft.current = followUp;
    /* the composer's button stops the turn while it runs, until something is written to send */
    const resumeWaiting = Boolean(asset && resumeRequests.current.has(asset.id));
@@ -330,7 +332,7 @@ index 96e4bd7..04f150c 100644
    const stopping = (active || resumeWaiting) && !followUpFilled;
    /** skills named with the Skills button or `/` (each pill turns into the skill's name, its SKILL.md after the message) */
    const [skillRefs, setSkillRefs] = React.useState<PromptReference[]>([]);
-@@ -470,12 +704,66 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -470,12 +706,66 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return state === 'pending' || state === 'failed' ? state : null;
    }, [attachmentOf]);
    const opensPill = React.useCallback((pill: PromptReference) => isAttachmentPill(pill.id), []);
@@ -397,7 +399,7 @@ index 96e4bd7..04f150c 100644
    /* ── the @ menu: this moment in Studio, and the project's files (asked for when the menu opens) ── */
    const [mentionFiles, setMentionFiles] = React.useState<Array<{ path: string; kind: string; size: number }>>([]);
    const loadMentionFiles = React.useCallback(() => {
-@@ -501,6 +789,47 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -501,6 +791,47 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      });
      return pills;
    }, []);
@@ -445,7 +447,7 @@ index 96e4bd7..04f150c 100644
    /* how full the agent's context is in this conversation: said only once it is nearly full */
    const agentContext = useAgentContext(projectKey, sessionId, agent);
    const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-@@ -669,11 +998,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -669,11 +1000,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -475,7 +477,7 @@ index 96e4bd7..04f150c 100644
      });
    }), [takeStudioRefs]);
  
-@@ -1084,6 +1427,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1084,6 +1429,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    }
  
    function submitFollowUp(): void {
@@ -483,35 +485,85 @@ index 96e4bd7..04f150c 100644
      if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1319,6 +1663,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
- 
-   const editComposerCard = (
-     <div className="flex flex-col gap-1">
-+      {blank ? (
-+        <StarterPrompts
-+          projectId={project.id}
-+          onPick={(text) => { composerRef.current?.setText(text); composerRef.current?.focus(); }}
-+        />
-+      ) : null}
-       <div
-         /* a file from the disk dropped on the card is brought along, a pill where it was let go (on the words) or at
-            the cursor; Studio's things dropped on it become pills too */
-@@ -1389,8 +1739,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1356,27 +1702,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+         }`}
+       >
+         {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
+-        <div className="flex items-end gap-1.5 px-2 py-2.5">
+-          {/* Add, at the start of the line as in other agent apps: files and pictures for this message, and what
+-              OpenFilm can do more (the Community's plugins and skills) */}
+-          <Popover open={addOpen} onOpenChange={setAddOpen} placement="top" align="start" anchorRef={addButtonRef} bare
+-            trigger={(
+-              <Tooltip label={addOpen ? undefined : t('project.addMenu')}>
+-                <button ref={addButtonRef} type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)} aria-label={t('project.addMenu')}
+-                  className={`-my-0.5 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${addOpen ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
+-                  <Plus size={16} strokeWidth={1.75} />
+-                </button>
+-              </Tooltip>
+-            )}>
+-            {/* the popup menu (Studio's globals.css .of-menu) */}
+-            <div role="menu" aria-label={t('project.addMenu')} className="of-menu flex w-max min-w-[224px] max-w-[320px] flex-col">
+-              {addItem(<Paperclip aria-hidden />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
+-              {app.pickFolder ? addItem(<Folder aria-hidden />, t('project.addFolder'), () => void attachFolder()) : null}
+-              {addItem(<Blocks aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
+-              {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
+-            </div>
+-          </Popover>
+-          <div className="min-w-0 flex-1">
++        {/* Text starts flush left; tools sit on a single bottom bar inside the card. */}
++        <div className="relative px-3 pt-2.5">
++          <div className={dictationPhase !== 'idle' ? 'pointer-events-none absolute inset-x-3 top-2.5 opacity-0' : 'min-w-0'}>
+             <PromptEditor
+               ref={composerRef}
+               defaultValue=""
+@@ -1389,8 +1717,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
 -              minHeight={22}
 -              maxHeight={158}
-+              minHeight={96}
++              minHeight={64}
 +              maxHeight={320}
                contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
                onPasteFiles={(files) => attachFiles(files)}
                pillState={attachmentState}
-@@ -1399,6 +1749,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1399,6 +1727,62 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
              />
            </div>
-+          {/* Local mic dictation button (SenseVoice only, never sends audio to cloud) */}
++          {dictationPhase !== 'idle' ? (
++            <DictationWaveform phase={dictationPhase} minHeight={64} />
++          ) : null}
++        </div>
++        <div className="flex items-center gap-0.5 px-2 pb-2 pt-1">
++          {/* Add: files, folders, / skills, @ references */}
++          <Popover open={addOpen} onOpenChange={setAddOpen} placement="top" align="start" anchorRef={addButtonRef} bare
++            trigger={(
++              <Tooltip label={addOpen ? undefined : t('project.addMenu')}>
++                <button ref={addButtonRef} type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)} aria-label={t('project.addMenu')}
++                  className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${addOpen ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
++                  <Plus size={16} strokeWidth={1.75} />
++                </button>
++              </Tooltip>
++            )}>
++            <div role="menu" aria-label={t('project.addMenu')} className="of-menu flex w-max min-w-[224px] max-w-[320px] flex-col">
++              {addItem(<Paperclip aria-hidden />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
++              {app.pickFolder ? addItem(<Folder aria-hidden />, t('project.addFolder'), () => void attachFolder()) : null}
++              {addItem(<Blocks aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
++              {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
++            </div>
++          </Popover>
++          <WorkModePill projectId={projectKey} conversation={sessionId} agent={agent} disabled={stopping} />
++          <ContextUsage used={agentContext?.used ?? 0} size={agentContext?.size ?? 0} />
++          <div className="min-w-0 flex-1" />
++          <input
++            ref={attachInputRef}
++            type="file"
++            multiple
++            hidden
++            onChange={(event) => { attachFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
++          />
++          {/* Local mic dictation (SenseVoice only); stays on the right with send */}
 +          <Tooltip
 +            label={
 +              dictationPhase === 'recording'
@@ -538,54 +590,51 @@ index 96e4bd7..04f150c 100644
            <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
              <button
                type="button"
-@@ -1412,6 +1786,34 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
-             </button>
+@@ -1413,6 +1797,22 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            </Tooltip>
          </div>
-+        {dictationNotice ? (
-+          <div className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-1.5 text-[12px] text-[var(--text-muted)]">
-+            <span className="min-w-0 flex-1 break-words">{dictationNotice.text}</span>
-+            <div className="flex shrink-0 items-center gap-2">
-+              {dictationNotice.action === 'install' ? (
-+                <button
-+                  type="button"
-+                  onClick={() => {
-+                    void nativeAsr?.install?.();
-+                    setDictationNotice({ text: t('dictation.installNow') + '…' });
-+                    openModelSettings();
-+                  }}
-+                  className="font-medium text-[var(--accent)] hover:underline"
-+                >
-+                  {t('dictation.installNow')}
-+                </button>
-+              ) : null}
-+              {dictationNotice.action ? (
-+                <button type="button" onClick={openModelSettings} className="text-[var(--text)] hover:underline">
-+                  {t('dictation.openSettings')}
-+                </button>
-+              ) : null}
-+              <button type="button" onClick={() => setDictationNotice(null)} className="text-[var(--text-faint)] hover:text-[var(--text)]">
-+                ×
-+              </button>
-+            </div>
-+          </div>
-+        ) : null}
        </div>
++      {dictationNotice ? (
++        <DictationNoticeToast
++          notice={dictationNotice}
++          onClose={() => setDictationNotice(null)}
++          onInstall={dictationNotice.action === 'install' ? () => {
++            void nativeAsr?.install?.();
++            setDictationNotice({ text: t('dictation.installNow') + '…' });
++            openModelSettings();
++          } : undefined}
++          onOpenSettings={dictationNotice.action ? () => {
++            openModelSettings();
++            setDictationNotice(null);
++          } : undefined}
++        />
++      ) : null}
++      {/* Model + assets stay under the card, not in the composer tool row. */}
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
-@@ -1421,7 +1823,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+           placement="top"
+@@ -1421,19 +1821,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
 +          sessionScope={{ projectId: projectKey, conversation: sessionId }}
          />
-+        <WorkModePill projectId={projectKey} conversation={sessionId} agent={agent} disabled={stopping} />
-+        {/* Always on: 0% until ACP usage_update; then used/size. Native shell, not injection. */}
-+        <ContextUsage used={agentContext?.used ?? 0} size={agentContext?.size ?? 0} />
          <div className="min-w-0 flex-1" />
-         <input
-           ref={attachInputRef}
-@@ -1453,8 +1859,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+-        <input
+-          ref={attachInputRef}
+-          type="file"
+-          multiple
+-          hidden
+-          onChange={(event) => { attachFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
+-        />
+-        {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
+-            what was added (skills and connectors from Add, at the start of the line) */}
+-        {/* Assets: what this film is made with, at hand beside the chat (its media, and OpenFilm's templates, text, music
+-            and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
+         <Tooltip label={t('project.assets')}>
+           <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
+             <AssetsIcon />
+@@ -1453,8 +1843,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -627,7 +676,7 @@ index 96e4bd7..04f150c 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1481,6 +1920,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1481,6 +1904,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -635,3 +684,14 @@ index 96e4bd7..04f150c 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
+@@ -1495,6 +1919,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+                     {blank ? (
+                       <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
+                         <ProjectStarters />
++                        <StarterPrompts
++                          projectId={project.id}
++                          onPick={(text) => { composerRef.current?.setText(text); composerRef.current?.focus(); }}
++                        />
+                       </div>
+                     ) : (
+                       <div ref={thread.contentRef} className="mx-auto w-full min-w-0 max-w-[var(--chat-column)] shrink-0">

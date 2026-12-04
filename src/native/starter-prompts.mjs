@@ -4,14 +4,15 @@ import { readFilmFile } from '../../vendor/film-doc.mjs';
 
 // The first thing a new conversation offers. These are stable ids, not copy:
 // the shell owns the words (and their translations), the Host owns *which*
-// three make sense for this project. No model call, no chat history, no cost.
+// openers make sense for this project. No model call, no chat history, no cost.
+// empty: footage path first, then script-from-zero; edited/storyboard stay cut-focused.
 const SETS = Object.freeze({
-  empty: ['start-brief', 'explore-kinds', 'from-template'],
-  storyboard: ['follow-storyboard', 'pacing-fix', 'new-opening'],
-  edited: ['plan-cut', 'follow-plan', 'review-film'],
+  empty: ['from-talking', 'hands-off', 'from-script', 'from-template', 'guide-me'],
+  storyboard: ['follow-storyboard', 'from-script', 'pacing-fix', 'new-opening', 'guide-me'],
+  edited: ['plan-cut', 'hands-off', 'review-film', 'pacing-fix', 'guide-me'],
 });
 export const STARTER_IDS = Object.freeze(Object.values(SETS).flat());
-export const MAX_STARTERS = 3;
+export const MAX_STARTERS = 5;
 
 /** Only public project facts decide the set: no conversation, no file names. */
 export function starterPromptsFor({ hasClips, hasStoryboard } = {}) {

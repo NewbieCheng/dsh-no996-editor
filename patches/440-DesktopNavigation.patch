@@ -1,8 +1,25 @@
 diff --git a/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx b/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx
-index 31b852f..a7cab9b 100644
+index 31b852f..0c2b8ae 100644
 --- a/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx
 +++ b/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx
-@@ -403,7 +403,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
+@@ -214,7 +214,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
+   </div>;
+ }
+ 
+-export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchived, onRename, onSearch, footer }: {
++export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchived, onRename, onSearch, onNewProject, footer }: {
+   projectId: string;
+   onDismiss(): void;
+   page: SidePage | null;
+@@ -226,6 +226,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
+   onRename(projectId: string, name: string): Promise<Project>;
+   /** open the search (a window of its own, over the page) */
+   onSearch(): void;
++  onNewProject?(): void;
+   footer: React.ReactNode;
+ }) {
+   const t = useT();
+@@ -403,7 +404,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
      </button>
      <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
        {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
@@ -11,3 +28,24 @@ index 31b852f..a7cab9b 100644
        {place('library', <LibraryBig size={16} aria-hidden />, t('desktopNavigation.library'))}
      </nav>
      <div ref={tree} className={styles.tree}>
+@@ -419,8 +420,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
+       }}>
+         <h2><SectionDisclosure label={t('desktopNavigation.myProjects')} expanded={projectsOpen} controls={projectListId}
+           onToggle={() => setSectionCollapsed('projects', projectsOpen)} /></h2>
+-        <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
+-          aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>
++        <button type="button" className={studioHost?.no996 ? 'inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-[var(--bg-hover)]' : styles.headingAction} data-navigation-new-project disabled={creating}
++          aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={onNewProject ?? newProject}><Plus size={15} aria-hidden />{studioHost?.no996 ? <span>{t('projects.newProject')}</span> : null}</button>
+       </div>
+       <div id={projectListId} hidden={!projectsOpen}>
+         {failed && <p className={styles.notice} role="status">{t('projects.loadFailed')}</p>}
+@@ -494,7 +495,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
+               </span>}
+             </div>
+             {isExpanded && <div id={childrenId}>
+-              {list === null && <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>}
++              {list === null && <div className={styles.notice}><span role="status">{t('desktopNavigation.loadChatsFailed')}</span>{' '}
++                <button type="button" className="underline" onClick={() => chats.refresh(id)}>{document.documentElement.lang.startsWith('zh') ? '重试' : 'Retry'}</button></div>}
+               {draft && conversationRow(id, { id: draft, title: '' }, true)}
+               {listed.map(session => conversationRow(id, session))}
+             </div>}

@@ -1,9 +1,9 @@
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..8104c3b
+index 0000000..b5b58d6
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,258 @@
 +import React from 'react';
 +import { Download, FolderOpen, RefreshCw, Trash2, Upload } from 'lucide-react';
 +
@@ -23,11 +23,12 @@ index 0000000..8104c3b
 +}
 +const readFile = file => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = reader.onabort = reject; reader.readAsDataURL(file); });
 +
-+export function No996TemplateLibrary({ onCreate, initiallyOpen = false, initialTab = 'mine', beforeComponents }: {
-+  onCreate: (projectId: string) => void; initiallyOpen?: boolean; initialTab?: 'mine' | 'pack'; beforeComponents?: () => void;
++type Category = 'builtin' | 'mine' | 'pack' | 'market' | 'import';
++export function No996TemplateLibrary({ onCreate, builtin, importProject, beforeComponents, onBusy }: {
++  onCreate: (projectId: string) => void; builtin: React.ReactNode; importProject: React.ReactNode;
++  beforeComponents?: () => void; onBusy: (busy: boolean) => void;
 +}) {
 +  const zh = chinese();
-+  const [open, setOpen] = React.useState(initiallyOpen);
 +  const [templates, setTemplates] = React.useState<LocalTemplate[]>([]);
 +  const [market, setMarket] = React.useState<Market>();
 +  const [url, setUrl] = React.useState('');
@@ -35,7 +36,8 @@ index 0000000..8104c3b
 +  const [notice, setNotice] = React.useState('');
 +  const [share, setShare] = React.useState<LocalTemplate>();
 +  const [motion, setMotion] = React.useState('');
-+  const [tab, setTab] = React.useState<'mine' | 'pack' | 'market'>(initialTab);
++  const [tab, setTab] = React.useState<Category>('builtin');
++  React.useEffect(() => { onBusy(Boolean(busy)); return () => onBusy(false); }, [busy, onBusy]);
 +  const [pack, setPack] = React.useState<{ templates: PackTemplate[]; installed: boolean }>({ templates: [], installed: false });
 +  const [packQuery, setPackQuery] = React.useState('');
 +  const [creating, setCreating] = React.useState(false);
@@ -74,7 +76,7 @@ index 0000000..8104c3b
 +    catch { setNotice(zh ? '无法读取本地模板库。' : 'Could not read the local template library.'); }
 +    finally { setBusy(''); }
 +  }, [zh]);
-+  React.useEffect(() => { if (open) void refresh(); }, [open, refresh]);
++  React.useEffect(() => { if (tab === 'mine' || tab === 'pack') void refresh(); }, [tab, refresh]);
 +  async function action(id: string, task: () => Promise<unknown>) {
 +    if (busy) return;
 +    setBusy(id); setNotice('');
@@ -177,16 +179,30 @@ index 0000000..8104c3b
 +  async function loadMarket() {
 +    await action('market-get', async () => { const result = await rpc<{ market: Market }>('template:market-get'); setMarket(result.market); setUrl(result.market.url); });
 +  }
-+  return <section className="mt-4 border-t border-[var(--border)] pt-4" aria-label={zh ? '本地模板库' : 'Local template library'}>
-+    <div className="flex items-center justify-between gap-2">
-+      <button type="button" aria-expanded={open} onClick={() => { if (open) abandonPreview(); setOpen(!open); if (!open) void loadMarket(); }} className="flex items-center gap-2 text-left text-sm font-semibold"><span>{zh ? '本地模板与分享' : 'Local templates & sharing'}</span><span className="text-xs text-[var(--text-muted)]">{open ? '−' : '+'}</span></button>
-+      <button type="button" className={button} aria-expanded={creating} onClick={() => { if (creating) abandonPreview(); setOpen(true); setTab('mine'); setCreating(!creating); }}>{zh ? '＋ 创建我的模板' : '+ Create my template'}</button>
++  const categories: Array<[Category, string]> = [
++    ['builtin', zh ? '空白与内置模板' : 'Blank & built-in templates'],
++    ['mine', zh ? '我的模板' : 'My templates'],
++    ['pack', zh ? '离线示例' : 'Offline examples'],
++    ['market', zh ? '模板市场' : 'Template market'],
++    ['import', zh ? '打开已有项目' : 'Open existing project'],
++  ];
++  return <section className="space-y-4" aria-label={zh ? '项目起点' : 'Project starting points'}>
++    <div role="group" aria-label={zh ? '选择开始方式' : 'Choose how to start'} className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
++      {categories.map(([key, text]) => <button type="button" key={key} aria-pressed={tab === key} disabled={Boolean(busy)} className={tabButton(tab === key)} onClick={() => {
++        if (key === tab) return;
++        abandonPreview(); setCreating(false); setNotice(''); setTab(key);
++        if (key === 'market' && !market) void loadMarket();
++      }}>{text}</button>)}
 +    </div>
-+    {open ? <div className="mt-3 space-y-3">
-+      <p className="text-xs leading-relaxed text-[var(--text-muted)]">{zh ? '本地模板只含配方与必要资源，不是项目副本。导入只接受数据配方；分享默认移除私人品牌和配乐。' : 'Local templates contain recipes and required assets, not project copies. Imports accept data recipes only; sharing omits private brand and music by default.'}</p>
-+      <div role="tablist" className="flex gap-1 border-b border-[var(--border)] pb-1"><button type="button" role="tab" aria-selected={tab === 'mine'} className={tabButton(tab === 'mine')} onClick={() => setTab('mine')}>{zh ? `我的模板（${templates.length}）` : `My templates (${templates.length})`}</button><button type="button" role="tab" aria-selected={tab === 'market'} className={tabButton(tab === 'market')} onClick={() => { abandonPreview(); setTab('market'); }}>{zh ? '模板市场（可选）' : 'Template market (optional)'}</button><button type="button" role="tab" aria-selected={tab === 'pack'} className={tabButton(tab === 'pack')} onClick={() => { abandonPreview(); setTab('pack'); }}>{zh ? '离线素材模板' : 'Offline pack templates'}</button></div>
++    <div className="space-y-3">
++      {tab === 'builtin' ? builtin : null}
++      {tab === 'import' ? importProject : null}
++      {tab === 'mine' ? <div className="flex flex-wrap items-start justify-between gap-2">
++        <p className="text-xs text-[var(--text-muted)]">{zh ? '使用模板会创建新项目，不会改动原项目。' : 'Using a template creates a new project; the original stays untouched.'}</p>
++        <button type="button" className={button} disabled={Boolean(busy)} aria-expanded={creating} onClick={() => { if (creating) abandonPreview(); setCreating(!creating); }}>{zh ? '＋ 从已有项目制作模板' : '+ Make a template from a project'}</button>
++      </div> : null}
 +      {tab === 'pack' ? <div data-no996-pack-templates="" className="space-y-2 text-xs">
-+        {!pack.installed ? <button type="button" className={button} onClick={() => { beforeComponents?.(); window.dispatchEvent(new Event('no996:components')); }}>{zh ? '下载离线素材包' : 'Download asset pack'}</button> : <>
++        {!pack.installed ? <button type="button" className={button} onClick={() => { beforeComponents?.(); window.dispatchEvent(new CustomEvent('no996:navigate-settings', { detail: { section: 'extensions' } })); }}>{zh ? '下载离线素材包' : 'Download asset pack'}</button> : <>
 +          <input className={field} value={packQuery} onChange={event => setPackQuery(event.target.value)} aria-label={zh ? '搜索离线模板' : 'Search offline templates'} />
 +          {pack.templates.filter(item => [item.title, item.titleZh, item.description, item.descriptionZh].join(' ').toLowerCase().includes(packQuery.toLowerCase().trim())).map(item => <article key={item.id} className="rounded border border-[var(--border)] p-2">
 +            <strong>{zh ? item.titleZh || item.title : item.title}</strong>
@@ -243,7 +259,6 @@ index 0000000..8104c3b
 +        {market?.refreshedAt ? <p className="text-xs text-[var(--text-muted)]">{zh ? '最近刷新' : 'Last refreshed'}: {new Date(market.refreshedAt).toLocaleString()}</p> : null}
 +        {market?.items.map(item => <div key={item.id} className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs"><div className="min-w-0"><div className="flex items-center gap-1.5"><b className="truncate">{item.title}</b>{item.format ? <span className="rounded bg-[var(--bg-field)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">{item.format === 'motion' ? '.motion' : '.zip'}</span> : null}{item.aspect_ratio ? <span className="rounded bg-[var(--bg-field)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">{item.aspect_ratio}</span> : null}</div><span className="text-[var(--text-muted)]">{item.description}</span></div><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void action(`market-${item.id}`, async () => { await rpc('template:market-install', { id: item.id }); await refresh(); })}>{zh ? '安装到本地' : 'Install locally'}</button></div>)}
 +      </div></details> : null}
-+      <p className="text-xs leading-relaxed text-[var(--text-muted)]">{zh ? '教程：项目标题菜单 → 另存为本地模板 → 选镜头 → 保存；需要给别人时，再单独导出分享 ZIP。' : 'Tutorial: Project title menu → Save as local template → choose scenes → save. Export a separate share ZIP when needed.'}</p>
-+    </div> : null}
++    </div>
 +  </section>;
 +}

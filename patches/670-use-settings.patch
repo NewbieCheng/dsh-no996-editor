@@ -1,11 +1,12 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/use-settings.ts b/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
-index 59a6cb9..ec0dc93 100644
+index ba66fed..1a7e4b5 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
 +++ b/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
-@@ -6,5 +6,13 @@ import type { SettingsSection } from './SettingsModal';
- export function useSettings() {
-   const [section, setSection] = React.useState<SettingsSection | null>(null);
-   React.useEffect(() => studioHost?.settings?.onOpen(() => setSection('general')), []);
+@@ -17,5 +17,14 @@ export function useSettings() {
+     window.addEventListener(OPEN_SETTINGS_EVENT, open);
+     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
+   }, []);
++  /* no996-editor: account panel deep-links into settings (e.g. third-party API). */
 +  React.useEffect(() => {
 +    const onNavigate = (event: Event) => {
 +      const detail = (event as CustomEvent<{ section?: SettingsSection }>).detail;

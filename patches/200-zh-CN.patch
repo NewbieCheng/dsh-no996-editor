@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9ee9d8c..9b212af 100644
+index 9ee9d8c..123629e 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -83,7 +83,7 @@ index 9ee9d8c..9b212af 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -330,7 +369,40 @@ export const zhCN: Words = {
+@@ -330,8 +369,41 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -110,6 +110,7 @@ index 9ee9d8c..9b212af 100644
 +    autoExportDesc: '默认关闭：停在预览态，满意后在左侧手动导出成片',
 +  },
    starter: {
+-    subtitle: '描述你想要的影片，智能体来做；也可以先放素材。',
 +    pickTemplate: "选择模板",
 +    startBrief: '我想做一支短片，先帮我定风格和结构',
 +    exploreKinds: '给我看看能做哪些类型',
@@ -121,9 +122,10 @@ index 9ee9d8c..9b212af 100644
 +    pacingFix: '这一段节奏太慢，帮我改',
 +    newOpening: '换个开场',
 +    examples: "从示例开始",
-     subtitle: '描述你想要的影片，智能体来做；也可以先放素材。',
++    subtitle: '这是当前项目的对话，不会新建影片。先放素材，再试试：「帮我把这段口播剪成 30 秒，保留三个重点。」',
      communityName: '社区',
      communityNote: '添加插件、技能和素材',
+     libraryNote: '导入素材，找模板、音乐和特效',
 @@ -492,4 +564,22 @@ export const zhCN: Words = {
      revertTitle: '撤销这一轮的改动？',
      revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',

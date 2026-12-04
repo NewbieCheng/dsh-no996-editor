@@ -5,8 +5,22 @@ import { dirname, join, resolve } from 'node:path';
 export const BRAND_PLACEMENTS = ['auto', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
 export const BRAND_LOGO_LIMIT = 2 * 1024 * 1024;
 export const BRAND_DISPLAYS = ['logo', 'logo-name'];
+/** Curated system stacks for logo+name lockups; ids are stored, stacks render. */
+export const BRAND_FONTS = Object.freeze({
+  system: 'system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  song: '"Songti SC", SimSun, "Noto Serif CJK SC", serif',
+  hei: '"Heiti SC", SimHei, "Microsoft YaHei", sans-serif',
+  kai: '"Kaiti SC", KaiTi, "STKaiti", serif',
+  fangsong: 'FangSong, "STFangsong", "华文仿宋", serif',
+  yuanti: '"Yuanti SC", YouYuan, "Microsoft YaHei", sans-serif',
+  rounded: '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif',
+  georgia: 'Georgia, "Times New Roman", "Songti SC", serif',
+  mono: 'ui-monospace, "SF Mono", Consolas, "Microsoft YaHei", monospace',
+});
+export const BRAND_FONT_IDS = Object.freeze(Object.keys(BRAND_FONTS));
+export const brandFontStack = id => BRAND_FONTS[BRAND_FONT_IDS.includes(id) ? id : 'system'];
 export const isBrandPresentationClip = clip => clip?.id === 'no996-project-logo' || /^assets\/brand\/lockup-[a-f0-9]{64}\.html(?:[#?]|$)/.test(clip?.src ?? '');
-const none = () => ({ enabled: false, name: '', identity: '', placement: 'auto', logo: null });
+const none = () => ({ enabled: false, name: '', identity: '', placement: 'auto', font: 'system', logo: null });
 const missing = error => error?.code === 'ENOENT';
 const invalid = () => Object.assign(new Error('BRAND_INPUT'), { code: 'BRAND_INPUT' });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -20,9 +34,11 @@ export function brandFields(input) {
     return value.trim();
   };
   const placement = input.placement ?? 'auto';
+  const font = input.font ?? 'system';
   if (!BRAND_PLACEMENTS.includes(placement) || (input.enabled !== undefined && typeof input.enabled !== 'boolean')) throw invalid();
   if (input.display !== undefined && !BRAND_DISPLAYS.includes(input.display)) throw invalid();
-  return { enabled: input.enabled === true, name: field('name', 80), identity: field('identity', 600), placement,
+  if (!BRAND_FONT_IDS.includes(font)) throw invalid();
+  return { enabled: input.enabled === true, name: field('name', 80), identity: field('identity', 600), placement, font,
     ...(input.display === undefined ? {} : { display: input.display }) };
 }
 
@@ -111,7 +127,8 @@ export async function prepareBrandPresentation(projectPath, snapshot) {
   const escape = text => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const image = logo ? `<img data-element-id="brand-mark" src="${logo.sha256}.png" alt="" width="${Math.max(1, Math.round(logo.width * Math.min(300 / logo.width, 96 / logo.height)))}" height="${Math.max(1, Math.round(logo.height * Math.min(300 / logo.width, 96 / logo.height)))}">` : '';
   const width = 720, height = 128;
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}body{display:flex;align-items:center;justify-content:${snapshot.placement.endsWith('right') ? 'flex-end' : 'flex-start'};gap:22px;color:white;font:600 38px/1.14 system-ui,sans-serif;text-shadow:0 2px 4px #000,0 0 10px #000}img{display:block;flex:none;object-fit:contain}span{min-width:0;overflow-wrap:anywhere;padding-right:8px}</style></head><body>${image}<span data-element-id="brand-name">${escape(snapshot.name)}</span><script>window.film={width:${width},height:${height},duration:3,ready:Promise.all(Array.from(document.images,image=>image.decode())),frame(){}};</script></body></html>`;
+  const font = brandFontStack(snapshot.font);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}body{display:flex;align-items:center;justify-content:${snapshot.placement.endsWith('right') ? 'flex-end' : 'flex-start'};gap:22px;color:white;font:600 38px/1.14 ${font};text-shadow:0 2px 4px #000,0 0 10px #000}img{display:block;flex:none;object-fit:contain}span{min-width:0;overflow-wrap:anywhere;padding-right:8px}</style></head><body>${image}<span data-element-id="brand-name">${escape(snapshot.name)}</span><script>window.film={width:${width},height:${height},duration:3,ready:Promise.all(Array.from(document.images,image=>image.decode())),frame(){}};</script></body></html>`;
   const bytes = Buffer.from(html);
   const filename = `lockup-${digest(bytes)}.html`;
   const directory = await localDirectory(await realpath(projectPath), 'assets', 'brand');

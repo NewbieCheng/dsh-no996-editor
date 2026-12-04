@@ -1,0 +1,32 @@
+diff --git a/packages/openfilm/studio/ui/workbenches.ts b/packages/openfilm/studio/ui/workbenches.ts
+index bd427b9..8bab6b5 100644
+--- a/packages/openfilm/studio/ui/workbenches.ts
++++ b/packages/openfilm/studio/ui/workbenches.ts
+@@ -5,7 +5,7 @@
+  * `openfilm/workbench/<name>`, which the page's import map turns into the file it was built into. Which there are is
+  * read from the plugins themselves: one is added with its plugin's folder and its source, nothing else.
+  */
+-import type { HtmlTagDescriptor, Plugin } from 'vite';
++import { normalizePath, type HtmlTagDescriptor, type Plugin } from 'vite';
+ import { existsSync, readdirSync, readFileSync } from 'node:fs';
+ import { createRequire } from 'node:module';
+ import { join } from 'node:path';
+@@ -146,8 +146,17 @@ export function workbenchImportMap(): Plugin {
+     transformIndexHtml: {
+       order: 'post',
+       handler(html, ctx) {
+-        const bundle = ctx.bundle ?? {};
+         const imports: Record<string, string> = {};
++        if (ctx.server && !ctx.bundle) {
++          // Plugin UI served by Studio's /s/ origin is not transformed by Vite.
++          // Point its bare imports to this editor's live source and shared React.
++          const devUrl = (source: string) => source.startsWith(PAGE_COPY)
++            ? `/@id/__x00__${source}` : `/@fs/${normalizePath(source)}`;
++          for (const [name, { src }] of workbenches()) imports[`openfilm/workbench/${name}`] = devUrl(src);
++          for (const [named, [, source]] of Object.entries(SHARED)) imports[named] = devUrl(source);
++          return [{ tag: 'script', attrs: { type: 'importmap' }, children: JSON.stringify({ imports }), injectTo: 'head-prepend' }];
++        }
++        const bundle = ctx.bundle ?? {};
+         const tags: HtmlTagDescriptor[] = [];
+         /* the styles a chunk needs: those of the chunks it imports, then its own */
+         const stylesOf = (fileName: string, seen: Set<string>): string[] => {

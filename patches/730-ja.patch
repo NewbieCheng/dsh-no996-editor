@@ -1,0 +1,93 @@
+diff --git a/packages/openfilm/studio/ui/src/i18n/ja.ts b/packages/openfilm/studio/ui/src/i18n/ja.ts
+index 76fedb1..99a2f78 100644
+--- a/packages/openfilm/studio/ui/src/i18n/ja.ts
++++ b/packages/openfilm/studio/ui/src/i18n/ja.ts
+@@ -105,7 +105,7 @@ export const ja: Words = {
+     removeCover: "カバーを外す",
+     coverSaving: "保存中…",
+     coverInvalid: "5 MB 以下の有効な PNG、JPEG、WebP 画像を選択してください。",
+-    discoverNote: 'OpenFilm で作った映像。ここから始めることも、作り方を参考にすることもできます。',
++    discoverNote: 'No996 Studio で作った映像。ここから始めることも、作り方を参考にすることもできます。',
+     workflow: 'ワークフロー',
+     style: 'スタイル',
+     fromFolder: 'フォルダ',
+@@ -199,6 +199,11 @@ export const ja: Words = {
+     webMaking: '素材を作成中です。終わってからアップデートしてください。',
+     webFailed: 'アップデートできませんでした：{error}',
+   },
++  templateStart: {
++    title: 'テンプレートを選ぶ', note: '作品の型から始めるか、作りたいものを書いてエージェントに任せられます。',
++    builtIn: 'おすすめの型', mine: 'このパソコン', empty: '使えるテンプレートはまだありません。プロジェクトを作ってテンプレートとして保存できます。',
++    start: 'これで始める', creating: '作成中…', cancel: 'キャンセル', close: '閉じる',
++  },
+   whatsNew: {
+     eyebrow: 'アップデート済み',
+     title: 'OpenFilm {version} の新機能',
+@@ -273,7 +278,7 @@ export const ja: Words = {
+ 
+     all: "すべての素材",
+     recent: "最近追加した素材",
+-    managed: "OpenFilm の素材",
++    managed: "No996 Studio の素材",
+     quickAccess: "クイックアクセス",
+     locations: "保存場所",
+     connectFolder: "フォルダを接続…",
+@@ -559,7 +564,7 @@ export const ja: Words = {
+     compareOriginal: '元の映像',
+     pickWhiteHint: '白かグレーであるはずの場所をクリック',
+     untitled: '名称未設定',
+-    appMenu: 'OpenFilm メニュー',
++    appMenu: 'Studio メニュー',
+     close: '閉じる',
+     deleteFailed: '削除に失敗しました。もう一度お試しください。',
+     renameFailed: '名前の変更に失敗しました。もう一度お試しください。',
+@@ -686,7 +691,7 @@ export const ja: Words = {
+     kindRestoreOlder: '以前のバージョンを復元',
+     kindUpgrade: 'プロジェクトの全ファイルを保存',
+     kindParked: '「{name}」に残された変更',
+-    loadFailed: 'バージョン履歴を読み込めませんでした。もう一度お試しください。続く場合は OpenFilm を再起動してください。',
++    loadFailed: 'バージョン履歴を読み込めませんでした。もう一度お試しください。続く場合は No996 Studio を再起動してください。',
+     retry: '再試行',
+     errorNotInVersion: 'このバージョンには、戻せるなくなったファイルがありません。もっと前のバージョンを選んでください。',
+     errorLost: 'プロジェクトに必要なファイルが見つからないため、バージョンとして保存できるものがありません。先に復元してください：ここのバージョンから、またはエージェントのターンの前から。',
+@@ -1317,7 +1322,7 @@ export const ja: Words = {
+     workbenchAdded: "右上に追加しました",
+     workbenchOpen: "開く",
+     noPluginsOn: "オンのエディターがありません。「機能」でオンにすると、映像を作れます。",
+-    surfaceMissing: "この OpenFilm には、このエディターの画面がありません。",
++    surfaceMissing: "この No996 Studio には、このエディターの画面がありません。",
+     surfaceStarting: "起動中…",
+     surfaceNotAllowed: "このエディターはお使いのコンピュータで独自のコードを実行します。「機能」でそのページを開いて許可してください。",
+     surfaceFailed: "このエディターのプログラムを起動できませんでした。",
+@@ -1641,7 +1646,7 @@ export const ja: Words = {
+     undoDelete: "削除を取り消す",
+     import: "読み込み",
+     export: "書き出し",
+-    importFailed: "有効なOpenFilmレイアウトがないか、ファイルが大きすぎます。",
++    importFailed: "有効なNo996 Studioレイアウトがないか、ファイルが大きすぎます。",
+     imported: "{n}件のレイアウトを読み込みました。",
+     importLimit: "新しいレイアウトはありません。最大24件保存できます。",
+     dock_left: "左に配置",
+@@ -1897,11 +1902,12 @@ export const ja: Words = {
+       models: 'サービス',
+       developer: '開発者',
+       general: '一般',
++      extensions: '拡張パッケージ',
+     },
+     notifications: {
+       group: '通知',
+       turns: 'エージェントの完了を通知',
+-      turnsHint: 'OpenFilm が前面にないとき、ターンの完了、エラーでの中断、回答待ちをシステム通知で知らせます。クリックするとそのプロジェクトを開きます。',
++      turnsHint: 'No996 Studio が前面にないとき、ターンの完了、エラーでの中断、回答待ちをシステム通知で知らせます。クリックするとそのプロジェクトを開きます。',
+     },
+     account: {
+       group: 'アカウント',
+@@ -1927,7 +1933,7 @@ export const ja: Words = {
+       language: '言語',
+       languageSystem: 'システムに合わせる',
+       themeHint: 'ライト、ダーク、またはシステムに合わせる。',
+-      languageHint: 'OpenFilm の表示言語。',
++      languageHint: '不加班工作台の表示言語。',
+     },
+     storage: {
+       savedFolder: "素材ライブラリの場所",

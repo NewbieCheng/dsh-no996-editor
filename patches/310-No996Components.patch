@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/shell/No996Components.tsx b/apps/desktop/shell/No996Components.tsx
 new file mode 100644
-index 0000000..d24234b
+index 0000000..a3fa6da
 --- /dev/null
 +++ b/apps/desktop/shell/No996Components.tsx
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,73 @@
 +import { useEffect, useRef, useState } from 'react';
 +
 +type Release = { current?: string | null; supported?: string; latest: string | null; available?: boolean; requiresEditorUpdate?: boolean };
@@ -44,8 +44,6 @@ index 0000000..d24234b
 +    (window as Window & { no996UpdateAvailable?: boolean }).no996UpdateAvailable = hint;
 +    window.dispatchEvent(new Event('no996:update-status'));
 +  }, [state]);
-+  const phase = state?.assets.phase;
-+  const busy = phase === 'downloading' || phase === 'verifying';
 +  const say = (en: string, cn: string) => zh ? cn : en;
 +  const load = (action: Parameters<typeof rpc>[0]) => void rpc(action).then(value => { setState(value); setFailed(false); }, () => setFailed(true));
 +  useEffect(() => {
@@ -59,22 +57,14 @@ index 0000000..d24234b
 +    readEnvironment();
 +    return () => { live = false; clearInterval(timer); window.removeEventListener('no996:components', open); document.removeEventListener('visibilitychange', check); };
 +  }, []);
-+  useEffect(() => {
-+    if (!busy) return;
-+    const timer = window.setInterval(() => load('status'), 750);
-+    return () => clearInterval(timer);
-+  }, [busy]);
 +  return <dialog ref={dialog} aria-labelledby="no996-components-heading" data-no996-components="" className="m-auto w-[min(460px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 text-[var(--text)] shadow-xl backdrop:bg-black/40">
 +    <h2 id="no996-components-heading" className="mb-4 text-base font-semibold">{say('Updates and components', '更新与组件')}</h2>
 +    {state ? <div className="space-y-3 text-sm">
 +      {state.source ? <p className="text-xs opacity-70">{state.source === 'npmmirror' ? say('Mainland China mirror · registry.npmmirror.com', '中国大陆镜像源 · registry.npmmirror.com') : say('Official npm · registry.npmjs.org', 'npm 官方源 · registry.npmjs.org')}</p> : null}
 +      <p><strong>No996 Studio</strong> · {state.rows.editor.current}{state.rows.editor.available ? ' → ' + state.rows.editor.latest : ''}<br />{state.rows.editor.available ? say('Update from the DSH plugin manager.', '请在 DSH 插件管理器点击「更新」。') : null}</p>
-+      <p><strong>{say('Offline asset pack', '离线素材包')}</strong> · {state.rows.assets.current ?? say('Not installed separately', '未单独安装')}{state.rows.assets.available ? ' → ' + state.rows.assets.latest : ''}</p>
-+      {state.rows.assets.available && !busy && phase !== 'restart-required' ? <button type="button" className="rounded border px-2 py-1" onClick={() => load('assets-install')}>{state.rows.assets.current ? say('Update assets', '更新素材包') : say('Download asset pack', '下载离线素材包')}</button> : null}
-+      {busy ? <p role="status">{say('Downloading / verifying', '下载／校验中')} · {state.assets.source} · {(state.assets.received / 1_000_000).toFixed(1)} MB {phase === 'downloading' && <button type="button" className="underline" onClick={() => load('assets-cancel')}>{say('Cancel', '取消')}</button>}</p> : null}
-+      {phase === 'restart-required' ? <p role="status">{say('Installed. Save your work and restart DSH to load it.', '已安装。请保存工作后重启 DSH 以加载。')}</p> : null}
-+      {phase === 'failed' ? <p role="status">{say('Download or verification failed. The existing pack was not changed.', '下载或校验失败，现有素材未更改。')}</p> : null}
-+      <p><strong>{say('Vision models', '视觉模型包')}</strong> · {say('Supported version', '当前支持')} {state.rows.vision.supported}{state.rows.vision.requiresEditorUpdate ? say(' — update the editor first to use the newer model pack.', ' · 新版需先更新主插件。') : say(' · manage in Settings → Models.', ' · 在「设置 → 模型」管理。')}</p>
++      <button type="button" className="rounded border px-2 py-1" onClick={() => {
++        dialog.current?.close(); window.dispatchEvent(new CustomEvent('no996:navigate-settings', { detail: { section: 'extensions' } }));
++      }}>{say('Manage assets and models', '管理资源与模型')}</button>
 +    </div> : null}
 +    <section className="mt-4 space-y-2 border-t pt-3 text-sm" aria-label={say('Media environment', '剪辑环境')}>
 +      <h3 className="font-semibold">{say('Media environment', '剪辑环境')}</h3>

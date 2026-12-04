@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/shell/LoginGate.tsx b/apps/desktop/shell/LoginGate.tsx
 new file mode 100644
-index 0000000..b66fc26
+index 0000000..405df36
 --- /dev/null
 +++ b/apps/desktop/shell/LoginGate.tsx
-@@ -0,0 +1,860 @@
+@@ -0,0 +1,875 @@
 +'use client';
 +
 +/**
@@ -158,6 +158,16 @@ index 0000000..b66fc26
 +  tRef.current = t;
 +  const [visible, setVisible] = React.useState(false);
 +  const [guestAllowed, setGuestAllowed] = React.useState(false);
++  const [guestRevealed, setGuestRevealed] = React.useState(false);
++  const guestTaps = React.useRef({ count: 0, at: 0 });
++  const revealGuest = () => {
++    if (!guestAllowed || guestRevealed) return;
++    const at = performance.now();
++    const previous = guestTaps.current;
++    const count = at - previous.at <= 1200 ? previous.count + 1 : 1;
++    guestTaps.current = { count, at };
++    if (count >= 10) setGuestRevealed(true);
++  };
 +  const [accountPrompt, setAccountPrompt] = React.useState(false);
 +  const [mode, setMode] = React.useState<Mode>('login');
 +  const [account, setAccount] = React.useState('');
@@ -683,7 +693,12 @@ index 0000000..b66fc26
 +      </div>
 +
 +      <header className="lg-brand">
-+        <span className="lg-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: BRAND_WHITE }} />
++        {guestAllowed ? (
++          <button type="button" className="lg-mark" aria-label={t('login.brandName')} onClick={revealGuest}
++            dangerouslySetInnerHTML={{ __html: BRAND_WHITE }} />
++        ) : (
++          <span className="lg-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: BRAND_WHITE }} />
++        )}
 +        <b>{t('login.brandName')}</b>
 +        <span>{t('login.brandTag')}</span>
 +      </header>
@@ -775,7 +790,7 @@ index 0000000..b66fc26
 +          <button type="submit" className="lg-go" disabled={busy}>{goLabel}</button>
 +          {accountPrompt ? (
 +            <button type="button" className="lg-go-guest" disabled={busy} onClick={leavePreview}>{t('login.backWorkbench')}</button>
-+          ) : mode === 'login' && guestAllowed ? (
++          ) : mode === 'login' && guestAllowed && guestRevealed ? (
 +            <button type="button" className="lg-go-guest" disabled={busy} onClick={() => void enterGuest()}>
 +              {t('login.guestEnter')}
 +            </button>

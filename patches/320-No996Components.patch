@@ -1,0 +1,79 @@
+diff --git a/apps/desktop/shell/No996Components.tsx b/apps/desktop/shell/No996Components.tsx
+new file mode 100644
+index 0000000..a3fa6da
+--- /dev/null
++++ b/apps/desktop/shell/No996Components.tsx
+@@ -0,0 +1,73 @@
++import { useEffect, useRef, useState } from 'react';
++
++type Release = { current?: string | null; supported?: string; latest: string | null; available?: boolean; requiresEditorUpdate?: boolean };
++type Snapshot = { source?: string; checkedAt: number | null; checkFailed: boolean; rows: Record<'editor' | 'assets' | 'vision', Release>; assets: { phase: string; received: number; source: string } };
++
++async function rpc(action: 'check' | 'status' | 'assets-install' | 'assets-cancel'): Promise<Snapshot> {
++  const reply = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'components:' + action, payload: {} }) });
++  if (!reply.ok) throw new Error('Component check failed');
++  const value = await reply.json();
++  if (!value?.rows?.editor || !value.rows.assets || !value.rows.vision || !value.assets) throw new Error('Invalid component status');
++  return value;
++}
++
++type Environment = { tools: Record<'ffmpeg' | 'ffprobe', { status: string }>; installer?: Record<string, { installing?: boolean }>; chromium?: { phase: string; source?: string } };
++async function environment(tool?: string): Promise<Environment> {
++  const reply = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: tool ? 'system:install' : 'system:check', payload: tool ? { tool } : {} }) });
++  if (!reply.ok) throw new Error('Environment check failed');
++  return reply.json();
++}
++
++export function No996Components() {
++  const dialog = useRef<HTMLDialogElement>(null);
++  const [state, setState] = useState<Snapshot | null>(null);
++  const [failed, setFailed] = useState(false);
++  const [env, setEnv] = useState<Environment | null>(null);
++  const [envError, setEnvError] = useState(false);
++  const readEnvironment = (tool?: string) => void environment(tool).then(value => { setEnv(value); setEnvError(false); }, () => setEnvError(true));
++  const setupRunning = env?.chromium?.phase === 'installing' || Object.values(env?.installer ?? {}).some(item => item?.installing === true);
++  useEffect(() => {
++    if (!setupRunning) return;
++    const timer = window.setInterval(() => readEnvironment(), 1800);
++    return () => clearInterval(timer);
++  }, [setupRunning]);
++  const [zh, setZh] = useState(() => document.documentElement.lang.startsWith('zh'));
++  useEffect(() => {
++    if (!state) return;
++    const hint = Boolean(state.rows.editor.available || (state.rows.assets.current && state.rows.assets.available) || state.rows.vision.requiresEditorUpdate);
++    (window as Window & { no996UpdateAvailable?: boolean }).no996UpdateAvailable = hint;
++    window.dispatchEvent(new Event('no996:update-status'));
++  }, [state]);
++  const say = (en: string, cn: string) => zh ? cn : en;
++  const load = (action: Parameters<typeof rpc>[0]) => void rpc(action).then(value => { setState(value); setFailed(false); }, () => setFailed(true));
++  useEffect(() => {
++    let live = true;
++    const check = () => { if (!document.hidden) void rpc('check').then(value => { if (live) { setState(value); setFailed(false); } }, () => { if (live) setFailed(true); }); };
++    const open = () => { setZh(document.documentElement.lang.startsWith('zh')); if (dialog.current && !dialog.current.open) dialog.current.showModal(); check(); readEnvironment(); };
++    const timer = window.setInterval(check, 60 * 60 * 1000);
++    window.addEventListener('no996:components', open);
++    document.addEventListener('visibilitychange', check);
++    check();
++    readEnvironment();
++    return () => { live = false; clearInterval(timer); window.removeEventListener('no996:components', open); document.removeEventListener('visibilitychange', check); };
++  }, []);
++  return <dialog ref={dialog} aria-labelledby="no996-components-heading" data-no996-components="" className="m-auto w-[min(460px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 text-[var(--text)] shadow-xl backdrop:bg-black/40">
++    <h2 id="no996-components-heading" className="mb-4 text-base font-semibold">{say('Updates and components', '更新与组件')}</h2>
++    {state ? <div className="space-y-3 text-sm">
++      {state.source ? <p className="text-xs opacity-70">{state.source === 'npmmirror' ? say('Mainland China mirror · registry.npmmirror.com', '中国大陆镜像源 · registry.npmmirror.com') : say('Official npm · registry.npmjs.org', 'npm 官方源 · registry.npmjs.org')}</p> : null}
++      <p><strong>No996 Studio</strong> · {state.rows.editor.current}{state.rows.editor.available ? ' → ' + state.rows.editor.latest : ''}<br />{state.rows.editor.available ? say('Update from the DSH plugin manager.', '请在 DSH 插件管理器点击「更新」。') : null}</p>
++      <button type="button" className="rounded border px-2 py-1" onClick={() => {
++        dialog.current?.close(); window.dispatchEvent(new CustomEvent('no996:navigate-settings', { detail: { section: 'extensions' } }));
++      }}>{say('Manage assets and models', '管理资源与模型')}</button>
++    </div> : null}
++    <section className="mt-4 space-y-2 border-t pt-3 text-sm" aria-label={say('Media environment', '剪辑环境')}>
++      <h3 className="font-semibold">{say('Media environment', '剪辑环境')}</h3>
++      {env?.tools ? (['ffmpeg', 'ffprobe'] as const).map(tool => <div key={tool} className="flex items-center justify-between gap-2"><span>{tool} · {env.tools[tool]?.status === 'ok' ? say('Ready', '可用') : say('Needs setup', '待配置')}</span>{env.tools[tool]?.status !== 'ok' && <button type="button" className="rounded border px-2 py-1" disabled={setupRunning} onClick={() => readEnvironment(tool)}>{say('Install', '安装')}</button>}</div>) : null}
++      {env?.chromium ? <div className="flex items-center justify-between gap-2"><span>Chromium · {env.chromium.phase === 'ready' ? say('Ready', '可用') : env.chromium.phase === 'restart-required' ? say('Restart required', '已下载，重启后验证') : env.chromium.phase === 'installing' ? say('Installing', '安装中') : env.chromium.phase === 'unsupported' ? say('Unsupported platform', '平台不受支持') : say('Needs setup', '待配置')}</span>{['missing', 'failed'].includes(env.chromium.phase) && <button type="button" className="rounded border px-2 py-1" disabled={setupRunning} onClick={() => readEnvironment('chromium')}>{say('Install Chromium', '安装 Chromium')}</button>}</div> : null}
++      {envError ? <p role="status">{say('Environment status unavailable.', '暂时无法检测剪辑环境。')}</p> : null}
++      <button type="button" className="underline" onClick={() => readEnvironment()}>{say('Check environment', '重新检测环境')}</button>
++    </section>
++    {failed || state?.checkFailed ? <p className="mt-3 text-sm" role="status">{say('Some update information is unavailable. Local components still work.', '暂时无法取得部分更新信息；已安装的组件可继续使用。')}</p> : null}
++    <div className="mt-5 flex justify-end gap-3"><button type="button" className="rounded border px-2 py-1" onClick={() => load('check')}>{say('Check status', '查看更新')}</button><button type="button" className="rounded border px-2 py-1" onClick={() => dialog.current?.close()}>{say('Close', '关闭')}</button></div>
++  </dialog>;
++}

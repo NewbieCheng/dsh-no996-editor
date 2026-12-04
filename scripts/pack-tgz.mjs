@@ -19,6 +19,9 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const version = pkg.version
 const devMode = process.argv.includes('--dev')
 const splitPreview = process.argv.includes('--without-offline-assets')
+// The release split: the offline catalog ships as its own package and the
+// editor downloads it, so the publishable editor carries no bundled library.
+const slim = process.argv.includes('--slim')
 if (splitPreview && !devMode) throw new Error('--without-offline-assets is only for local --dev builds')
 const outIndex = process.argv.indexOf('--out-dir')
 if (outIndex !== -1 && !process.argv[outIndex + 1]) throw new Error('--out-dir needs a path')
@@ -44,7 +47,7 @@ const excludes = rawFiles
   .filter(entry => String(entry).startsWith('!'))
   .map(entry => String(entry).slice(1).replace(/\/\*\*$/, '').replace(/^\/+/, ''))
   .filter(rel => !(devMode && DEV_KEPT.has(rel)))
-if (splitPreview) excludes.push('vendor/openfilm-offline-library')
+if (splitPreview || slim) excludes.push('vendor/openfilm-offline-library')
 const bundled = pkg.bundledDependencies || pkg.bundleDependencies || []
 
 const stagingRoot = mkdtempSync(join(tmpdir(), 'no996-editor-pack-'))

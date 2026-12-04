@@ -66,7 +66,7 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       options,
     };
   };
-  const rpcAllow = new Set(['cover:authorize-draft', 'chat:load', 'chat:starters', 'chat:log', 'chat:save-sessions', 'chat:save-turn', 'chat:archive', 'chat:unarchive', 'chat:archive-state', 'editor:link', 'client:log', 'agent:prompt', 'skills:list', 'agent:cancel', 'agent:models', 'agent:select-model', 'agent:thinking', 'agent:select-thinking', 'agent:attach', 'agent:turn-state', 'agent:running', 'agent:mode', 'agent:mode-set', 'agent:answer-permission', 'agent:permission', 'agent:permission-set', 'agent:session', 'agent:trace', 'probe:drag', 'client:version', 'prefs:get', 'prefs:set', 'template:list', 'template:create', 'project:create-blank', 'template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get', 'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install', 'account:balance', 'account:overview', 'account:traces', 'account:pricing', 'auth:status', 'auth:logout', 'auth:action', 'auth:remember-get', 'auth:remember-set', 'auth:remember-clear', 'diag:list', 'diag:export', 'diag:clear', 'diag:prefs', 'asr:status', 'asr:install', 'asr:cancel', 'asr:choice-get', 'asr:choice-set', 'dictation:transcribe', 'search:status', 'search:choice-set', 'models:list', 'models:preview', 'models:install', 'models:cancel', 'models:remove', 'models:import-local', 'models:pre-migrate', 'vision:authorize', 'stage:deliverable-check']);
+  const rpcAllow = new Set(['cover:authorize-draft', 'chat:load', 'chat:navigation', 'chat:starters', 'chat:log', 'chat:save-sessions', 'chat:save-turn', 'chat:archive', 'chat:unarchive', 'chat:archive-state', 'editor:link', 'client:log', 'agent:prompt', 'skills:list', 'agent:cancel', 'agent:models', 'agent:select-model', 'agent:thinking', 'agent:select-thinking', 'agent:attach', 'agent:turn-state', 'agent:running', 'agent:mode', 'agent:mode-set', 'agent:answer-permission', 'agent:permission', 'agent:permission-set', 'agent:session', 'agent:trace', 'probe:drag', 'client:version', 'prefs:get', 'prefs:set', 'template:list', 'template:create', 'project:create-blank', 'template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get', 'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install', 'account:balance', 'account:overview', 'account:traces', 'account:pricing', 'auth:status', 'auth:logout', 'auth:action', 'auth:remember-get', 'auth:remember-set', 'auth:remember-clear', 'diag:list', 'diag:export', 'diag:clear', 'diag:prefs', 'asr:status', 'asr:install', 'asr:cancel', 'asr:choice-get', 'asr:choice-set', 'dictation:transcribe', 'search:status', 'search:choice-set', 'models:list', 'models:preview', 'models:install', 'models:cancel', 'models:remove', 'models:import-local', 'models:pre-migrate', 'vision:authorize', 'stage:deliverable-check']);
   const eventAllow = new Set(['desktop:full-screen', 'desktop:toggle-chat', 'desktop:open-settings']);
   const rpc = async (channel, payload) => {
     if (!rpcAllow.has(channel) || typeof bridge.invoke !== 'function') throw unavailable(channel);
@@ -696,8 +696,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
     revisions.delete(id);
     return result;
   };
-  // 0.5 navigation integration: the current project remains authoritative. The
-  // Host verifies every read; no native session ID or project path comes from UI.
+  // Sidebar reads only navigation metadata for verified projects. Opening a
+  // conversation first verifies its exact project and id, then selects it.
   const currentProjectId = () => /^\/projects\/([A-Za-z0-9_-]{6,40})\/?$/.exec(globalThis.location?.pathname || '')?.[1] || null;
   const conversationId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
   const selectListeners = new Set();
@@ -708,10 +708,11 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
     listeners.add(listener);
     return () => listeners.delete(listener);
   };
+  const sidebarProjectId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(value);
   const readNavigation = async id => {
-    if (!id || id !== currentProjectId()) throw unavailable('conversations.project');
-    const result = await rpc('chat:load', { projectId: id });
-    if (id !== currentProjectId() || !result || !Array.isArray(result.sessions)) throw unavailable('conversations.project');
+    if (!sidebarProjectId(id)) throw unavailable('conversations.project');
+    const result = await rpc('chat:navigation', { projectId: id });
+    if (!result || !Array.isArray(result.sessions)) throw unavailable('conversations.project');
     if (result.archived === true) return { archived: true, list: { current: null, sessions: [] } };
     const sessions = result.sessions.filter(row => row && conversationId(row.id) && typeof row.title === 'string').slice(0, 500).map(row => ({
       id: row.id, title: row.title.slice(0, 200),
@@ -722,18 +723,30 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
     }));
     return { archived: false, list: { current: sessions.some(row => row.id === result.last) ? result.last : null, sessions } };
   };
+  let sidebarNavigation = 0;
   const conversations = {
     list: async id => (await readNavigation(id)).list,
     listMany: async ids => {
-      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => id !== currentProjectId())) throw unavailable('conversations.project');
+      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => !sidebarProjectId(id))) throw unavailable('conversations.project');
       const out = Object.create(null);
-      if (ids.length) out[ids[0]] = (await readNavigation(ids[0])).list;
+      const distinct = [...new Set(ids)];
+      for (let index = 0; index < distinct.length; index += 4) {
+        await Promise.allSettled(distinct.slice(index, index + 4).map(async id => { out[id] = (await readNavigation(id)).list; }));
+      }
       return out;
     },
     open: async (id, sessionId, message) => {
-      if (id !== currentProjectId() || (sessionId !== null && !conversationId(sessionId)) || message !== undefined || !selectListeners.size) return false;
+      if (!sidebarProjectId(id) || (sessionId !== null && !conversationId(sessionId)) || message !== undefined || !selectListeners.size) return false;
+      const request = ++sidebarNavigation;
+      const from = currentProjectId();
       const loaded = await readNavigation(id);
-      if (id !== currentProjectId() || loaded.archived || !selectListeners.size || (sessionId !== null && !loaded.list.sessions.some(row => row.id === sessionId && !row.archived))) return false;
+      if (request !== sidebarNavigation || from !== currentProjectId() || loaded.archived || !selectListeners.size || (sessionId !== null && !loaded.list.sessions.some(row => row.id === sessionId && !row.archived))) return false;
+      if (id !== from) {
+        const path = '/projects/' + id;
+        const key = new URLSearchParams(location.search).get('key');
+        history.pushState(null, '', key ? path + '?' + new URLSearchParams({ key }) : path);
+        globalThis.dispatchEvent(new PopStateEvent('popstate'));
+      }
       for (const listener of [...selectListeners]) listener({ projectId: id, sessionId });
       return true;
     },

@@ -34,19 +34,23 @@ test('the environment notice is source, not injection', () => {
   assert.match(bundle, /复制兜底提示词|尚未配置或安装/);
 });
 
-test('the native examples gallery contains the product templates, not a second picker', () => {
+test('the project creation dialog owns the template library and import choices', () => {
   assert.match(bundle, /template:local-list/);
-  assert.match(bundle, /localTemplates/);
+  assert.match(bundle, /空白与内置模板/);
+  assert.match(bundle, /打开已有项目/);
   assert.doesNotMatch(bundle, /data-no996-template-react/);
-  assert.doesNotMatch(injection, /data-no996-template-react/);
-  assert.doesNotMatch(injection, /no996-template-modal/);
+  assert.doesNotMatch(injection, /data-no996-template-react|no996-template-modal/);
   const series = JSON.parse(readFileSync(join(root, 'patches', 'series.json'), 'utf8'));
-  const gallery = series.patches.find(entry => entry.source.endsWith('studio/ui/src/components/ProjectsLibrary.tsx'));
-  assert.ok(gallery);
-  const patch = readFileSync(join(root, 'patches', gallery.file), 'utf8');
-  assert.match(patch, /No996TemplateLibrary/);
-  assert.match(patch, /localTemplates=\{\(window/);
-  assert.match(patch, /onCreate=\{id => go\(id, 'creating'\)\}/);
+  const readPatch = suffix => {
+    const entry = series.patches.find(item => item.source.endsWith(suffix));
+    assert.ok(entry, suffix);
+    return readFileSync(join(root, 'patches', entry.file), 'utf8');
+  };
+  const library = readPatch('/ProjectsLibrary.tsx');
+  assert.match(library, /^\+.*<TemplateStartDialog/m);
+  assert.doesNotMatch(library, /^\+.*<No996TemplateLibrary/m);
+  assert.match(readPatch('/TemplateStartDialog.tsx'), /^\+.*<No996TemplateLibrary.*onCreate=\{finish\}/m);
+  assert.doesNotMatch(readPatch('/shell/top-bar.tsx'), /^\+.*<TemplateStartDialog/m);
 });
 
 test('the 0.24.0 introduction is a versioned component, not a page injection', () => {

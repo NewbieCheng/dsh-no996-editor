@@ -1,0 +1,201 @@
+diff --git a/apps/desktop/chat/src/components/ModelPopover.tsx b/apps/desktop/chat/src/components/ModelPopover.tsx
+index ccaa218..5067fa9 100644
+--- a/apps/desktop/chat/src/components/ModelPopover.tsx
++++ b/apps/desktop/chat/src/components/ModelPopover.tsx
+@@ -23,7 +23,32 @@ import { BrandLogo } from '@/components/BrandLogo';
+ import { desktopBridge, type LocalAgentId, type RosterAgent } from '@/lib/desktop-bridge';
+ import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredChoices, offeredOption, optionLabel, optionValue, shownAgents, useLocalAgents } from '@/state/local-agent-store';
+ import { chatLayer } from '@/lib/chat-layer';
+-import { isSpeed, menuOptions, type MenuOption } from '@/lib/agent-menu-rows';
++import { isSpeed, menuOptions, localizeEffortLabel, localizePermissionLabel, type MenuOption } from '@/lib/agent-menu-rows';
++
++/**
++ * The choices, split where their names group them.
++ *
++ * The Host names a model `<group> / <model>` (official-model-catalog.mjs), so a
++ * flat list repeats the group on every line and cuts the model name to fit. This
++ * turns that into what DSH's own menu shows: a heading per group, and each model
++ * named in full under it. A name with no separator is its own label.
++ */
++function groupChoices(choices: NonNullable<Option['options']>): Array<{
++  choice: NonNullable<Option['options']>[number]; group: string; label: string; heading: string | null;
++}> {
++  let last = '';
++  return choices.map((choice) => {
++    const at = choice.name.indexOf(' / ');
++    const group = at > 0 ? choice.name.slice(0, at) : '';
++    const label = at > 0 ? choice.name.slice(at + 3) : choice.name;
++    const heading = group && group !== last ? group : null;
++    if (heading) last = group;
++    return { choice, group, label, heading };
++  });
++}
++
++/** the choices level: tall enough for a model list, and it scrolls past that */
++const CHOICE_MAX_H = 'min(58vh, 380px)';
+ 
+ /** the card, wider when it lists the agents; the side menu's least width; the gap between them; the window's margin */
+ const CARD_W = 236;
+@@ -63,7 +88,8 @@ function failureReason(error: { text: string } | undefined): string | null {
+ }
+ 
+ export function ChatAgentIcon({ id, size = 14 }: { id: LocalAgentId; size?: number }) {
+-  if (id === 'openfilm') return <BrandLogo size={size} />;
++  /* DSH 剪辑 Agent（deepseek）与 OpenFilm 自有 Agent 都用产品 BrandLogo，不用第三方商标。 */
++  if (id === 'openfilm' || id === 'deepseek') return <BrandLogo size={size} />;
+   if (id === 'byok') return <KeyRound size={size} />;
+   return <AgentIcon id={id} size={size} />;
+ }
+@@ -120,7 +146,7 @@ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
+  * The composer's agent menu. In a conversation, `agent` and `prefs` are the ones it goes on with (lib/conversation-agent),
+  * and `onPick` and `onPref` keep a change on it too; without them, the agent and options picked last.
+  */
+-export function ModelPopover({ placement = 'bottom', align = 'start', agent: conversationAgent, prefs: conversationPrefs, onPick, onPref, triggerClassName, isolated }: {
++export function ModelPopover({ placement = 'bottom', align = 'start', agent: conversationAgent, prefs: conversationPrefs, onPick, onPref, sessionScope, triggerClassName, isolated }: {
+   placement?: 'top' | 'bottom';
+   align?: 'start' | 'end';
+   triggerClassName?: string;
+@@ -128,12 +154,15 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+   prefs?: Partial<Record<LocalAgentId, Record<string, unknown>>>;
+   onPick?: (agent: LocalAgentId) => void;
+   onPref?: (agent: LocalAgentId, configId: string, value: unknown) => void;
++  sessionScope?: { projectId: string; conversation: string };
+   isolated?: boolean;
+ } = {}) {
+   const t = useT();
+   const [open, setOpen] = React.useState(false);
+   /** the option whose side menu is open */
+   const [side, setSide] = React.useState<string | null>(null);
++  const [query, setQuery] = React.useState('');
++  React.useEffect(() => setQuery(''), [side]);
+   /** how far the card has slid left to make room for a side menu; kept within the window on resize */
+   const [cardShift, setCardShift] = React.useState(0);
+   const [sideStyle, setSideStyle] = React.useState<React.CSSProperties | null>(null);
+@@ -185,9 +214,39 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+   const summary = agentModelSummary(options, prefs);
+   const triggerModel = summary.model;
+   const triggerEffort = rows.some((o) => o.category === 'thought_level' && !o.fixed) ? summary.effort : null;
+-  const valueOf = (o: Option) => (o.fixed ? (optionLabel(options, o.id, optionValue(options, prefs, o.id)) ?? o.options![0]!.name)
+-    : (o.category === 'model' ? triggerModel : null) ?? optionLabel(options, o.id, optionValue(options, prefs, o.id)) ?? '');
+-  const rowLabel = (o: Option) => (o.category === 'model' ? t('composer.model') : o.category === 'thought_level' ? t('composer.effort') : isSpeed(o) ? t('composer.speed') : o.name);
++  /* Host names models `<group> / <model>`; the trigger and model row show the model alone.
++     Drop the unsigned-out login hint so the pill reads e.g. "No996 Auto", not "…（需先登录）". */
++  const modelOnly = (text: string) => {
++    const bare = text.includes(' / ') ? text.slice(text.indexOf(' / ') + 3) : text;
++    return bare.replace(/[（(]\s*需先登录\s*[）)]/g, '').replace(/\s+/g, ' ').trim();
++  };
++  const triggerModelLabel = triggerModel ? modelOnly(triggerModel) : '';
++  const valueOf = (o: Option) => {
++    const raw = o.fixed
++      ? modelOnly(optionLabel(options, o.id, optionValue(options, prefs, o.id)) ?? o.options![0]!.name)
++      : (o.category === 'model' ? triggerModelLabel : null) ?? modelOnly(optionLabel(options, o.id, optionValue(options, prefs, o.id)) ?? '');
++    if (o.category === 'thought_level') {
++      return localizeEffortLabel(raw, t, optionValue(options, prefs, o.id)) ?? raw;
++    }
++    if (o.category === 'permission' || o.category === 'permissions') {
++      return localizePermissionLabel(raw, t, optionValue(options, prefs, o.id)) ?? raw;
++    }
++    return raw;
++  };
++  const rowLabel = (o: Option) => (
++    o.category === 'model' ? t('composer.model')
++      : o.category === 'thought_level' ? t('composer.effort')
++        : (o.category === 'permission' || o.category === 'permissions') ? t('composer.permission')
++          : isSpeed(o) ? t('composer.speed')
++            : o.name
++  );
++  const choiceLabel = (o: Option, choice: NonNullable<Option['options']>[number]) => {
++    if (o.category === 'thought_level') return localizeEffortLabel(choice.name, t, choice.value) ?? choice.name;
++    if (o.category === 'permission' || o.category === 'permissions') {
++      return localizePermissionLabel(choice.name, t, choice.value) ?? choice.name;
++    }
++    return choice.name;
++  };
+   const nameOf = (a: RosterAgent) => (a.id === 'byok' ? t('composer.agentOwnKey') : a.name);
+ 
+   /* an agent that is not ready: what it needs, said here; setting it up is Settings → Agents */
+@@ -211,7 +270,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+   const choosing = side ? rows.find((o) => o.id === side) : undefined;
+   const chosenValue = (o: Option) => (o.fixed ? o.options![0]!.value : optionValue(options, prefs, o.id));
+   /* a fixed row's one value is already the one in use */
+-  const pickChoice = (o: Option, value: unknown) => { if (!o.fixed) { if (!isolated) la.setPref(agent, o.id, value); onPref?.(agent, o.id, value); } };
++  const pickChoice = (o: Option, value: unknown) => { if (!o.fixed) { if (!isolated) la.setPref(agent, o.id, value, sessionScope); onPref?.(agent, o.id, value); } };
+ 
+   /* Keep the side menu beside its row and inside the window, including when an agent adds choices while it is open
+      or the window's height changes. Measure again after width/height constraints change the rendered menu. */
+@@ -268,27 +327,50 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the open row
+   }, [open, choosing?.id, cardShift, sidePainted, room]);
+ 
++  const choices = choosing ? rowChoices(agent, choosing, chosenValue(choosing)) : [];
++  const needle = query.trim().toLowerCase();
++  const visibleChoices = needle ? choices.filter((choice) => choice.name.toLowerCase().includes(needle)) : choices;
++  const offerSearch = choices.length > 8 || choosing?.category === 'model';
++  const searchPlaceholder = t('composer.searchModel');
++  const noMatch = t('composer.searchNoMatch');
+   const sideMenu = open && choosing && typeof document !== 'undefined' ? createPortal(
+     /* the popup menu (Studio's globals.css .of-menu) */
+-    <div ref={sideRef} onMouseEnter={() => showSide(choosing.id)} onMouseLeave={hideSideSoon} className="of-menu"
+-      style={{ overflowY: 'auto', ...(sideStyle ?? { position: 'fixed', left: -9999, top: 0 }) }}>
+-      {/* The model's maker for OpenFilm, then its name; the choices follow Settings' order and visibility. */}
+-      {rowChoices(agent, choosing, chosenValue(choosing)).map((choice) => {
++    <div ref={sideRef} data-agent-option-level={choosing.id} onMouseEnter={() => showSide(choosing.id)} onMouseLeave={hideSideSoon} className="of-menu"
++      style={{ overflowY: 'auto', maxHeight: CHOICE_MAX_H, ...(sideStyle ?? { position: 'fixed', left: -9999, top: 0 }) }}>
++      {offerSearch ? (
++        <div className="mb-1 px-0.5">
++          <input type="search" data-agent-search="" autoFocus value={query}
++            onChange={(event) => setQuery(event.target.value)}
++            onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') setSide(null); }}
++            placeholder={searchPlaceholder} aria-label={searchPlaceholder} spellCheck={false}
++            className="h-7 w-full rounded-[6px] border border-[var(--border)] bg-transparent px-2 text-[12.5px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus-visible:border-[var(--text-faint)]" />
++        </div>
++      ) : null}
++      {visibleChoices.length === 0 ? (
++        <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">{noMatch}</p>
++      ) : groupChoices(visibleChoices).map(({ choice, label, heading }) => {
+         const selected = chosenValue(choosing) === choice.value;
++        const shownLabel = (choosing.category === 'thought_level' || choosing.category === 'permission' || choosing.category === 'permissions')
++          ? choiceLabel(choosing, choice)
++          : label;
+         return (
+-          <button key={String(choice.value)} type="button" onMouseDown={keepFocus}
+-            disabled={choice.disabled} title={choice.disabled ? t('composer.modelUnavailableInfo') : undefined}
+-            onClick={() => pickChoice(choosing, choice.value)} className="of-menu-item disabled:cursor-default">
+-            {agent === 'openfilm' && choosing.category === 'model' ? (
+-              <span aria-hidden className="of-menu-icon">
+-                {MODEL_PROVIDER_ICONS.get(String(choice.value).split('/', 1)[0])}
+-              </span>
++          <React.Fragment key={String(choice.value)}>
++            {heading ? (
++              <div data-agent-choice-group={heading} className="px-2.5 pb-0.5 pt-1 text-[11px] text-[var(--text-faint)]">{heading}</div>
+             ) : null}
+-            <span className="min-w-0 flex-1 truncate">{choice.name}</span>
+-            {choice.disabled ? <span className="of-menu-hint">{t('composer.modelUnavailable')}</span> : null}
+-            {/* the tick on the one in use; its room kept on the others, so the menu keeps its width as it changes */}
+-            <Check aria-hidden className={selected ? undefined : 'invisible'} />
+-          </button>
++            <button type="button" onMouseDown={keepFocus}
++              disabled={choice.disabled} title={choice.disabled ? t('composer.modelUnavailableInfo') : undefined}
++              onClick={() => pickChoice(choosing, choice.value)} className="of-menu-item disabled:cursor-default">
++              {agent === 'openfilm' && choosing.category === 'model' ? (
++                <span aria-hidden className="of-menu-icon">
++                  {MODEL_PROVIDER_ICONS.get(String(choice.value).split('/', 1)[0])}
++                </span>
++              ) : null}
++              <span className="min-w-0 flex-1 truncate">{shownLabel}</span>
++              {choice.disabled ? <span className="of-menu-hint">{t('composer.modelUnavailable')}</span> : null}
++              <Check aria-hidden className={selected ? undefined : 'invisible'} />
++            </button>
++          </React.Fragment>
+         );
+       })}
+     </div>,
+@@ -311,7 +393,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+             <span className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 truncate whitespace-nowrap">
+               <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
+               <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
+-                {(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}
++                {(ready(agent) && triggerModelLabel) || (current ? nameOf(current) : t('composer.agentNone'))}
+               </span>
+               {ready(agent) && triggerEffort ? <span className="text-[var(--text-muted)] transition group-hover:text-[var(--text-muted)]">{triggerEffort}</span> : null}
+             </span>

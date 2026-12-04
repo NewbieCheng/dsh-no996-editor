@@ -86,6 +86,83 @@
     ].filter(Boolean).join("\n");
   }
 
+  // src/studio/focus-layout.mjs
+  var VIEW_KEY = "no996.openfilm.presentation";
+  var VIEW_EVENT = "no996:studio-presentation";
+  var transientView;
+  function getStudioPresentation() {
+    try {
+      return window.localStorage.getItem(VIEW_KEY) === "embedded" ? "embedded" : "focus";
+    } catch {
+      return transientView ?? "focus";
+    }
+  }
+  function setStudioPresentation(value) {
+    if (value !== "focus" && value !== "embedded") return;
+    transientView = value;
+    try {
+      window.localStorage.setItem(VIEW_KEY, value);
+    } catch {
+    }
+    window.dispatchEvent(new Event(VIEW_EVENT));
+  }
+  function subscribeStudioPresentation(listener) {
+    window.addEventListener(VIEW_EVENT, listener);
+    window.addEventListener("storage", listener);
+    return () => {
+      window.removeEventListener(VIEW_EVENT, listener);
+      window.removeEventListener("storage", listener);
+    };
+  }
+  function findSidebarFrame(seat) {
+    for (let node = seat?.closest?.("[data-global-panel]")?.parentElement; node; node = node.parentElement) {
+      if (node.hasAttribute("data-sidebar-collapsed") || node.hasAttribute("data-sidebar-drawer") || node.style?.gridTemplateColumns?.includes("minmax(")) return node;
+    }
+    return null;
+  }
+  function focusSidebar({ frame, toggle, Observer = globalThis.MutationObserver }) {
+    if (!frame || typeof toggle !== "function" || typeof Observer !== "function" || frame.hasAttribute("data-sidebar-collapsed")) return () => {
+    };
+    let expectedCollapse = true;
+    let restore = true;
+    const observe = (records) => {
+      for (const record of records) {
+        if (expectedCollapse && record.oldValue === null) expectedCollapse = false;
+        else restore = false;
+      }
+    };
+    const observer = new Observer(observe);
+    observer.observe(frame, { attributes: true, attributeFilter: ["data-sidebar-collapsed"], attributeOldValue: true });
+    toggle();
+    return () => {
+      observe(observer.takeRecords());
+      observer.disconnect();
+      if (restore && !expectedCollapse && frame.isConnected && frame.hasAttribute("data-sidebar-collapsed")) toggle();
+      restore = false;
+    };
+  }
+  function trackStudioReturn(layout, studioPanel) {
+    const selection = layout?.panelInfo;
+    let previous = null;
+    const remember = () => {
+      const current = selection?.getSnapshot?.()?.activePanelId ?? null;
+      if (current !== studioPanel) previous = current;
+    };
+    remember();
+    const stop = selection?.subscribe?.(remember);
+    return {
+      dispose: typeof stop === "function" ? stop : () => {
+      },
+      returnToDsh() {
+        try {
+          layout?.selectPanel(previous);
+        } catch {
+          layout?.selectPanel(null);
+        }
+      }
+    };
+  }
+
   // src/ui/sidebar-brand.mjs
   var MARK_ATTR = "data-no996-brand-mark";
   var REPLACED_ATTR = "data-no996-brand-replaced";
@@ -596,9 +673,20 @@
           } catch {
           }
         };
+        const postPresentation = () => iframeRef.current?.contentWindow?.postMessage({
+          type: "no996-openfilm:presentation-state",
+          version: 1,
+          mode: getStudioPresentation()
+        }, editorOrigin);
+        const stopPresentation = subscribeStudioPresentation(postPresentation);
         const receive = (event) => {
           if (event.origin !== editorOrigin || event.source !== iframeRef.current?.contentWindow) return;
           const data = event.data;
+          if (data?.type === "no996-openfilm:presentation" && data.version === 1) {
+            if (data.mode === "focus" || data.mode === "embedded") setStudioPresentation(data.mode);
+            else if (data.mode === void 0) postPresentation();
+            return;
+          }
           captureRef.current ??= createFrameCaptureHost({
             post: (payload) => {
               const frame = iframeRef.current;
@@ -642,6 +730,7 @@
           clearTimeout(timer);
           watchNavigationRef.current = null;
           window.removeEventListener("message", receive);
+          stopPresentation();
           captureRef.current?.stopAll();
           captureRef.current = null;
         };
@@ -1256,6 +1345,7 @@
       );
     }
     return function No996SettingsSection() {
+      const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
       const [data, setData] = React.useState(null);
       const [error, setError] = React.useState("");
       const [loading, setLoading] = React.useState(true);
@@ -1413,7 +1503,17 @@
         ),
         h(
           Card,
-          { title: "\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0", hint: "\u67E5\u770B\u526A\u8F91\u5BF9\u8BDD\u7684\u9884\u8BBE\u3001\u6280\u80FD\u4E0E\u5DE5\u5177" },
+          { title: "\u4E0D\u52A0\u73ED\u526A\u8F91\u53F0", hint: "\u8BBE\u7F6E\u526A\u8F91\u533A\u663E\u793A\u65B9\u5F0F\uFF0C\u5E76\u67E5\u770B\u9884\u8BBE\u3001\u6280\u80FD\u4E0E\u5DE5\u5177" },
+          h(
+            Row,
+            { label: "\u8FDB\u5165\u526A\u8F91\u533A\u65F6", detail: "\u6574\u7A97\u4E13\u6CE8\u4F1A\u8986\u76D6 DSH \u5DE5\u4F5C\u533A\uFF1B\u4E0D\u6539\u53D8\u7A97\u53E3\u5927\u5C0F\u3002" },
+            h(
+              "select",
+              { [S]: "btn", "aria-label": "\u8FDB\u5165\u526A\u8F91\u533A\u65F6", value: presentation, onChange: (event) => setStudioPresentation(event.target.value) },
+              h("option", { value: "focus" }, "\u6C89\u6D78\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF09"),
+              h("option", { value: "embedded" }, "\u5D4C\u5165\u6A21\u5F0F")
+            )
+          ),
           h(Row, {
             label: "\u4E0D\u52A0\u73ED\u526A\u8F91\u9884\u8BBE",
             badge: h(Badge, { tone: preset?.ok ? "success" : "error" }, preset?.ok ? "\u5DF2\u52A0\u8F7D" : "\u672A\u52A0\u8F7D"),
@@ -1615,7 +1715,7 @@
   var MODAL = "data-no996-modal";
   var STYLE = "data-no996-editing-style";
   var MODE_KEY = "no996.openfilm.sidebarMode";
-  var VIEW_KEY = "no996.openfilm.editingView";
+  var VIEW_KEY2 = "no996.openfilm.editingView";
   var LABELS = /* @__PURE__ */ new Set(["\u5DE5\u4F5C\u533A", "\u4F1A\u8BDD"]);
   var PANEL_LABELS = /* @__PURE__ */ new Set(["\u89C6\u9891\u521B\u4F5C", "Video studio"]);
   var EDITING_LABEL = "\u526A\u8F91\u533A";
@@ -1667,7 +1767,7 @@
   }
   function readView(doc) {
     try {
-      const value = JSON.parse(doc.defaultView?.localStorage?.getItem(VIEW_KEY) ?? "null");
+      const value = JSON.parse(doc.defaultView?.localStorage?.getItem(VIEW_KEY2) ?? "null");
       if (!value || typeof value !== "object") return { sort: "recent", archived: true, path: true };
       return {
         sort: value.sort === "name" ? "name" : "recent",
@@ -2161,7 +2261,7 @@
     };
     const saveView = () => {
       try {
-        doc.defaultView?.localStorage?.setItem(VIEW_KEY, JSON.stringify(view));
+        doc.defaultView?.localStorage?.setItem(VIEW_KEY2, JSON.stringify(view));
       } catch {
       }
     };
@@ -2952,6 +3052,10 @@
       const PANEL = "no996-openfilm";
       const en = {
         panel: "Video studio",
+        returnToDsh: "Return to DSH",
+        presentation: "Display mode",
+        focusMode: "Immersive",
+        embeddedMode: "Embedded",
         envTitle: "Editing environment",
         editingTargetOpen: "Continue in Video studio",
         editingTargetRetry: "Retry editing conversation",
@@ -2988,6 +3092,10 @@
       };
       const zh = {
         panel: "\u89C6\u9891\u521B\u4F5C",
+        returnToDsh: "\u8FD4\u56DE DSH",
+        presentation: "\u663E\u793A\u6A21\u5F0F",
+        focusMode: "\u6C89\u6D78\u6A21\u5F0F",
+        embeddedMode: "\u5D4C\u5165\u6A21\u5F0F",
         envTitle: "\u526A\u8F91\u73AF\u5883",
         editingTargetOpen: "\u5728\u526A\u8F91\u533A\u7EED\u804A",
         editingTargetRetry: "\u91CD\u8BD5\u5B9A\u4F4D\u526A\u8F91\u4F1A\u8BDD",
@@ -3041,23 +3149,46 @@
           setShown(active);
           if (active) setMounted(true);
         }), []);
+        const { layout, navigation, returnLabel, modeLabel, focusLabel, embeddedLabel } = props;
+        const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+        const focus = mode === "focus";
+        const desktopCaption = focus && (DESKTOP_PROTOCOL || navigator.windowControlsOverlay?.visible === true) && /^Win/i.test(navigator.platform);
+        const captionOffset = desktopCaption ? "max(40px, env(titlebar-area-height, 40px))" : "0px";
+        const titleControl = {
+          color: "var(--dsw-alias-label-primary)",
+          background: "var(--dsw-alias-bg-layer-1)",
+          border: "1px solid var(--dsw-alias-border-l1)",
+          borderRadius: 6,
+          minHeight: 27,
+          maxWidth: "100%",
+          padding: "2px 8px",
+          font: "inherit",
+          fontSize: 12,
+          cursor: "pointer",
+          whiteSpace: "nowrap",
+          WebkitAppRegion: "no-drag"
+        };
         React.useLayoutEffect(() => {
-          if (!shown || !props.toggleSidebar) return;
-          let collapsedByStudio = false;
-          const collapsed = () => Boolean(document.querySelector('[data-sidebar-collapsed]:not([data-sidebar-collapsed="false"])'));
-          const frame = requestAnimationFrame(() => {
-            const left = activation.seat()?.getBoundingClientRect().left;
-            if (typeof left !== "number" || left < 120 || collapsed()) return;
-            props.toggleSidebar();
-            collapsedByStudio = true;
-          });
-          return () => {
-            cancelAnimationFrame(frame);
-            if (collapsedByStudio && collapsed()) props.toggleSidebar();
-          };
-        }, [shown, props.toggleSidebar]);
-        React.useEffect(() => {
-          if (!shown) return;
+          if (!shown || !focus || typeof layout?.toggleSidebar !== "function") return;
+          return focusSidebar({ frame: findSidebarFrame(activation.seat()), toggle: () => layout.toggleSidebar() });
+        }, [shown, focus, layout]);
+        React.useLayoutEffect(() => {
+          const element = box.current;
+          if (!shown || typeof element?.showModal !== "function") return;
+          if (desktopCaption && typeof element.showPopover === "function") {
+            element.setAttribute("popover", "manual");
+            element.showPopover();
+            return () => {
+              element.hidePopover();
+              element.removeAttribute("popover");
+            };
+          }
+          if (focus && !desktopCaption) element.showModal();
+          else element.show();
+          return () => element.close();
+        }, [shown, focus, desktopCaption]);
+        React.useLayoutEffect(() => {
+          if (!shown || focus) return;
           const place = () => {
             const element = box.current;
             if (!element) return;
@@ -3069,24 +3200,72 @@
           };
           place();
           window.addEventListener("resize", place);
+          const seat = activation.seat();
+          const resize = seat && typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+          resize?.observe(seat);
           const timer = setInterval(place, 500);
           return () => {
             window.removeEventListener("resize", place);
+            resize?.disconnect();
             clearInterval(timer);
           };
-        }, [shown]);
+        }, [shown, focus]);
         if (!mounted) return null;
-        return h("div", {
-          ref: box,
-          style: {
-            position: "fixed",
-            zIndex: 30,
-            display: shown ? "block" : "none",
-            overflow: "hidden",
-            background: "var(--dsw-alias-bg-base, #fff)",
-            borderLeft: "1px solid var(--dsw-alias-separator, #0000)"
-          }
-        }, h(Panel, props));
+        return h(
+          "dialog",
+          {
+            ref: box,
+            "data-no996-presentation": focus ? "focus" : "embedded",
+            "data-no996-below-caption": desktopCaption ? "" : void 0,
+            "aria-label": returnLabel ? "No996 Studio" : void 0,
+            onCancel: (event) => event.preventDefault(),
+            style: {
+              position: "fixed",
+              boxSizing: "border-box",
+              ...focus ? { left: 0, top: captionOffset, bottom: "auto", width: "100vw", height: `calc(100dvh - ${captionOffset})` } : {},
+              zIndex: focus ? 1e3 : 30,
+              pointerEvents: "auto",
+              display: shown ? "flex" : "none",
+              flexDirection: "column",
+              overflow: "hidden",
+              margin: 0,
+              padding: 0,
+              border: 0,
+              maxWidth: "none",
+              maxHeight: "none",
+              color: "var(--dsw-alias-label-primary)",
+              background: "var(--dsw-alias-bg-base, #fff)",
+              borderLeft: focus ? 0 : "1px solid var(--dsw-alias-separator, #0000)"
+            }
+          },
+          navigation && h("header", { "data-no996-studio-chrome": "panel-strip", style: {
+            boxSizing: "border-box",
+            flex: "0 0 auto",
+            display: "flex",
+            alignItems: "center",
+            background: "var(--dsw-alias-bg-layer-1)",
+            borderBottom: "1px solid var(--dsw-alias-separator)",
+            minHeight: 34
+          } }, h(
+            "div",
+            { style: {
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "0 8px",
+              minWidth: 0
+            } },
+            h("button", { type: "button", onClick: navigation.returnToDsh, "data-no996-return-to-dsh": "", style: titleControl }, h("span", { "aria-hidden": true }, "\u2190 "), returnLabel),
+            h(
+              "select",
+              { "aria-label": modeLabel, "data-no996-presentation-select": "", value: mode, onChange: (event) => setStudioPresentation(event.target.value), style: titleControl },
+              h("option", { value: "focus" }, focusLabel),
+              h("option", { value: "embedded" }, embeddedLabel)
+            )
+          )),
+          h("div", { style: { flex: "1 1 auto", minHeight: 0, minWidth: 0 } }, h(Panel, props))
+        );
       }
       const DESKTOP_PROTOCOL = ["dsh-app:", "app:"].includes(window.location.protocol);
       const CONSOLE_URL = "http://127.0.0.1:47821/api/studio-url";
@@ -3172,7 +3351,29 @@
           ));
           if (typeof window !== "undefined") ctx.effect(() => injectSettingsCss(), "openfilm: settings styles");
           ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({ name: "plugins.bundle.config", key: "@newbiecheng/dsh-no996-editor", locale: NS, label: () => t("settingsLabel") }, SettingsSection));
-          ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "no996-openfilm-panel", order: 0, locale: NS, inject: () => ({ startStudio, toggleSidebar: () => layout?.toggleSidebar?.() }) }, PanelKeepAlive));
+          ctx.slots.inject("shell.overlay", () => {
+            const liveLayout = ctx.get("layout");
+            const navigation = typeof liveLayout?.selectPanel === "function" ? trackStudioReturn(liveLayout, PANEL) : null;
+            const unregister = ctx.slots.register({
+              name: "shell.overlay",
+              id: "no996-openfilm-panel",
+              order: 0,
+              locale: NS,
+              inject: () => ({
+                startStudio,
+                layout: liveLayout,
+                navigation,
+                returnLabel: t("returnToDsh"),
+                modeLabel: t("presentation"),
+                focusLabel: t("focusMode"),
+                embeddedLabel: t("embeddedMode")
+              })
+            }, PanelKeepAlive);
+            return () => {
+              navigation?.dispose();
+              unregister();
+            };
+          });
           try {
             ctx.slots.inject("sidebar.brand.mark", () => {
               try {

@@ -1,0 +1,383 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
+index 1253d58..ebabdfc 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
++++ b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
+@@ -6,21 +6,23 @@
+  * foot of the nav, links to OpenFilm's code and website.
+  */
+ import React from 'react';
+-import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
++import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, ChevronLeft, Blocks, Scissors, Keyboard } from 'lucide-react';
++import type { Plugin } from '@/lib/plugins';
++import { PluginSettingsContent, usePluginSettingsPhrases } from './PluginSettings';
++import { useHasKeys } from './PluginKeys';
+ import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
+-import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
+-import { showWhatsNew } from '@/lib/whats-new';
+-
+-import { hasNotes } from '../WhatsNew';
+-import { useWebUpdate } from '../UpdateButton';
++import { studioHost, type HostDeveloper } from '@/lib/host';
+ import { api, type StudioVersion } from '@/api';
+ import { AgentsSection } from './AgentsSection';
+ import { DiagnosticsGroup } from './DiagnosticsGroup';
+ import { ModelsSection } from './ModelsSection';
+ import { SettingsSelect } from './SettingsSelect';
+-import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
++import { PRODUCT_NAME, PRODUCT_NAME_ZH } from '../../../../../../shared/src/no996-brand';
++import { SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
+ import { useThemeMode, type ThemeMode } from './theme';
+-import { AccountGroup } from './AccountGroup';
++import { WorkbenchAccountSummary } from '../WorkbenchAccount';
++import { No996BrandSettings } from '../No996Brand';
++import { ExtensionsSection } from './ExtensionsSection';
+ import { StorageGroup, StorageEntry } from './StorageGroup';
+ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
+ 
+@@ -28,28 +30,28 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
+  * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
+  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
+  */
+-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
++export type SettingsSection = 'general' | 'editing' | 'editingKeys' | 'agents' | 'models' | 'extensions' | 'developer';
+ type OwnSection = SettingsSection;
+ 
+ /* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
+    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
+    has run (a build split into several files) */
+-const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
+-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
++const ownNav = (editing: boolean, keys: boolean): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
++  { group: 'settings', sections: ['general', ...(editing ? ['editing' as const] : []), ...(keys ? ['editingKeys' as const] : []), ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'extensions'] },
+   { group: 'help', sections: ['developer'] },
+ ];
+ 
+ 
+-/** where OpenFilm lives, linked at the foot of the nav */
+-const LINKS = [
+-  { label: 'settings.links.github', href: 'https://github.com/openfilm/openfilm' },
+-  { label: 'settings.links.site', href: 'https://openfilm.dev' },
+-];
++/** Fallback when Studio has not reported a version yet; keep in sync with the pinned OpenFilm. */
++const OPENFILM_PIN = '0.5.2';
+ 
+ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
+   general: <Settings2 size={18} strokeWidth={1.75} />,
++  editing: <Scissors size={18} strokeWidth={1.75} />,
++  editingKeys: <Keyboard size={18} strokeWidth={1.75} />,
+   agents: <Bot size={18} strokeWidth={1.75} />,
+   models: <Boxes size={18} strokeWidth={1.75} />,
++  extensions: <Blocks size={18} strokeWidth={1.75} />,
+   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
+ };
+ 
+@@ -57,8 +59,11 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
+     inside an app that offers them, lib/host.ts `notifications`) */
+ const SECTION_WORDS: Record<OwnSection, string | string[]> = {
+   general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
++  editing: [],
++  editingKeys: 'settings.shortcuts',
+   agents: 'settings.agents',
+   models: ['settings.models', 'settings.providers'],
++  extensions: 'settings.sections.extensions',
+   developer: ['settings.developer', 'settings.report'],
+ };
+ 
+@@ -67,12 +72,16 @@ export interface SettingsModalProps {
+   onClose: () => void;
+   /** Where it opens (General when not given). */
+   section?: SettingsSection;
++  editingPlugin?: Plugin | null;
+ }
+ 
+ /** Opens on General each time, or on the section asked for. */
+-export function SettingsModal({ open, onClose, section: opening }: SettingsModalProps) {
++export function SettingsModal({ open, onClose, section: opening, editingPlugin }: SettingsModalProps) {
+   const t = useT();
+   const language = useLanguage();
++  const editPhrases = usePluginSettingsPhrases(editingPlugin, 'settings');
++  const developerPhrases = usePluginSettingsPhrases(editingPlugin, 'settings.developer');
++  const hasEditingKeys = useHasKeys(editingPlugin?.id ?? '');
+   const [section, setSectionNow] = React.useState<SettingsSection>('general');
+   /* a page under General (Storage), opened from its row; any other section shown leaves it */
+   const [sub, setSub] = React.useState<'storage' | null>(null);
+@@ -82,14 +91,16 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+ 
+   React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSub(null); setQuery(''); } }, [open, opening]);
+ 
+-  const nameOf = (id: SettingsSection) => t(`settings.sections.${id}`);
++  const nameOf = (id: SettingsSection) => id === 'editing' ? (language === 'zh-CN' ? '剪辑' : 'Editing')
++    : id === 'editingKeys' ? t('pluginSettings.keys') : t(`settings.sections.${id}`);
+ 
+   /* the sections a search finds: by their names and by every phrase on them */
+-  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
+-    id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
+-  ])) as Record<SettingsSection, string>, [t, language]);
++  const words = Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map(id => {
++    const keys = [...[SECTION_WORDS[id]].flat(), ...(id === 'editing' ? editPhrases : id === 'developer' ? developerPhrases : [])];
++    return [id, [nameOf(id), ...keys.flatMap(under => phrasesUnder(under, language))].join('\n').toLowerCase()];
++  })) as Record<SettingsSection, string>;
+   const needle = query.trim().toLowerCase();
+-  const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
++  const nav = ownNav(Boolean(editingPlugin), Boolean(editingPlugin && hasEditingKeys)).map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
+     .filter((group) => group.sections.length > 0);
+   const found = nav.flatMap((group) => group.sections);
+   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
+@@ -112,11 +123,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+             </LargeDialogGroup>
+           ))}
+           {found.length === 0 ? <p className="px-2.5 pt-4 text-[14px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
+-          <div className="mt-auto flex flex-wrap gap-x-4 gap-y-1 px-2.5 pt-6 text-[13px] text-[var(--text-faint)]">
+-            {LINKS.map((link) => (
+-              <a key={link.href} href={link.href} target="_blank" rel="noreferrer" className="rounded-[4px] transition hover:text-[var(--text)]">{t(link.label)}</a>
+-            ))}
+-          </div>
++          <div className="mt-auto px-2.5 pt-6 text-[13px] text-[var(--text-faint)]">OpenFilm {OPENFILM_PIN}</div>
+         </>
+       )}>
+       {/* one column in the middle of whatever room the window gives */}
+@@ -132,23 +139,34 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+             {t('settings.storage.group')}
+           </span>
+         ) : showing ? nameOf(showing) : undefined}>
+-        {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
++        {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} onClose={onClose} />)}
+         {showing === 'agents' && <AgentsSection />}
+         {showing === 'models' && <ModelsSection />}
+-        {showing === 'developer' && <DeveloperSection />}
++        {showing === 'extensions' && <ExtensionsSection />}
++        {showing === 'editing' && editingPlugin && <PluginSettingsContent plugin={editingPlugin} section="general" />}
++        {showing === 'editingKeys' && editingPlugin && <PluginSettingsContent plugin={editingPlugin} section="keys" />}
++        {showing === 'developer' && <><DeveloperSection />{editingPlugin && <PluginSettingsContent plugin={editingPlugin} section="developer" />}</>}
+       </LargeDialogPage>
+     </LargeDialog>
+   );
+ }
+ 
+-function GeneralSection({ onStorage }: { onStorage: () => void }) {
++function GeneralSection({ onStorage, onClose }: { onStorage: () => void; onClose: () => void }) {
+   const t = useT();
+   const [mode, setMode] = useThemeMode();
+   const [language, setLanguage] = useLanguageChoice();
++  const [showBrand, setShowBrand] = React.useState(false);
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
+ 
+   return (
+     <SettingsPage>
+-      <AccountGroup />
++      <SettingsGroup title={t('settings.account.group')}>
++        <div className="py-3"><WorkbenchAccountSummary surface="settings" /></div>
++      </SettingsGroup>
++      <SettingsGroup title={zh ? '品牌与 Logo' : 'Brand & logo'}>
++        <button type="button" aria-expanded={showBrand} onClick={() => setShowBrand(!showBrand)} className="my-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)]">{zh ? '编辑品牌默认值' : 'Edit brand defaults'}</button>
++        {showBrand ? <No996BrandSettings /> : null}
++      </SettingsGroup>
+       <SettingsGroup title={t('settings.appearance.group')}>
+         <SettingsItem
+           title={t('settings.appearance.theme')}
+@@ -183,12 +201,30 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+           )}
+         />
+       </SettingsGroup>
++      <SettingsGroup title={zh ? '新手引导' : 'Onboarding guide'}>
++        <SettingsItem
++          title={zh ? '使用引导' : 'Quick start tour'}
++          description={zh ? '分步查看模板导入、对话剪辑与导出成片流程' : 'Replay the 3-step guide for templates, chat editing, and export'}
++          control={(
++            <button
++              type="button"
++              onClick={() => {
++                onClose();
++                window.dispatchEvent(new Event('no996-openfilm:reopen-onboarding'));
++              }}
++              className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
++            >
++              {zh ? '重新查看引导' : 'Replay guide'}
++            </button>
++          )}
++        />
++      </SettingsGroup>
+       {/* what OpenFilm takes on this computer, and where its projects live: one row, its page a click away */}
+       <SettingsGroup title={t('settings.storage.group')}>
+         <StorageEntry onOpen={onStorage} />
+       </SettingsGroup>
+       {studioHost?.notifications ? <NotificationsGroup /> : null}
+-      {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
++      <EmbeddedAboutGroup />
+     </SettingsPage>
+   );
+ }
+@@ -216,148 +252,25 @@ function NotificationsGroup() {
+ }
+ 
+ /**
+- * This Studio's version and whether npm has a newer openfilm. In the desktop app, Studio comes with the app and is
+- * updated with it; anywhere else the person (or their agent) runs the latest, and the CLI restarts Studio on it.
++ * DSH-embedded About: this build cannot self-update through Studio, so do not
++ * show check/download/fail rows. Attribution stays on screen as a stable line.
+  */
+-function AboutGroup() {
++function EmbeddedAboutGroup() {
+   const t = useT();
++  const language = useLanguage();
+   const [info, setInfo] = React.useState<StudioVersion | null>(null);
+-  const [state, setState] = React.useState<'idle' | 'checking' | 'failed'>('idle');
+   React.useEffect(() => { void api.version().then(setInfo).catch(() => {}); }, []);
+-  const inApp = Boolean(studioHost);
+-  /* Update here as in the top bar: Studio runs the newest and starts again on it */
+-  const web = useWebUpdate();
+-  const check = () => {
+-    setState('checking');
+-    const before = info?.checkedAt ?? null;
+-    void api.version(true)
+-      .then((v) => { setInfo(v); setState(v.checkedAt != null && v.checkedAt !== before ? 'idle' : 'failed'); })
+-      .catch(() => setState('failed'));
+-  };
+-  const status = inApp ? t('settings.about.inApp')
+-    : info?.source ? t('settings.about.source')
+-    : info && !info.checking ? t('settings.about.off')
+-    : state === 'checking' ? t('settings.about.checking')
+-    : state === 'failed' ? t('settings.about.failed')
+-    : info?.newer ? t('settings.about.newer').replace('{version}', info.latest ?? '')
+-    : info?.latest ? t('settings.about.upToDate')
+-    : t('settings.about.never');
+   return (
+     <SettingsGroup title={t('settings.about.group')}>
+-      <SettingsItem
+-        title={info ? `OpenFilm ${info.version}` : 'OpenFilm'}
+-        description={status}
+-        control={inApp || !info?.checking ? null : (
+-          <SettingsButton disabled={state === 'checking'} onClick={check}>{t('settings.about.check')}</SettingsButton>
+-        )}
+-      >
+-        {hasNotes(info?.version) ? <WhatsNewLink /> : null}
+-      </SettingsItem>
+-      {!inApp && !info?.source && info?.newer ? (
+-        <SettingsItem
+-          title={t('settings.about.howTitle')}
+-          description={web.update?.status === 'updating' ? t('update.webUpdating')
+-            : web.update?.status === 'waiting' ? t(web.update.reason === 'exporting' ? 'update.webExporting' : 'update.webMaking')
+-            : web.update?.status === 'failed' ? t('update.webFailed').replace('{error}', web.update.error)
+-            : t('settings.about.how')}
+-          control={(
+-            <>
+-              <code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12px] text-[var(--text)]">npx -y openfilm@latest update</code>
+-              <SettingsButton variant="primary" disabled={!web.update || web.update.status === 'updating'} onClick={web.start}>
+-                {web.update?.status === 'updating' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}
+-                {t('update.webUpdate')}
+-              </SettingsButton>
+-            </>
+-          )}
+-        />
+-      ) : null}
++      <SettingsItem title={language === 'zh-CN' ? PRODUCT_NAME_ZH : PRODUCT_NAME}
++        description={`${t('settings.about.embedded')} · ${info?.version || OPENFILM_PIN}`} />
+     </SettingsGroup>
+   );
+ }
+ 
+-/** This release's notes again (components/WhatsNew). */
+-function WhatsNewLink() {
+-  const t = useT();
+-  return (
+-    <button type="button" onClick={() => showWhatsNew()}
+-      className="mb-2 text-[13.5px] text-[var(--text-muted)] underline underline-offset-2 transition hover:text-[var(--text)]">
+-      {t('settings.about.whatsNew')}
+-    </button>
+-  );
+-}
+ 
+-/** A check that answered this long ago is still news: opening About within it looks again only on a click. */
+-const CHECKED_FRESH_MS = 10 * 60_000;
+ 
+-/**
+- * The app's version and its update (lib/host.ts `update`), as an app's About shows them: looked for on opening (unless
+- * a check answered a few minutes ago), downloaded by itself with its progress, Restart when it is ready (it installs at
+- * the next quit too). The menu's Check for Updates… stays.
+- */
+-function AppAboutGroup() {
+-  const t = useT();
+-  const language = useLanguage();
+-  const update = studioHost?.update;
+-  const [state, setState] = React.useState<HostUpdateState | null>(null);
+-  const [refused, setRefused] = React.useState<string | null>(null);
+-  React.useEffect(() => update?.onState?.(setState), [update]);
+-  /* looked for once on opening, when the last answer is old or there is none */
+-  const looked = React.useRef(false);
+-  React.useEffect(() => {
+-    if (!state || looked.current) return;
+-    looked.current = true;
+-    const stale = state.checkedAt == null || Date.now() - state.checkedAt > CHECKED_FRESH_MS;
+-    if (stale && ['idle', 'current', 'error'].includes(state.status)) void update?.check?.();
+-  }, [state, update]);
+-  const check = () => { setRefused(null); void update?.check?.(); };
+-  const restart = () => {
+-    setRefused(null);
+-    void update?.restart().then((r) => { if (!r.ok && r.error) setRefused(r.error); });
+-  };
+-  const ago = (at: number) => {
+-    const minutes = Math.round((Date.now() - at) / 60_000);
+-    const rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+-    return minutes < 60 ? rtf.format(-minutes, 'minute') : minutes < 48 * 60 ? rtf.format(-Math.round(minutes / 60), 'hour') : rtf.format(-Math.round(minutes / 1440), 'day');
+-  };
+-  const s = state;
+-  const next = s?.availableVersion ?? '';
+-  const waiting = refused ?? (s?.status === 'ready' ? s.error : null);
+-  const why = waiting === 'agent-busy' ? t('update.agentBusy') : waiting === 'exporting' ? t('update.exporting')
+-    : waiting === 'install-failed' ? t('update.installFailed').replace('{version}', next) : null;
+-  const errorText = s?.error === 'offline' ? t('settings.about.appOffline') : s?.error === 'unavailable' ? t('settings.about.appUnavailable') : t('settings.about.appFailed');
+-  const busy = (text: string) => <span className="inline-flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" aria-hidden />{text}</span>;
+-  const description = !s ? null
+-    : s.status === 'off' ? t('settings.about.appOff')
+-    : s.status === 'idle' || s.status === 'checking' ? busy(t('settings.about.checking'))
+-    : s.status === 'current' ? `${t('settings.about.upToDate')}${s.checkedAt ? ` ${t('settings.about.appChecked').replace('{time}', ago(s.checkedAt))}` : ''}`
+-    : s.status === 'available' || s.status === 'downloading' ? busy(`${t('settings.about.appDownloading').replace('{version}', next)}${s.status === 'downloading' ? ` ${Math.round(s.progress)}%` : ''}`)
+-    : s.status === 'staging' ? busy(t('settings.about.appStaging').replace('{version}', next))
+-    : s.status === 'ready' ? (why ?? t('update.ready').replace('{version}', next))
+-    : s.status === 'installing' ? busy(t('update.installing'))
+-    : errorText;
+-  const control = !s ? null
+-    : s.status === 'current' ? <SettingsButton onClick={check}>{t('settings.about.check')}</SettingsButton>
+-    : s.status === 'error' ? <SettingsButton onClick={check}>{t('settings.about.appRetry')}</SettingsButton>
+-    : s.status === 'ready' ? <SettingsButton variant="primary" onClick={restart}>{t('update.restart')}</SettingsButton>
+-    : null;
+-  return (
+-    <SettingsGroup title={t('settings.about.group')}>
+-      <SettingsItem
+-        title={`OpenFilm ${s?.version ?? ''}`.trim()}
+-        badge={s?.channel === 'beta' ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-0.5 text-[11.5px] text-[var(--text-muted)]">beta</span> : null}
+-        description={description}
+-        control={control}
+-      >
+-        {hasNotes(s?.version) ? <WhatsNewLink /> : null}
+-        {s?.status === 'downloading' ? (
+-          <div className="h-1 overflow-hidden rounded-full bg-[var(--bg-field)]" role="progressbar" aria-valuenow={Math.round(s.progress)} aria-valuemin={0} aria-valuemax={100}>
+-            <div className="h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.max(2, s.progress)}%` }} />
+-          </div>
+-        ) : null}
+-      </SettingsItem>
+-    </SettingsGroup>
+-  );
+-}
++
+ 
+ /**
+  * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
+@@ -367,6 +280,7 @@ function AppAboutGroup() {
+ function DeveloperSection() {
+   const t = useT();
+   const developer = studioHost?.developer;
++  const zh = useLanguage() === 'zh-CN';
+   const [prefs, setPrefs] = React.useState<HostDeveloper | null>(null);
+   React.useEffect(() => {
+     if (!developer) return undefined;
+@@ -380,6 +294,9 @@ function DeveloperSection() {
+   return (
+     <SettingsPage note={t('settings.developer.intro')}>
+       <DiagnosticsGroup />
++      {studioHost?.no996 && <SettingsGroup title={zh ? '剪辑环境与更新' : 'Editing environment and updates'}>
++        <button type="button" data-no996-components-trigger="" className="rounded border px-2 py-1 text-sm" onClick={() => window.dispatchEvent(new Event('no996:components'))}>{zh ? '检测组件与检查主程序更新' : 'Check components and editor updates'}</button>
++      </SettingsGroup>}
+       {developer ? (
+         <SettingsGroup title={t('settings.developer.group')} footnote={t('settings.developer.where')}>
+           {/* drawn once the app has said whether each is on: drawn off first, a switch slid on each time the page opened */}

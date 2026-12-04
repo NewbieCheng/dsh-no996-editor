@@ -16,6 +16,8 @@
 // - no react-dom / createPortal: the modal is a fixed overlay rendered in place;
 // - exactly one slot registration (`settings.section`); the row icon comes from
 //   the bundle `icon` field.
+import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from '../studio/focus-layout.mjs';
+
 export function createNo996SettingsSection(React) {
   const h = React.createElement;
   const S = 'data-no996-settings';
@@ -179,6 +181,7 @@ export function createNo996SettingsSection(React) {
   }
 
   return function No996SettingsSection() {
+    const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
     const [data, setData] = React.useState(null);
     const [error, setError] = React.useState('');
     const [loading, setLoading] = React.useState(true);
@@ -326,7 +329,10 @@ export function createNo996SettingsSection(React) {
         message ? h('p', { [S]: 'notice' }, message) : null,
       ),
 
-      h(Card, { title: '不加班剪辑台', hint: '查看剪辑对话的预设、技能与工具' },
+      h(Card, { title: '不加班剪辑台', hint: '设置剪辑区显示方式，并查看预设、技能与工具' },
+        h(Row, { label: '进入剪辑区时', detail: '整窗专注会覆盖 DSH 工作区；不改变窗口大小。' },
+          h('select', { [S]: 'btn', 'aria-label': '进入剪辑区时', value: presentation, onChange: event => setStudioPresentation(event.target.value) },
+            h('option', { value: 'focus' }, '沉浸模式（默认）'), h('option', { value: 'embedded' }, '嵌入模式'))),
         h(Row, {
           label: '不加班剪辑预设',
           badge: h(Badge, { tone: preset?.ok ? 'success' : 'error' }, preset?.ok ? '已加载' : '未加载'),

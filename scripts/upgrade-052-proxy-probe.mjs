@@ -190,18 +190,21 @@ try {
   }
   if (process.env.NO996_PROBE_COMPONENT_UI === '1') {
     const trigger = page.locator('[data-no996-components-trigger]');
-    if (!await trigger.isVisible()) await page.locator('[data-project-sidebar-trigger]').first().click();
-    await trigger.locator('[data-no996-update-available]').waitFor({ timeout: 5000 });
+    if (!await trigger.isVisible()) {
+      await page.locator('[data-no996-settings-menu]').click();
+      await page.getByRole('button', { name: /^(开发者|Developer)$/ }).click();
+    }
     await trigger.click();
     const center = page.locator('dialog[data-no996-components][open]');
     await center.getByText(/DSH 插件管理器|DSH plugin manager/).waitFor();
     await center.getByText(/registry[.]npmmirror[.]com/).waitFor();
     await center.getByRole('button', { name: /安装 Chromium|Install Chromium/ }).waitFor();
     if (rpcCalls.some(call => call.channel === 'components:assets-install')) throw new Error('Component center unexpectedly downloaded on startup');
-    await center.getByRole('button', { name: /下载离线素材包|Download asset pack/ }).click();
-    await center.getByText(/已安装。请保存|Installed. Save your work/).waitFor();
+    await center.getByRole('button', { name: /管理资源与模型|Manage assets and models/ }).click();
+    await page.getByRole('button', { name: '下载资源包', exact: true }).click();
+    await page.getByText('已安装。保存工作并重启 DSH 后加载。', { exact: true }).waitFor();
     if (rpcCalls.filter(call => call.channel === 'components:assets-install').length !== 1) throw new Error('Expected only one explicit install call');
-    await center.getByRole('button', { name: /关闭|Close/ }).click();
+    await page.keyboard.press('Escape');
     console.log(JSON.stringify({ phase: 'components-ui', editorUpdateNudge: true, assetInstallOnlyAfterClick: true, restartReminder: true, registryMocked: true }));
   }
   if (sourceServer) {

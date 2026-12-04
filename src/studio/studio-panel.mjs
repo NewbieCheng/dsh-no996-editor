@@ -13,6 +13,7 @@
 
 import { areaBus } from '../host/area-bus.mjs';
 import { studioFailureSummary } from './panel-failure.mjs';
+import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from './focus-layout.mjs';
 import { brandSvgMarkup } from '../ui/sidebar-brand.mjs';
 import { STUDIO_FRAME_ALLOW } from './mic-delegation.mjs';
 import { createFrameCaptureHost } from './frame-capture.mjs';
@@ -173,9 +174,18 @@ export function createStudioPanel(React) {
           else localStorage.removeItem('no996.openfilm.lastProject');
         } catch { /* private mode */ }
       };
+      const postPresentation = () => iframeRef.current?.contentWindow?.postMessage({
+        type: 'no996-openfilm:presentation-state', version: 1, mode: getStudioPresentation(),
+      }, editorOrigin);
+      const stopPresentation = subscribeStudioPresentation(postPresentation);
       const receive = event => {
         if (event.origin !== editorOrigin || event.source !== iframeRef.current?.contentWindow) return;
         const data = event.data;
+        if (data?.type === 'no996-openfilm:presentation' && data.version === 1) {
+          if (data.mode === 'focus' || data.mode === 'embedded') setStudioPresentation(data.mode);
+          else if (data.mode === undefined) postPresentation();
+          return;
+        }
         // Dictation capture: the main frame is the only caller DSH's microphone
         // policy grants, so the panel records on the shell frame's behalf. The
         // clip is handed straight back to the frame and never stored or logged.
@@ -229,6 +239,7 @@ export function createStudioPanel(React) {
         clearTimeout(timer);
         watchNavigationRef.current = null;
         window.removeEventListener('message', receive);
+        stopPresentation();
         // A replaced frame must not leave the microphone open behind it.
         captureRef.current?.stopAll();
         captureRef.current = null;

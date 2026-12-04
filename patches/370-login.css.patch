@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/shell/login.css b/apps/desktop/shell/login.css
 new file mode 100644
-index 0000000..ad066a0
+index 0000000..3f20186
 --- /dev/null
 +++ b/apps/desktop/shell/login.css
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,159 @@
 +/* Login gate styles, extracted from the old injection (assets/shell-login.js).
 + * Two layers: `.nof-lg` (paper card over the night scene) and the `lg-` additions for
 + * the timeline and the city backdrop. The component renders these class names. */
@@ -97,6 +97,7 @@ index 0000000..ad066a0
 +.nof-lg .lg-vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 120% 100% at 50% 42%,transparent 50%,rgba(3,8,22,.5)),linear-gradient(180deg,rgba(3,8,22,.35),transparent 26%,transparent 58%,rgba(3,8,22,.78))}
 +.nof-lg .lg-brand{position:absolute;top:max(18px,env(safe-area-inset-top,0px));left:clamp(16px,2vw,26px);z-index:4;display:flex;align-items:center;gap:10px;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.45)}
 +.nof-lg .lg-brand .lg-mark{width:32px;height:32px;flex:none;display:block}
++.nof-lg .lg-brand button.lg-mark{padding:0;border:0;background:none;color:inherit;cursor:pointer}
 +.nof-lg .lg-brand .lg-mark svg{width:100%;height:100%;display:block}
 +.nof-lg .lg-brand b{font-weight:700;font-size:16px;letter-spacing:.02em}
 +.nof-lg .lg-brand span{font-size:13px;color:#c4d1ea}

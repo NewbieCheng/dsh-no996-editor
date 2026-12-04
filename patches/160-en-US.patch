@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 72cad6b..deb3218 100644
+index 72cad6b..480d627 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -83,7 +83,7 @@ index 72cad6b..deb3218 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -331,7 +370,40 @@ export const enUS = {
+@@ -331,8 +370,41 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -110,6 +110,7 @@ index 72cad6b..deb3218 100644
 +    autoExportDesc: 'Off by default: stop at verified preview so you can export manually',
 +  },
    starter: {
+-    subtitle: 'Describe the film you want and your agent makes it, or start with your material.',
 +    pickTemplate: "Choose a template",
 +    startBrief: 'Make me a short film — start with the style and structure',
 +    exploreKinds: 'Show me what kinds of films I can make',
@@ -121,9 +122,10 @@ index 72cad6b..deb3218 100644
 +    pacingFix: 'This part feels slow — tighten it',
 +    newOpening: 'Try a different opening',
 +    examples: "Start from an example",
-     subtitle: 'Describe the film you want and your agent makes it, or start with your material.',
++    subtitle: 'This conversation belongs to the current project. Add material and try: “Cut this talking-head clip to 30 seconds and keep the three key points.”',
      communityName: 'Community',
      communityNote: 'Add plugins, skills and material',
+     libraryNote: 'Import media, find templates, music and effects',
 @@ -493,4 +565,22 @@ export const enUS = {
      revertTitle: 'Undo what this turn changed?',
      revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',

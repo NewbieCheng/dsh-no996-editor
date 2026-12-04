@@ -60,6 +60,16 @@ function reasoningOptions(row) {
   return [...new Set(source.filter(id => typeof id === 'string' && Object.hasOwn(EFFORT_NAMES, id)))];
 }
 
+function catalogCapability(row) {
+  const efforts = reasoningOptions(row);
+  const contextWindow = Number(row?.context_window);
+  return {
+    efforts,
+    ...(efforts.includes(row?.default_effort) ? { defaultEffort: row.default_effort } : {}),
+    ...(Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+  };
+}
+
 function effortFailure(error, options, requestId) {
   const message = String(error?.message || '');
   if (!['reasoning_effort', 'reasoning.effort'].includes(error?.param) &&
@@ -103,7 +113,7 @@ async function serializeResponsesRequest(options, { resolveAttachments, resolveI
           const fname = block.attachment.filename || block.attachment.attachmentId || 'file';
           content.push({ type: 'input_text', text: `[Attached file: ${fname}]` });
         } else if (block.type === 'image' && block.attachment) {
-          if (block.offloaded || !attachments || typeof attachments.readImageRequest !== 'function') {
+          if (block.offloaded) {
             const accessPath = typeof resolveImageAccess === 'function' ? resolveImageAccess(attachments, block.attachment) : undefined;
             const hint = typeof dshLlm?.offloadedImageText === 'function'
               ? dshLlm.offloadedImageText(block.attachment, accessPath)
@@ -119,9 +129,11 @@ async function serializeResponsesRequest(options, { resolveAttachments, resolveI
               const imgData = await attachments.readImageRequest(block.attachment, target, signal);
               const b64 = Buffer.from(imgData.bytes).toString('base64');
               const mime = imgData.mediaType || block.attachment.mediaType || 'image/png';
+              if (!b64) throw new Error('empty image');
               content.push({ type: 'input_image', image_url: `data:${mime};base64,${b64}` });
             } catch {
-              content.push({ type: 'input_text', text: fallbackOffloadedImageText(block.attachment) });
+              if (signal?.aborted) throw signal.reason;
+              throw makeLlmError('无法读取图片附件，请重新添加图片后再发送。', 'IMAGE_ATTACHMENT_READ_FAILED');
             }
           }
         }
@@ -299,7 +311,8 @@ export function createNo996LlmAdapter({
         if (!res.ok) return resetCatalog(autoModel);
         const json = await res.json();
         const rows = Array.isArray(json?.data) ? json.data : [];
-        const refreshedCatalog = new Map([['auto', { ...autoModel, efforts: reasoningOptions(rows.find(r => r?.id === 'auto')) }]]);
+        const auto = rows.find(r => r?.id === 'auto');
+        const refreshedCatalog = new Map([['auto', { ...autoModel, ...catalogCapability(auto) }]]);
         const extras = rows
           .filter(r => r && typeof r.id === 'string' && r.id && r.id !== 'auto')
           .map(r => {
@@ -309,16 +322,12 @@ export function createNo996LlmAdapter({
             const rawMods = Array.isArray(r.input_modalities) ? r.input_modalities
               : (Array.isArray(r.modalities) ? r.modalities : null);
             const inputModalities = rawMods && rawMods.length ? rawMods : ['text'];
-            const contextWindow = Number.isFinite(Number(r.context_window)) && Number(r.context_window) > 0
-              ? Number(r.context_window)
-              : 128000;
             const entry = {
               provider,
               id: r.id,
               name: displayName,
               inputModalities,
-              contextWindow,
-              efforts: reasoningOptions(r),
+              ...catalogCapability(r),
             };
             refreshedCatalog.set(r.id, entry);
             return {
@@ -342,7 +351,10 @@ export function createNo996LlmAdapter({
         name: cached?.name || (model === 'auto' ? 'No996 Auto (smart routing · vision)' : model),
         context: { contextWindow: cached?.contextWindow || 128000 },
         inputModalities: cached?.inputModalities || (model === 'auto' ? ['text', 'image'] : ['text']),
-        ...(cached?.efforts?.length ? { reasoning: { efforts: cached.efforts.map(id => ({ id, name: EFFORT_NAMES[id] })) } } : {}),
+        ...(cached?.efforts?.length ? { reasoning: {
+          efforts: cached.efforts.map(id => ({ id, name: EFFORT_NAMES[id] })),
+          ...(cached.defaultEffort ? { defaultEffort: cached.defaultEffort } : {}),
+        } } : {}),
       };
     },
     async prepareCall(provider, model, signal) {
@@ -360,10 +372,11 @@ export function createNo996LlmAdapter({
       // gateway publishes no tiers, use its automatic policy rather than send it.
       const efforts = modelMetaCache.get(options.model || 'auto')?.efforts ?? [];
       const selectedEffort = options.reasoningEffort;
-      if (selectedEffort && efforts.length && !efforts.includes(selectedEffort)) {
+      const staleAutoMedium = (options.model || 'auto') === 'auto' && selectedEffort === 'medium' && !efforts.includes('medium');
+      if (selectedEffort && efforts.length && !efforts.includes(selectedEffort) && !staleAutoMedium) {
         throw effortFailure({ param: 'reasoning_effort' }, options);
       }
-      const requestOptions = efforts.length ? options : { ...options, reasoningEffort: undefined };
+      const requestOptions = efforts.length && !staleAutoMedium ? options : { ...options, reasoningEffort: undefined };
       const payload = await serializeResponsesRequest(requestOptions, {
         resolveAttachments,
         resolveImageAccess,
@@ -475,6 +488,11 @@ export function createNo996LlmAdapter({
           const key = data.output_index ?? data.item.call_id ?? data.item.id ?? nextBlockIndex;
           const callId = String(data.item.call_id || data.item.id || `call_${nextBlockIndex}`);
           const name = String(data.item.name || '');
+          const previous = toolBlocks.get(key);
+          if (previous) {
+            previous.name ||= name;
+            continue;
+          }
           const tb = { index: nextBlockIndex++, id: callId, name, args: String(data.item.arguments || ''), closed: false };
           toolBlocks.set(key, tb);
           hasToolCalls = true;
@@ -497,10 +515,11 @@ export function createNo996LlmAdapter({
             hasToolCalls = true;
             yield { type: 'block-start', index: tb.index, blockType: 'tool-call' };
           }
+          if (!tb.name && typeof data.name === 'string') tb.name = data.name;
           const delta = typeof data.delta === 'string' ? data.delta : '';
           if (delta) {
             tb.args += delta;
-            yield { type: 'tool-call-delta', index: tb.index, id: tb.id, name: tb.name || undefined, argumentsDelta: delta };
+            yield { type: 'tool-call-delta', index: tb.index, id: tb.id, ...(tb.name ? { name: tb.name } : {}), argumentsDelta: delta };
           }
           continue;
         }

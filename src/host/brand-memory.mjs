@@ -1,13 +1,14 @@
-import { BRAND_DISPLAYS, BRAND_LOGO_LIMIT, BRAND_PLACEMENTS, brandFields, parseBrandLogo } from '../film/project-brand.mjs';
+import { BRAND_DISPLAYS, BRAND_FONT_IDS, BRAND_LOGO_LIMIT, BRAND_PLACEMENTS, brandFields, parseBrandLogo } from '../film/project-brand.mjs';
 
-const initial = { enabled: false, name: '', identity: '', placement: 'auto', logoBase64: null };
+const initial = { enabled: false, name: '', identity: '', placement: 'auto', font: 'system', logoBase64: null };
 
 /** Private per-profile settings. Only the settings surface requests the full
  * record; the normal edit surface can request a summary without identity/logo. */
 export async function openBrandMemory(storageDomain, z) {
   const schema = z.object({
     enabled: z.boolean(), name: z.string().max(80), identity: z.string().max(600),
-    placement: z.enum(BRAND_PLACEMENTS), logoBase64: z.string().max(Math.ceil(BRAND_LOGO_LIMIT / 3) * 4).nullable(),
+    placement: z.enum(BRAND_PLACEMENTS), font: z.enum(/** @type {[string, ...string[]]} */ (BRAND_FONT_IDS)).optional(),
+    logoBase64: z.string().max(Math.ceil(BRAND_LOGO_LIMIT / 3) * 4).nullable(),
     configured: z.boolean().optional(), display: z.enum(BRAND_DISPLAYS).optional(),
   }).strict();
   const domain = await storageDomain.open({ name: 'no996_brand_memory', version: 1, layout: 'single', tables: {}, global: { schema, initial } });

@@ -1,0 +1,35 @@
+diff --git a/apps/desktop/chat/src/lib/agent-activity-runs.ts b/apps/desktop/chat/src/lib/agent-activity-runs.ts
+index a5ba7ea..99f20d8 100644
+--- a/apps/desktop/chat/src/lib/agent-activity-runs.ts
++++ b/apps/desktop/chat/src/lib/agent-activity-runs.ts
+@@ -64,7 +64,7 @@ export function buildRuns<T extends ActivityRunItem>(items: T[]): ActivityRun<T>
+   let lastIsWork = false;
+   for (const item of items) {
+     /* Status words (thinking, working…) stay in the status line, not the tool list. */
+-    if (item.kind === 'thought' || isEphemeral(item)) continue;
++    if (isEphemeral(item)) continue;
+     const last = runs[runs.length - 1];
+     const work = isWork(item);
+     if (last && lastIsWork && work) {
+@@ -124,12 +124,19 @@ export function actGroupParts<T extends ActivityRunItem>(items: readonly T[]): A
+  * items.length: work ran to the end with no message (stopped or cut off); the process folds and the answer is empty.
+  */
+ export function answerStart<T extends ActivityRunItem>(items: readonly T[]): number {
++  let hasAnswerAfter = false;
++  let trailingThought = -1;
+   for (let i = items.length - 1; i >= 0; i -= 1) {
+     const item = items[i]!;
+-    /* Status words and thoughts are not work: one popping up just before the end must not empty the answer. */
+-    if (isEphemeral(item) || item.kind === 'thought') continue;
++    if (isEphemeral(item)) continue;
++    if (item.kind === 'text') hasAnswerAfter = true;
+     if (item.kind === 'act' || item.kind === 'plan') return i + 1;
++    if (item.kind === 'thought') {
++      if (hasAnswerAfter) return i + 1;
++      if (trailingThought < 0) trailingThought = i;
++    }
+   }
++  if (!hasAnswerAfter && trailingThought >= 0) return trailingThought + 1;
+   return -1;
+ }
+ 

@@ -28,6 +28,18 @@ function rpc({ archived = false, available = true, fail, turnLog, starters } = {
   return { fake, dispatch, isArchived: () => archived };
 }
 
+test('sidebar navigation exposes titles only, suppresses archived history and never writes', async () => {
+  const fake = store();
+  let archived = false;
+  fake.load = async () => ({ last: 's1', sessions: [{ id: 's1', title: 'First', hidden: 'private' }, { id: 's2', title: 'Archived', archived: true }], turns: [{ private: true }] });
+  const dispatch = createOfficialChatRpc(fake, null, { state: async () => ({ archived }) });
+  const args = {projectId:'project1'};
+  assert.deepEqual(await dispatch('chat:navigation', args), { sessions:[{ id:'s1', title:'First', pinned:false, unread:false }], last:'s1', archived:false });
+  archived = true;
+  assert.deepEqual(await dispatch('chat:navigation', args), { sessions:[],last:null,archived:true });
+  assert.deepEqual(fake.writes, []);
+});
+
 test('cover handoff authorizes only the exact active bound conversation without writes', async () => {
   const fake = store();
   let available = true, archived = false, bound = true;

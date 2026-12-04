@@ -1,0 +1,77 @@
+diff --git a/apps/desktop/chat/src/state/local-agent-store.ts b/apps/desktop/chat/src/state/local-agent-store.ts
+index 2918ab0..4fc781c 100644
+--- a/apps/desktop/chat/src/state/local-agent-store.ts
++++ b/apps/desktop/chat/src/state/local-agent-store.ts
+@@ -18,7 +18,7 @@ import {
+   type LocalAgentSessionInfo,
+   type RosterAgent,
+ } from '@/lib/desktop-bridge';
+-import { forgetLocalAgentSessions } from '@/lib/local-agent-run';
++import { applyLiveSessionOption, forgetLocalAgentSessions } from '@/lib/local-agent-run';
+ 
+ export type AgentPick = LocalAgentId;
+ 
+@@ -44,9 +44,9 @@ interface LocalAgentStore extends Persisted {
+   hydrate(): void;
+   refresh(): Promise<void>;
+   pick(agent: LocalAgentId): void;
+-  setPref(agent: LocalAgentId, configId: string, value: unknown): void;
++  setPref(agent: LocalAgentId, configId: string, value: unknown, scope?: { projectId: string; conversation: string }): void;
+   /** The option list a session reported, kept for the menu. */
+-  noteOptions(agent: LocalAgentId, options: ConfigOptions | null): void;
++  noteOptions(agent: LocalAgentId, options: ConfigOptions | null, opts?: { syncPrefs?: boolean | 'missing' }): void;
+   /** Ask for options without a prompt. `retry` also refreshes an old catalog when the menu opens. */
+   ensureOptions(agent: LocalAgentId, opts?: { retry?: boolean }): Promise<void>;
+ }
+@@ -164,7 +164,7 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'>
+     const picked = model && state.prefs?.[agent]?.[model.id];
+     // Until the new model answers, none of the previous model's effort/speed/context options belong in its menu.
+     if (model && picked != null && picked !== model.currentValue) {
+-      return options?.filter((o) => o.category === 'model' || o.category === 'mode' || o.category === 'permissions');
++      return options?.filter((o) => o.category === 'model' || o.category === 'mode' || o.category === 'permission' || o.category === 'permissions');
+     }
+     return options;
+   }
+@@ -251,7 +251,7 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
+     set({ picked });
+     save(get());
+   },
+-  setPref(agent, configId, value) {
++  setPref(agent, configId, value, scope) {
+     const model = agentOptions(get(), agent)?.find((o) => o.category === 'model');
+     const before = get().prefs[agent] ?? {};
+     const changingModel = model?.id === configId && value !== (before[configId] ?? model.currentValue);
+@@ -259,11 +259,31 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
+     const prefs = { ...get().prefs, [agent]: { ...(changingModel ? {} : before), [configId]: value } };
+     set({ prefs });
+     save(get());
+-    if (model?.id === configId) void get().ensureOptions(agent);
++    if (agent === 'deepseek' && scope) {
++      void applyLiveSessionOption(agent, configId, value, scope).then((updated) => {
++        if (!updated) return;
++        const currentVal = get().prefs[agent]?.[configId];
++        if (currentVal !== undefined && currentVal !== value) return;
++        get().noteOptions(agent, updated, { syncPrefs: true });
++      });
++    }
++    if (get().options[agent]?.some((o) => o.id === configId && o.category === 'model')) void get().ensureOptions(agent);
+   },
+-  noteOptions(agent, options) {
++  noteOptions(agent, options, opts) {
+     if (!options) return;
+     let prefs = get().prefs;
++    if (opts?.syncPrefs) {
++      const synced: Record<string, unknown> = { ...(prefs[agent] ?? {}) };
++      for (const option of options) {
++        if (opts.syncPrefs === 'missing' && option.id in synced) continue;
++        if (option.currentValue !== undefined && (option.category === 'model' || option.category === 'thought_level')) {
++          synced[option.id] = option.currentValue;
++        } else if (option.category === 'thought_level') {
++          delete synced[option.id];
++        }
++      }
++      prefs = { ...prefs, [agent]: synced };
++    }
+     /* Before Cursor's parameterized picker, a model id included effort/speed/context in brackets. Keep that
+        selection when replacing the old catalog with the model and its separately configurable parameters. */
+     const legacy = agent === 'cursor' && typeof prefs.cursor?.model === 'string' ? /^([^\[]+)\[([^\]]*)\]$/.exec(prefs.cursor.model) : null;

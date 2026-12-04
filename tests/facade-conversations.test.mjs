@@ -5,9 +5,10 @@ import { officialFacadeSource } from '../src/official/official-facade.mjs';
 
 const plain = value => JSON.parse(JSON.stringify(value));
 function setup(load) {
-  const location = { pathname: '/projects/project1' }, calls = [];
-  const factory = runInNewContext(officialFacadeSource, { location, setTimeout, clearTimeout });
-  const facade = factory({ invoke: async (channel, payload) => { calls.push([channel, plain(payload)]); if (channel !== 'chat:load') throw new Error('unexpected write'); return load(payload); } });
+  const location = { pathname: '/projects/project1', search: '' }, calls = [];
+  const history = { pushState: (_state, _title, url) => { location.pathname = url.split('?')[0]; assert.ok(url.startsWith('/projects/')); } };
+  const factory = runInNewContext(officialFacadeSource, { location, history, URLSearchParams, PopStateEvent: Event, dispatchEvent: () => {}, setTimeout, clearTimeout });
+  const facade = factory({ invoke: async (channel, payload) => { calls.push([channel, plain(payload)]); if (channel !== 'chat:navigation') throw new Error('unexpected write'); return load(payload); } });
   return { facade, location, calls };
 }
 const data = { revision: 7, last: 'conversation1', sessions: [{ id: 'conversation1', title: 'Existing', pinned: true, secret: 'never exposed' }, { id: 'archived1', title: 'Archived', archived: true }], turns: [{ private: 'never exposed' }], archived: false };
@@ -34,29 +35,31 @@ test('cover draft authorization is project-scoped, read-only, and rejects late r
   await assert.rejects(wrongAck.chat.authorizeCoverDraft('C:/film', 'conv1', 'request-2'));
 });
 
-test('list reads only the active project and projects no messages or secrets', async () => {
-  const { facade, calls } = setup(async () => data);
-  assert.deepEqual(plain(await facade.conversations.list('project1')), { current: 'conversation1', sessions: [{ id: 'conversation1', title: 'Existing', pinned: true }, { id: 'archived1', title: 'Archived', archived: true }] });
-  await assert.rejects(facade.conversations.list('project2'));
-  await assert.rejects(facade.conversations.listMany(['project1', 'project2']));
-  assert.deepEqual(calls, [['chat:load', { projectId: 'project1' }]]);
+test('sidebar reads other projects without opening them and isolates a failed list', async () => {
+  const { facade, calls, location } = setup(async ({projectId}) => { if (projectId === 'project3') throw Error('denied'); return data; });
+  const results = plain(await facade.conversations.listMany(['project1', 'project2', 'project3']));
+  assert.deepEqual(Object.keys(results).sort(), ['project1', 'project2']);
+  assert.deepEqual(results.project2, { current: 'conversation1', sessions: [{ id: 'conversation1', title: 'Existing', pinned: true }, { id: 'archived1', title: 'Archived', archived: true }] });
+  assert.equal(location.pathname, '/projects/project1');
+  assert.ok(calls.every(([channel]) => channel === 'chat:navigation'));
 });
 
 test('selection is explicit, project-scoped, existing, and never auto-sends', async () => {
-  const { facade, calls } = setup(async () => data);
+  const { facade, calls, location } = setup(async () => data);
   const events = [];
   const off = facade.conversations.onSelect(event => events.push(plain(event)));
   assert.equal(await facade.conversations.open('project1', 'conversation1'), true);
   assert.equal(await facade.conversations.open('project1', null), true);
   assert.equal(await facade.conversations.open('project1', 'missing'), false);
   assert.equal(await facade.conversations.open('project1', 'archived1'), false);
-  assert.equal(await facade.conversations.open('project2', 'conversation1'), false);
+  assert.equal(await facade.conversations.open('project2', 'conversation1'), true);
+  assert.equal(location.pathname, '/projects/project2');
   assert.equal(await facade.conversations.open('project1', null, 'auto send'), false);
-  assert.deepEqual(events, [{ projectId: 'project1', sessionId: 'conversation1' }, { projectId: 'project1', sessionId: null }]);
+  assert.deepEqual(events, [{ projectId: 'project1', sessionId: 'conversation1' }, { projectId: 'project1', sessionId: null }, { projectId: 'project2', sessionId: 'conversation1' }]);
   assert.equal(await facade.conversations.edit('project1', 'conversation1', { deleted: true }), false);
   off();
   assert.equal(await facade.conversations.open('project1', 'conversation1'), false);
-  assert.ok(calls.every(([channel]) => channel === 'chat:load'));
+  assert.ok(calls.every(([channel]) => channel === 'chat:navigation'));
 });
 
 test('archive and project switches block selection and late responses', async () => {
@@ -68,7 +71,7 @@ test('archive and project switches block selection and late responses', async ()
   const opening = facade.conversations.open('project1', 'conversation1');
   location.pathname = '/projects/project2';
   resolve(data);
-  await assert.rejects(opening);
+  assert.equal(await opening, false);
   assert.equal(events.length, 0);
   const archived = setup(async () => ({ ...data, archived: true }));
   archived.facade.conversations.onSelect(() => assert.fail('must not select archived project'));

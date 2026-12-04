@@ -57,11 +57,21 @@ export function installedAfterStart({ files = studioPackageFiles(), startedAt = 
  */
 export async function loadPinnedStudio() {
   let version;
-  try { version = require('openfilm/package.json').version; }
+  let packageFile;
+  try {
+    packageFile = require.resolve('openfilm/package.json');
+    version = require(packageFile).version;
+  }
   catch { throw failure('STUDIO_DEPENDENCY', `Install openfilm@${OPENFILM_VERSION} in the Host dependency tree`); }
   if (version !== OPENFILM_VERSION) throw failure('STUDIO_DEPENDENCY', `OpenFilm Studio must be version ${OPENFILM_VERSION}`);
   try {
     configureOfflineLibrary();
+    // Use the renderer dependency resolved by OpenFilm itself (pnpm can retain
+    // a private bundled copy). Load its CommonJS entry synchronously before
+    // Studio exposes routes or the film server's lazy ESM import can touch it.
+    // This doesn't launch Chromium or install anything.
+    const { chromium } = createRequire(packageFile)('playwright-core');
+    if (typeof chromium?.launch !== 'function') throw new Error('OpenFilm renderer module is incomplete');
     const studio = await import(studioContract(OPENFILM_VERSION).entry);
     if (typeof studio.startStudio !== 'function') throw new Error();
     return studio.startStudio;

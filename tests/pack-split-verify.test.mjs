@@ -24,6 +24,30 @@ test('split vision package holds exact 3 weights with valid manifest and zero de
   }
 });
 
+test('the publishable slim package is a release build without the offline catalog', () => {
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'));
+  const out = mkdtempSync(join(tmpdir(), 'pack-slim-'));
+  try {
+    execFileSync(process.execPath, ['scripts/pack-tgz.mjs', '--slim', '--out-dir', out], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    });
+    const archive = join(out, `newbiecheng-dsh-no996-editor-${pkg.version}.tgz`);
+    assert.equal(existsSync(archive), true);
+    const tar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'tar';
+    const list = execFileSync(tar, ['-tzf', archive], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const entries = list.split(/\r?\n/).filter(Boolean);
+    assert.equal(entries.some(entry => entry.startsWith('package/vendor/openfilm-offline-library/')), false);
+    assert.equal(entries.some(entry => entry.startsWith('package/src/dev/')), false);
+    assert.equal(entries.some(entry => /^package\/vendor\/templates\/[^/]+\/manifest\.json$/.test(entry)), true);
+    const manifest = JSON.parse(execFileSync(tar, ['-xOzf', archive, 'package/package.json'], { cwd: process.cwd(), encoding: 'utf8' }));
+    assert.equal(manifest.dsh.releaseBuild, true);
+    assert.equal(manifest.version, pkg.version);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('main package declares openfilm runtime deps and pack-tgz strips split vision weights & disables auto-download', () => {
   const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'));
   assert.ok(pkg.dependencies['onnxruntime-web']);

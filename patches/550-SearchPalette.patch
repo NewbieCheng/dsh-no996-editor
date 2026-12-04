@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
+index c15e1e5..b6dc6df 100644
+--- a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
++++ b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
+@@ -37,7 +37,7 @@ export function SearchPalette({ open, projectId, onClose, onOpenProject, onOpenC
+   onClose: () => void;
+   onOpenProject: (id: string) => void;
+   onOpenChat: (projectId: string, sessionId: string) => void;
+-  onNewChat: () => void;
++  onNewChat?: () => void;
+   onNewProject: () => void;
+   onPage: (page: SidePage) => void;
+ }) {
+@@ -106,7 +106,7 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
+     run: () => close(() => onOpenProject(p.id)),
+   }));
+   const actionLines: Line[] = ([
+-    { key: 'new-chat', kind: 'actions', icon: <Plus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) },
++    ...(onNewChat ? [{ key: 'new-chat', kind: 'actions' as const, icon: <Plus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) }] : []),
+     { key: 'new-project', kind: 'actions', icon: <FolderPlus size={16} strokeWidth={1.7} />, label: t('searchPalette.newProject'), run: () => close(onNewProject) },
+     { key: 'page-projects', kind: 'actions', icon: <Folders size={16} strokeWidth={1.7} />, label: t('projects.sideProjects'), run: () => close(() => onPage('projects')) },
+     { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
