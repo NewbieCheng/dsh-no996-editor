@@ -16,7 +16,7 @@
 | DSH 插槽、侧栏、iframe 外壳 | `src/studio/studio-entry.js` 等 → `npm run build` → 重载/刷新 |
 | OpenFilm 聊天、活动行、模型/技能菜单 | 固定版 OpenFilm 源码 → [上游补丁与快照流程](docs/playbooks/upstream-bump.md) → 重载/刷新；别手改 `vendor/official-shell/ui` |
 | 对话 RPC、预设、原生会话及工具 | `src/official/`、`src/native/`、`src/studio/`、`src/tools/`；Host 重载，遇模块缓存完整重启 DSH |
-| 影片及模板 | `src/film/`、`vendor/templates/`；[模板手册](docs/TEMPLATES.md)；改 `_kit`/`shots` 后跑 `npm run templates:build` |
+| 影片及模板 | `src/film/`（`.motion` 导入在 `src/film/motion-import/`）、`vendor/templates/`；[模板手册](docs/TEMPLATES.md)；改 `_kit`/`shots` 后跑 `npm run templates:build` |
 
 ## 聊天与预设约束
 
@@ -28,7 +28,7 @@
 
 ## 升级剪辑内核
 
-升级官方 OpenFilm（包括未来 0.6.x）先走[通用升级手册](docs/playbooks/upstream-bump.md)：逐条核对核心更新，再同步 pins、重放现有 UI、验证实际安装包；不换上游 Agent，不迁移用户工程或会话。当前专案见 [0.24.0 实施计划](docs/topics/upgrade-0.24.0-plan.md)。
+升级官方 OpenFilm（包括未来 0.6.x）先走[通用升级手册](docs/playbooks/upstream-bump.md)：逐条核对核心更新，再同步 pins、重放现有 UI、验证实际安装包；不换上游 Agent，不迁移用户工程或会话。
 
 ### 不加班产品边界与交接
 

@@ -78,6 +78,9 @@ function sanitizeMarket(raw) {
         : '';
     const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
     const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
+    const points = Number.isSafeInteger(item.points) && item.points > 0 ? item.points : 0;
+    const freeUntil = typeof item.free_until === 'string' && Number.isFinite(Date.parse(item.free_until))
+      ? new Date(item.free_until).toISOString() : undefined;
     seen.add(id);
     return [{
       id,
@@ -87,6 +90,9 @@ function sanitizeMarket(raw) {
       sha256,
       ...(format ? { format } : {}),
       ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+      ...(points ? { points } : {}),
+      ...(freeUntil ? { free_until: freeUntil } : {}),
+      ...(typeof item.free === 'boolean' ? { free: item.free } : {}),
     }];
   }) : [];
   return { url, refreshedAt, items };

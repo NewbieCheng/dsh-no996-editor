@@ -205,6 +205,8 @@ Host 模块重载可能受模块缓存影响；修改后应核验实际运行版
 ## 10. 测试
 
 - `npm test`（等价 `node --test tests/*.test.mjs`）；只用 mock 与 `mkdtemp`，`OPENFILM_HOME` 指临时目录，不调真实模型。
+- 新增导入格式时，把适配器放在 [Motion 导入目录](../src/film/motion-import/)，保持 [RPC](../src/studio/template-recipe-rpc.mjs) 只负责接收、授权边界和入库。在 [导入单测](../tests/motion-import.test.mjs) 覆盖识别、转换及拒绝，在 [RPC 测试](../tests/template-recipe-rpc.test.mjs) 验证入库和建片；可复用合成样本放 [Motion 夹具](../tests/fixtures/motion/)，不要提交真实个人下载包或凭据。
+- 若有发布方认可的解锁导出，在 Host 组装 RPC 时注入 `authorizeMotionGit(bytes, { signal })`：验证收件人、原包与导出资格，成功只返回内容包 ZIP 字节，拒绝返回 `null`，并遵守取消信号。插件不接受页面传入的密钥、解锁地址或包内执行命令。
 - 覆盖重点：事件翻译与顺序、思考与工具行、错误分类、模板复制/限额/链接拒绝、草稿原子性与冲突、会话归属、`.film/opened`、CLI 动词收窄、诊断判词。
 - 上游界面断言在 `tests/kernel-shell-match.test.mjs`：检查补丁里必须出现的标记（`data-thought`、`data-tool-name`、`kind:'image'`、`InlinePicture`），改界面时补丁要一起更新。
 - 新增行为必须带测试；本仓历史 bug 大多是"逻辑没问题但顺序/形状假设错"。

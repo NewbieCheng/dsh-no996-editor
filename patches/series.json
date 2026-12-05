@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "9db4f5dd16f2bdd48962886f5058726a0fc96e3f5ff5f7f173ddd66f34b12825"
+    "sha256": "c55304aafb3e74c57d5bd13cbdbd893365373dcd156892d765553e50c4857d55"
   },
   "patches": [
     {
@@ -45,8 +45,8 @@
       "file": "050-ContextUsage.patch",
       "source": "apps/desktop/chat/src/components/ContextUsage.tsx",
       "group": "chat",
-      "sha256": "c46e60325b27829f9a27c76d6785d953dc91b0cab62a12de9d4d0714222d511d",
-      "bytes": 4276
+      "sha256": "c0a81413cf1d2e2e5a15ee811a9cba4d07b36aebcbbe4ad03f4be686646b19ca",
+      "bytes": 4371
     },
     {
       "id": "060-ConversationSessionBar",
@@ -149,8 +149,8 @@
       "file": "180-en-US.patch",
       "source": "apps/desktop/chat/src/i18n/locales/en-US.ts",
       "group": "i18n",
-      "sha256": "ba04dce8a76d0ed18217e4d8af632d82c7f778f854acd5a4c27f42f42cd96a80",
-      "bytes": 7899
+      "sha256": "cdd142aaad38ddddcb04bce0f794c4f3dd434f223908765dced7c9463c8f821b",
+      "bytes": 7952
     },
     {
       "id": "190-es",
@@ -181,8 +181,8 @@
       "file": "220-zh-CN.patch",
       "source": "apps/desktop/chat/src/i18n/locales/zh-CN.ts",
       "group": "i18n",
-      "sha256": "af33677127c789193b80f6966201d818dddbb95e8440a3813a26949cb73b5c22",
-      "bytes": 7747
+      "sha256": "fb0a02c6e23063f8ed163d69347dac5a3cfc369a1dfb88a4ce03034926e95200",
+      "bytes": 7797
     },
     {
       "id": "230-agent-activity-runs",
@@ -237,8 +237,8 @@
       "file": "290-local-agent-run.patch",
       "source": "apps/desktop/chat/src/lib/local-agent-run.ts",
       "group": "chat",
-      "sha256": "2058d5a8f96a92732a7c2e82b7ea8d9230bdf073fdec03d65381707c917ab792",
-      "bytes": 19377
+      "sha256": "6817d4a056ac87932e7eb4436a778538921efcfde13a59a3d57dfe546ef1d5ae",
+      "bytes": 20225
     },
     {
       "id": "300-local-agent-store",
@@ -413,8 +413,8 @@
       "file": "510-No996TemplateLibrary.patch",
       "source": "packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx",
       "group": "chat",
-      "sha256": "5e3c64b2391da48852519d1dc95aba8e8a57f9511a4709db4cc317a82d1443ee",
-      "bytes": 30723
+      "sha256": "4e796f5fe3d2b675fc97e0dc41f5eaa59493de7470fd2675145eaed163aa2c2e",
+      "bytes": 33006
     },
     {
       "id": "520-No996TemplateRecipe",

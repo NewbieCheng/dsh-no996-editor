@@ -238,10 +238,18 @@ export function createNo996LlmAdapter({
   resolveAttachments = () => undefined,
   resolveImageAccess = undefined,
   onWalletDirty = undefined,
+  now = Date.now,
 } = {}) {
   const base = String(auth?.baseUrl || '').replace(/\/+$/, '');
   let modelMetaCache = new Map();
-  const resetCatalog = model => { modelMetaCache = new Map([[model.id, model]]); return [model]; };
+  let catalog;
+  let expiresAt = 0;
+  let pendingCatalog;
+  let catalogEpoch = 0;
+  const resetCatalog = (model, epoch) => {
+    if (epoch === catalogEpoch) modelMetaCache = new Map([[model.id, model]]);
+    return [model];
+  };
 
   async function resolveBearer({ forceRefresh = false } = {}) {
     if (!auth) throw makeLlmError('不加班认证服务未就绪', 'INVALID_CREDENTIAL');
@@ -268,7 +276,29 @@ export function createNo996LlmAdapter({
     imageRequestTarget(_provider, _model, image) {
       return { width: image.width, height: image.height, maxBytes: image.bytes };
     },
+    invalidateCatalog() {
+      catalogEpoch++;
+      modelMetaCache = new Map();
+      catalog = undefined;
+      pendingCatalog = undefined;
+      expiresAt = 0;
+    },
     async listModels(provider) {
+      if (catalog && now() < expiresAt) return catalog;
+      if (pendingCatalog) return pendingCatalog;
+      const epoch = catalogEpoch;
+      const task = this.loadCatalog(provider, epoch).then(rows => {
+        if (epoch !== catalogEpoch) return this.listModels(provider);
+        catalog = rows;
+        expiresAt = now() + 30_000;
+        return rows;
+      });
+      pendingCatalog = task;
+      try { return await task; } finally {
+        if (pendingCatalog === task) pendingCatalog = undefined;
+      }
+    },
+    async loadCatalog(provider, epoch) {
       const signedOutAutoModel = {
         provider,
         id: 'auto',
@@ -283,15 +313,15 @@ export function createNo996LlmAdapter({
         description: 'Picks the best route on the platform for text and image understanding, billed in points',
         inputModalities: ['text', 'image'],
       };
-      if (!auth || auth.dev || auth.guest) return resetCatalog(signedOutAutoModel);
+      if (!auth || auth.dev || auth.guest) return resetCatalog(signedOutAutoModel, epoch);
       const status = await auth.status?.().catch(() => null);
-      if (!status?.loggedIn || status?.guest || status?.dev) return resetCatalog(signedOutAutoModel);
+      if (!status?.loggedIn || status?.guest || status?.dev) return resetCatalog(signedOutAutoModel, epoch);
 
       try {
         const dshLlm = await loadDshLlm();
         const attr = typeof dshLlm?.attributionHeaders === 'function' ? dshLlm.attributionHeaders() : defaultAttributionHeaders();
         let bearer = await resolveBearer().catch(() => null);
-        if (!bearer) return resetCatalog(autoModel);
+        if (!bearer) return resetCatalog(autoModel, epoch);
         let res = await fetchImpl(`${base}/v1/models?include=reasoning`, {
           method: 'GET',
           headers: { accept: 'application/json', authorization: `Bearer ${bearer}`, ...attr },
@@ -308,7 +338,7 @@ export function createNo996LlmAdapter({
             });
           }
         }
-        if (!res.ok) return resetCatalog(autoModel);
+        if (!res.ok) return resetCatalog(autoModel, epoch);
         const json = await res.json();
         const rows = Array.isArray(json?.data) ? json.data : [];
         const auto = rows.find(r => r?.id === 'auto');
@@ -337,19 +367,20 @@ export function createNo996LlmAdapter({
               inputModalities: entry.inputModalities,
             };
           });
-        modelMetaCache = refreshedCatalog;
+        if (epoch === catalogEpoch) modelMetaCache = refreshedCatalog;
         return [autoModel, ...extras];
       } catch {
-        return resetCatalog(autoModel);
+        return resetCatalog(autoModel, epoch);
       }
     },
     async resolveModel(provider, model) {
+      await this.listModels(provider);
       const cached = modelMetaCache.get(model);
       return {
         provider,
         id: model,
         name: cached?.name || (model === 'auto' ? 'No996 Auto (smart routing · vision)' : model),
-        context: { contextWindow: cached?.contextWindow || 128000 },
+        ...(cached?.contextWindow ? { context: { contextWindow: cached.contextWindow } } : {}),
         inputModalities: cached?.inputModalities || (model === 'auto' ? ['text', 'image'] : ['text']),
         ...(cached?.efforts?.length ? { reasoning: {
           efforts: cached.efforts.map(id => ({ id, name: EFFORT_NAMES[id] })),
@@ -541,6 +572,13 @@ export function createNo996LlmAdapter({
         }
 
         if (type === 'response.completed' || type === 'response.done') {
+          const observed = Number(response.headers?.get?.('x-no996-route-context-window'));
+          const advertised = modelMetaCache.get(options.model || 'auto')?.contextWindow;
+          if (Number.isSafeInteger(observed) && observed > 0 && (!advertised || observed < advertised)) {
+            // A single route is not a safe budget for a future request. Fetch
+            // the directory again rather than adopting its per-call limit.
+            expiresAt = 0;
+          }
           const resp = data.response || data;
           const u = resp?.usage;
           if (u && typeof u === 'object') {
@@ -609,6 +647,7 @@ export function registerNo996LlmProvider(ctx, { auth, resolveAttachments, resolv
       try { handle(); } catch { /* already disposed */ }
     },
     refresh: () => {
+      adapter.invalidateCatalog();
       try {
         if (typeof handle?.replace === 'function') {
           handle.replace(['no996']);

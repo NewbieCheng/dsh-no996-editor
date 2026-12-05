@@ -907,7 +907,7 @@ index 683c9b4..3f19a16 100644
  }
 diff --git a/apps/desktop/chat/src/components/ContextUsage.tsx b/apps/desktop/chat/src/components/ContextUsage.tsx
 new file mode 100644
-index 0000000..d5de29c
+index 0000000..49e28e8
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/ContextUsage.tsx
 @@ -0,0 +1,104 @@
@@ -949,7 +949,7 @@ index 0000000..d5de29c
 +  const dash = `${(visualShare * C).toFixed(2)} ${C.toFixed(2)}`;
 +  const stroke = nearlyFull ? 'var(--accent)' : 'var(--text-muted)';
 +  const pctLabel = hasUsage && pct === 0 ? '<1' : String(pct);
-+  const label = t('composer.contextUsed').replace('{pct}', pctLabel);
++  const label = known ? t('composer.contextUsed').replace('{pct}', pctLabel) : t('composer.contextUnknown');
 +
 +  return (
 +    <Popover
@@ -999,7 +999,7 @@ index 0000000..d5de29c
 +            {label}
 +          </span>
 +          <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--text-faint)]">
-+            {known ? `${formatTokens(used)} / ${formatTokens(size)}` : '—'}
++            {known ? `${formatTokens(used)} / ${formatTokens(size)}` : used > 0 ? `${formatTokens(used)} tokens` : '—'}
 +          </span>
 +        </div>
 +        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--bg-field)]" aria-hidden>
@@ -1009,7 +1009,7 @@ index 0000000..d5de29c
 +          />
 +        </div>
 +        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-faint)]">
-+          {known ? t('composer.contextHint') : t('composer.contextEmpty')}
++          {known || used > 0 ? t('composer.contextHint') : t('composer.contextEmpty')}
 +        </p>
 +      </div>
 +    </Popover>
@@ -2433,7 +2433,7 @@ index 91081bc..c8aee6e 100644
          const given = new Map(references?.map((reference) => [reference.id, reference]));
          editor.update(() => $renderValue(text, (id) => given.get(id) ?? lookupRef.current(id), true));
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 72cad6b..2660702 100644
+index 72cad6b..dee628d 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -2475,17 +2475,18 @@ index 72cad6b..2660702 100644
      command: {
        run: 'Ran a command',
      },
-@@ -148,6 +166,9 @@ export const enUS = {
+@@ -148,6 +166,10 @@ export const enUS = {
      previewFailed: 'This file could not be read',
    },
    composer: {
 +    contextUsed: 'Context {pct}% used',
++    contextUnknown: 'Context limit not confirmed',
 +    contextHint: 'System prompt and tool definitions are not broken out yet; this is the session total.',
 +    contextEmpty: 'No usage yet — send a message to see tokens used.',
      contextFull: 'This conversation is getting long. A new one will work better.',
      contextFullNew: 'New conversation',
      agentLoading: 'Loading…',
-@@ -165,6 +186,23 @@ export const enUS = {
+@@ -165,6 +187,23 @@ export const enUS = {
      modelUnavailableInfo: "This model is enabled for display, but the connected service does not offer it yet. It will be usable after the service update; you do not need to toggle it again.",
      agentWaiting: 'Signing in…',
      effort: 'Effort',
@@ -2509,7 +2510,7 @@ index 72cad6b..2660702 100644
      filesFailed: 'Couldn\'t attach {names}: {error} Remove it to send.',
      filesPending: 'The files are still being attached.',
      model: 'Model',
-@@ -313,6 +351,7 @@ export const enUS = {
+@@ -313,6 +352,7 @@ export const enUS = {
      archiveBusy: 'Can\u2019t archive while it is working',
      cancel: 'Cancel',
      delete: 'Delete',
@@ -2517,7 +2518,7 @@ index 72cad6b..2660702 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -331,12 +370,50 @@ export const enUS = {
+@@ -331,12 +371,50 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -2570,7 +2571,7 @@ index 72cad6b..2660702 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -493,4 +570,24 @@ export const enUS = {
+@@ -493,4 +571,24 @@ export const enUS = {
      revertTitle: 'Undo what this turn changed?',
      revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',
    },
@@ -2773,7 +2774,7 @@ index bc2002b..51eb237 100644
    turnAsk: {
      collapse: '접기',
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9ee9d8c..fb4ad06 100644
+index 9ee9d8c..adac41e 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -2815,17 +2816,18 @@ index 9ee9d8c..fb4ad06 100644
      command: {
        run: '已运行命令',
      },
-@@ -148,6 +166,9 @@ export const zhCN: Words = {
+@@ -148,6 +166,10 @@ export const zhCN: Words = {
      previewFailed: '无法读取此文件',
    },
    composer: {
 +    contextUsed: '上下文已用 {pct}%',
++    contextUnknown: '上下文窗口未确认',
 +    contextHint: '系统提示与工具定义暂无单独拆分；此为会话已上报的总量。',
 +    contextEmpty: '还没有用量数据：发一条消息后会显示已用 token。',
      contextFull: '这段对话已经很长了，开个新对话效果更好。',
      contextFullNew: '新对话',
      agentLoading: '正在加载…',
-@@ -165,6 +186,23 @@ export const zhCN: Words = {
+@@ -165,6 +187,23 @@ export const zhCN: Words = {
      modelUnavailableInfo: "该模型已设为显示，但当前连接的服务尚未提供。服务更新后即可使用，无需重新开启开关。",
      agentWaiting: '正在登录…',
      effort: '思考强度',
@@ -2849,7 +2851,7 @@ index 9ee9d8c..fb4ad06 100644
      filesFailed: '{names} 添加失败：{error} 移除后再发送。',
      filesPending: '文件还在添加中。',
      model: '模型',
-@@ -312,6 +350,7 @@ export const zhCN: Words = {
+@@ -312,6 +351,7 @@ export const zhCN: Words = {
      archiveBusy: '对话进行中，无法归档',
      cancel: '取消',
      delete: '删除',
@@ -2857,7 +2859,7 @@ index 9ee9d8c..fb4ad06 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -330,12 +369,50 @@ export const zhCN: Words = {
+@@ -330,12 +370,50 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -2910,7 +2912,7 @@ index 9ee9d8c..fb4ad06 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -492,4 +569,24 @@ export const zhCN: Words = {
+@@ -492,4 +570,24 @@ export const zhCN: Words = {
      revertTitle: '撤销这一轮的改动？',
      revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',
    },
@@ -3628,7 +3630,7 @@ index 0000000..5a7f9b2
 +  };
 +}
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index c15006b..6532b70 100644
+index c15006b..40894cb 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -3855,7 +3857,7 @@ index c15006b..6532b70 100644
 +      };
 +      sessions.set(sessionKey, session);
 +      const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
-+      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size > 0) {
++      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
 +        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
 +      }
 +      const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
@@ -4030,6 +4032,15 @@ index c15006b..6532b70 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
+@@ -713,7 +1017,7 @@ function listen(): void {
+     }
+     if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
+       const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
+-      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
++      if (typeof used === 'number' && typeof size === 'number' && size >= 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
+       /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
+       const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
+       if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);
 diff --git a/apps/desktop/chat/src/state/local-agent-store.ts b/apps/desktop/chat/src/state/local-agent-store.ts
 index 2918ab0..4fc781c 100644
 --- a/apps/desktop/chat/src/state/local-agent-store.ts
@@ -8118,12 +8129,12 @@ index 0000000..96e8149
 +}
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..4fc9df3
+index 0000000..a66d8df
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,301 @@
 +import React from 'react';
-+import { Download, FolderOpen, RefreshCw, Trash2, Upload } from 'lucide-react';
++import { Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
 +
 +type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
 +type Market = { url: string; refreshedAt: string; items: Array<{ id: string; title: string; description: string; url: string; sha256: string; format?: 'motion' | 'recipe_zip'; aspect_ratio?: string }> };
@@ -8245,18 +8256,34 @@ index 0000000..4fc9df3
 +    });
 +  }
 +  async function importMotion(file?: File) {
-+    if (!file) return;
-+    if (file.size > 24 * 1024 * 1024) { setMotion(zh ? '导入的 .motion 不能超过 24 MB。' : 'A .motion package must be at most 24 MiB.'); return; }
-+    setMotion('');
-+    await action('import-motion', async () => {
-+      const result = await rpc<{ id: string; fidelity: string; slots: number; assets: number; license: { code: string; assets: string }; notRecoverable: string[] }>(
-+        'template:local-import-motion', { base64: await readFile(file), title: file.name.replace(/\.motion$/i, '') });
++    if (!file || busy) return;
++    const tooLarge = zh ? '导入的 .motion 不能超过 24 MiB。' : 'A .motion package must be at most 24 MiB.';
++    if (file.size > 24 * 1024 * 1024) { setMotion(tooLarge); return; }
++    setNotice(''); setMotion(''); setBusy('import-motion');
++    try {
++      const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin',
++        headers: { 'content-type': 'application/vnd.no996.motion' }, body: file });
++      if (!response.ok) {
++        const code = /^([A-Z][A-Z0-9_]{2,40})(?:[ :(]|$)/.exec(await response.text())?.[1];
++        throw new Error(response.status === 413 ? 'MOTION_PACKAGE_TOO_LARGE' : code || 'REQUEST_FAILED');
++      }
++      const result: { fidelity: string; slots: number; assets: number; license: { code: string }; notRecoverable: string[] } = await response.json();
 +      const badge = { L1: zh ? '参数可改' : 'parameters', L2: zh ? '参数＋素材可换' : 'parameters + assets', L3: zh ? '结构可编辑' : 'editable structure', L4: zh ? '仅说明' : 'description only' }[result.fidelity] ?? result.fidelity;
 +      setMotion([zh ? `已导入：${badge}，${result.slots} 个可替换槽位。` : `Imported: ${badge}, ${result.slots} slots.`,
 +        result.license?.code ? (zh ? `许可（代码）：${result.license.code}` : `License (code): ${result.license.code}`) : '',
 +        result.notRecoverable?.length ? (zh ? `未还原：${result.notRecoverable.join('、')}` : `Not recovered: ${result.notRecoverable.join(', ')}`) : ''].filter(Boolean).join(' '));
 +      await refresh();
-+    });
++    } catch (error) {
++      const code = error instanceof Error ? error.message : '';
++      if (code === 'MOTION_PACKAGE_TOO_LARGE') setMotion(tooLarge);
++      else if (code === 'MOTION_IMPORT_BUSY') setMotion(zh ? '另一份模板正在导入，请稍后再试。' : 'Another template is importing. Try again shortly.');
++      else if (code === 'MOTION_AUTH_REQUIRED' || code === 'MOTION_PACKAGE_ENCRYPTED') setMotion(zh ? '这是受保护的 .motion。请先从发布方取得获准转换的导出包。' : 'This .motion is protected. Get an authorized export from its publisher first.');
++      else if (code === 'MOTION_AUTH_DENIED') setMotion(zh ? '发布方未授权转换此 .motion。' : 'The publisher did not authorize conversion of this .motion.');
++      else if (code === 'MOTION_AUTH_TIMEOUT' || code === 'MOTION_AUTH_FAILED') setMotion(zh ? '授权导出暂不可用，请稍后再试。' : 'Authorized export is unavailable. Try again later.');
++      else if (['MOTION_VERSION_UNSUPPORTED', 'MOTION_STRUCTURE_UNSUPPORTED', 'MOTION_NOT_EDITABLE', 'MOTION_MANIFEST_MISSING', 'MOTION_ASSET_UNSUPPORTED'].includes(code)) setMotion(zh ? '此 .motion 格式、版本或模板结构暂不支持。' : 'This .motion format, version or template structure is not supported yet.');
++      else if (code.startsWith('MOTION_')) setMotion(zh ? '此 .motion 文件损坏或不完整，请重新下载后再试。' : 'This .motion is damaged or incomplete. Download it again and retry.');
++      else setMotion(zh ? '没有确认导入结果。请先刷新「我的模板」，再决定是否重试。' : 'Import could not be confirmed. Refresh My templates before retrying.');
++    } finally { setBusy(''); }
 +  }
 +  async function openWizard(item: LocalTemplate) {
 +    setWizardError(''); setValues({}); setFiles({});
@@ -8364,7 +8391,9 @@ index 0000000..4fc9df3
 +        <div className="flex gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void createWithSlots()}>{zh ? '创建' : 'Create'}</button><button type="button" className={button} onClick={() => setWizard(undefined)}>{zh ? '取消' : 'Cancel'}</button></div>
 +      </div> : null}
 +      {notice ? <p role="status" className="text-xs text-[var(--text-muted)]">{notice}</p> : null}
-+      {motion ? <p role="status" className="text-xs leading-relaxed text-[var(--text-muted)]">{motion}</p> : null}
++      <p role="status" className="flex items-center gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
++        {busy === 'import-motion' ? <><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{zh ? '正在解析并转换模板…' : 'Reading and converting the template…'}</> : motion}
++      </p>
 +      
 +      {!visibleTemplates.length && !busy ? <div className="grid min-h-44 place-content-center gap-2 rounded-xl border border-dashed border-[var(--border)] text-center"><FolderOpen size={22} className="mx-auto text-[var(--text-muted)]" /><p className="text-sm font-medium">{zh ? (query.trim() ? '没有匹配的模板' : '还没有自己的模板') : (query.trim() ? 'No matching templates' : 'No saved templates yet')}</p><p className="text-xs text-[var(--text-muted)]">{zh ? '导入模板，或把已有项目保存为模板。' : 'Import a template or save one from a project.'}</p></div> : null}
 +       <div className={cardGrid}>{visibleTemplates.map(item => <article key={item.id} className="flex min-h-36 flex-col rounded-lg border border-[var(--border)] p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="flex items-center gap-2 truncate text-sm font-semibold">{item.title}{item.origin === 'motion' ? <span title={zh ? '导入自 .motion' : 'Imported from .motion'} className="rounded border border-[var(--border)] px-1 text-[10px] font-normal text-[var(--text-muted)]">{item.fidelity ?? '?'}{item.license ? ` · ${item.license}` : ''}</span> : null}</h3><p className="mt-1 text-xs text-[var(--text-muted)]">{item.canvas.w} × {item.canvas.h} · {item.scenes} {zh ? '镜' : 'scenes'} · {item.assets} {zh ? '资源' : 'assets'}</p></div><button type="button" aria-label={zh ? `删除 ${item.title}` : `Delete ${item.title}`} disabled={Boolean(busy)} onClick={() => void action(`delete-${item.id}`, async () => { await rpc('template:local-delete', { id: item.id }); await refresh(); })}><Trash2 size={14} /></button></div>

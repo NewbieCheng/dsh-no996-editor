@@ -1,6 +1,6 @@
 diff --git a/apps/desktop/chat/src/components/ContextUsage.tsx b/apps/desktop/chat/src/components/ContextUsage.tsx
 new file mode 100644
-index 0000000..d5de29c
+index 0000000..49e28e8
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/ContextUsage.tsx
 @@ -0,0 +1,104 @@
@@ -42,7 +42,7 @@ index 0000000..d5de29c
 +  const dash = `${(visualShare * C).toFixed(2)} ${C.toFixed(2)}`;
 +  const stroke = nearlyFull ? 'var(--accent)' : 'var(--text-muted)';
 +  const pctLabel = hasUsage && pct === 0 ? '<1' : String(pct);
-+  const label = t('composer.contextUsed').replace('{pct}', pctLabel);
++  const label = known ? t('composer.contextUsed').replace('{pct}', pctLabel) : t('composer.contextUnknown');
 +
 +  return (
 +    <Popover
@@ -92,7 +92,7 @@ index 0000000..d5de29c
 +            {label}
 +          </span>
 +          <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--text-faint)]">
-+            {known ? `${formatTokens(used)} / ${formatTokens(size)}` : '—'}
++            {known ? `${formatTokens(used)} / ${formatTokens(size)}` : used > 0 ? `${formatTokens(used)} tokens` : '—'}
 +          </span>
 +        </div>
 +        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--bg-field)]" aria-hidden>
@@ -102,7 +102,7 @@ index 0000000..d5de29c
 +          />
 +        </div>
 +        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-faint)]">
-+          {known ? t('composer.contextHint') : t('composer.contextEmpty')}
++          {known || used > 0 ? t('composer.contextHint') : t('composer.contextEmpty')}
 +        </p>
 +      </div>
 +    </Popover>

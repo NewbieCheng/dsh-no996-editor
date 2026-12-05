@@ -571,6 +571,32 @@ test('selectThinking on blank conversation persists before first prompt and surv
   }
 });
 
+test('existing No996 conversation uses current catalog window, not the saved projection limit', async () => {
+  const project = makeProject();
+  const { ctx } = createFakeCtx();
+  const store = createDshSessionStore();
+  store.setSession(project.projectId, 'conv-window', {
+    sessionId: 'dsh-window', cwd: project.path, selection: { provider: 'no996', model: 'auto' },
+  });
+  ctx.sessionController.list = async () => [{ id: 'dsh-window' }];
+  ctx.sessionController.projections = async () => ({
+    values: { contextPressure: { projectedTokens: 22000, contextWindow: 128000 } },
+  });
+  let window = 1_000_000;
+  ctx.llm.resolveModelInfo = async () => ({ context: window ? { contextWindow: window } : undefined });
+  const service = createDshNativeAgentService({ ctx, verifier: async () => project, store, emit: async () => true });
+  try {
+    const attach = () => service.attach(project.projectId, 'conv-window', { key: 'k-window' });
+    assert.deepEqual((await attach()).usage, { used: 22000, size: 1_000_000 });
+    window = 500_000;
+    assert.deepEqual((await attach()).usage, { used: 22000, size: 500_000 });
+    window = undefined;
+    assert.deepEqual((await attach()).usage, { used: 22000, size: 0 });
+  } finally {
+    await service.close();
+  }
+});
+
 test('attach falls back to contextBreakdown when contextPressure tokens are zero', async () => {
   const project = makeProject();
   const { ctx } = createFakeCtx();

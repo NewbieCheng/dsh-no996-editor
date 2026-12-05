@@ -32,7 +32,7 @@ test('No996 uses verified tiers, drops stale Auto effort, and explains an upstre
   assert.equal(auto.context.contextWindow, 500000);
   const unknown = await adapter.resolveModel('no996', 'unknown');
   assert.equal(unknown.reasoning, undefined);
-  assert.equal(unknown.context.contextWindow, 128000);
+  assert.equal(unknown.context, undefined);
   const fixed = await adapter.resolveModel('no996', 'fixed');
   assert.equal(fixed.context.contextWindow, 1000000);
   const { reasoning } = fixed;
@@ -52,6 +52,27 @@ test('No996 uses verified tiers, drops stale Auto effort, and explains an upstre
   rejectUpstream = true;
   await assert.rejects(run('fixed', 'high'), error => error.code === 'REASONING_EFFORT_UNSUPPORTED' && /高.*手动发送.*mock-request-id/.test(error.message));
   assert.equal(requests.length, 6, 'an unsupported explicit tier is never silently retried');
+});
+
+test('No996 refreshes the window for an existing adapter and never invents a missing window', async () => {
+  let clock = 0;
+  let window = 1_000_000;
+  let lookups = 0;
+  const adapter = createNo996LlmAdapter({
+    now: () => clock,
+    auth: { baseUrl: 'http://127.0.0.1', status: async () => ({ loggedIn: true }), accessToken: async () => 'mock-token' },
+    fetchImpl: async () => { lookups++; return Response.json({ data: [{ id: 'auto', context_window: window }] }); },
+  });
+  const info = () => adapter.resolveModel('no996', 'auto');
+  const results = await Promise.all([info(), info()]);
+  assert.deepEqual(results.map(row => row.context.contextWindow), [1_000_000, 1_000_000]);
+  assert.equal(lookups, 1);
+  clock += 31_000;
+  window = 500_000;
+  assert.equal((await adapter.prepareCall('no996', 'auto')).model.context.contextWindow, 500_000);
+  clock += 31_000;
+  window = undefined;
+  assert.equal((await info()).context, undefined);
 });
 
 function startMockServer(handler) {

@@ -1,11 +1,11 @@
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..4fc9df3
+index 0000000..a66d8df
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,301 @@
 +import React from 'react';
-+import { Download, FolderOpen, RefreshCw, Trash2, Upload } from 'lucide-react';
++import { Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
 +
 +type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
 +type Market = { url: string; refreshedAt: string; items: Array<{ id: string; title: string; description: string; url: string; sha256: string; format?: 'motion' | 'recipe_zip'; aspect_ratio?: string }> };
@@ -127,18 +127,34 @@ index 0000000..4fc9df3
 +    });
 +  }
 +  async function importMotion(file?: File) {
-+    if (!file) return;
-+    if (file.size > 24 * 1024 * 1024) { setMotion(zh ? '导入的 .motion 不能超过 24 MB。' : 'A .motion package must be at most 24 MiB.'); return; }
-+    setMotion('');
-+    await action('import-motion', async () => {
-+      const result = await rpc<{ id: string; fidelity: string; slots: number; assets: number; license: { code: string; assets: string }; notRecoverable: string[] }>(
-+        'template:local-import-motion', { base64: await readFile(file), title: file.name.replace(/\.motion$/i, '') });
++    if (!file || busy) return;
++    const tooLarge = zh ? '导入的 .motion 不能超过 24 MiB。' : 'A .motion package must be at most 24 MiB.';
++    if (file.size > 24 * 1024 * 1024) { setMotion(tooLarge); return; }
++    setNotice(''); setMotion(''); setBusy('import-motion');
++    try {
++      const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin',
++        headers: { 'content-type': 'application/vnd.no996.motion' }, body: file });
++      if (!response.ok) {
++        const code = /^([A-Z][A-Z0-9_]{2,40})(?:[ :(]|$)/.exec(await response.text())?.[1];
++        throw new Error(response.status === 413 ? 'MOTION_PACKAGE_TOO_LARGE' : code || 'REQUEST_FAILED');
++      }
++      const result: { fidelity: string; slots: number; assets: number; license: { code: string }; notRecoverable: string[] } = await response.json();
 +      const badge = { L1: zh ? '参数可改' : 'parameters', L2: zh ? '参数＋素材可换' : 'parameters + assets', L3: zh ? '结构可编辑' : 'editable structure', L4: zh ? '仅说明' : 'description only' }[result.fidelity] ?? result.fidelity;
 +      setMotion([zh ? `已导入：${badge}，${result.slots} 个可替换槽位。` : `Imported: ${badge}, ${result.slots} slots.`,
 +        result.license?.code ? (zh ? `许可（代码）：${result.license.code}` : `License (code): ${result.license.code}`) : '',
 +        result.notRecoverable?.length ? (zh ? `未还原：${result.notRecoverable.join('、')}` : `Not recovered: ${result.notRecoverable.join(', ')}`) : ''].filter(Boolean).join(' '));
 +      await refresh();
-+    });
++    } catch (error) {
++      const code = error instanceof Error ? error.message : '';
++      if (code === 'MOTION_PACKAGE_TOO_LARGE') setMotion(tooLarge);
++      else if (code === 'MOTION_IMPORT_BUSY') setMotion(zh ? '另一份模板正在导入，请稍后再试。' : 'Another template is importing. Try again shortly.');
++      else if (code === 'MOTION_AUTH_REQUIRED' || code === 'MOTION_PACKAGE_ENCRYPTED') setMotion(zh ? '这是受保护的 .motion。请先从发布方取得获准转换的导出包。' : 'This .motion is protected. Get an authorized export from its publisher first.');
++      else if (code === 'MOTION_AUTH_DENIED') setMotion(zh ? '发布方未授权转换此 .motion。' : 'The publisher did not authorize conversion of this .motion.');
++      else if (code === 'MOTION_AUTH_TIMEOUT' || code === 'MOTION_AUTH_FAILED') setMotion(zh ? '授权导出暂不可用，请稍后再试。' : 'Authorized export is unavailable. Try again later.');
++      else if (['MOTION_VERSION_UNSUPPORTED', 'MOTION_STRUCTURE_UNSUPPORTED', 'MOTION_NOT_EDITABLE', 'MOTION_MANIFEST_MISSING', 'MOTION_ASSET_UNSUPPORTED'].includes(code)) setMotion(zh ? '此 .motion 格式、版本或模板结构暂不支持。' : 'This .motion format, version or template structure is not supported yet.');
++      else if (code.startsWith('MOTION_')) setMotion(zh ? '此 .motion 文件损坏或不完整，请重新下载后再试。' : 'This .motion is damaged or incomplete. Download it again and retry.');
++      else setMotion(zh ? '没有确认导入结果。请先刷新「我的模板」，再决定是否重试。' : 'Import could not be confirmed. Refresh My templates before retrying.');
++    } finally { setBusy(''); }
 +  }
 +  async function openWizard(item: LocalTemplate) {
 +    setWizardError(''); setValues({}); setFiles({});
@@ -246,7 +262,9 @@ index 0000000..4fc9df3
 +        <div className="flex gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void createWithSlots()}>{zh ? '创建' : 'Create'}</button><button type="button" className={button} onClick={() => setWizard(undefined)}>{zh ? '取消' : 'Cancel'}</button></div>
 +      </div> : null}
 +      {notice ? <p role="status" className="text-xs text-[var(--text-muted)]">{notice}</p> : null}
-+      {motion ? <p role="status" className="text-xs leading-relaxed text-[var(--text-muted)]">{motion}</p> : null}
++      <p role="status" className="flex items-center gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
++        {busy === 'import-motion' ? <><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{zh ? '正在解析并转换模板…' : 'Reading and converting the template…'}</> : motion}
++      </p>
 +      
 +      {!visibleTemplates.length && !busy ? <div className="grid min-h-44 place-content-center gap-2 rounded-xl border border-dashed border-[var(--border)] text-center"><FolderOpen size={22} className="mx-auto text-[var(--text-muted)]" /><p className="text-sm font-medium">{zh ? (query.trim() ? '没有匹配的模板' : '还没有自己的模板') : (query.trim() ? 'No matching templates' : 'No saved templates yet')}</p><p className="text-xs text-[var(--text-muted)]">{zh ? '导入模板，或把已有项目保存为模板。' : 'Import a template or save one from a project.'}</p></div> : null}
 +       <div className={cardGrid}>{visibleTemplates.map(item => <article key={item.id} className="flex min-h-36 flex-col rounded-lg border border-[var(--border)] p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="flex items-center gap-2 truncate text-sm font-semibold">{item.title}{item.origin === 'motion' ? <span title={zh ? '导入自 .motion' : 'Imported from .motion'} className="rounded border border-[var(--border)] px-1 text-[10px] font-normal text-[var(--text-muted)]">{item.fidelity ?? '?'}{item.license ? ` · ${item.license}` : ''}</span> : null}</h3><p className="mt-1 text-xs text-[var(--text-muted)]">{item.canvas.w} × {item.canvas.h} · {item.scenes} {zh ? '镜' : 'scenes'} · {item.assets} {zh ? '资源' : 'assets'}</p></div><button type="button" aria-label={zh ? `删除 ${item.title}` : `Delete ${item.title}`} disabled={Boolean(busy)} onClick={() => void action(`delete-${item.id}`, async () => { await rpc('template:local-delete', { id: item.id }); await refresh(); })}><Trash2 size={14} /></button></div>

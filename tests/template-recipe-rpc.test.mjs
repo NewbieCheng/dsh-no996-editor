@@ -4,11 +4,13 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createPreferencesStore } from '../src/host/preferences.mjs';
 import { createLocalTemplateStore } from '../src/official/local-template-store.mjs';
 import { createTemplateRecipeRpc } from '../src/studio/template-recipe-rpc.mjs';
 import { filmHtml, readFilmFile } from '../vendor/film-doc.mjs';
 import { writeRecipeZip, writeZip } from '../src/film/recipe-zip.mjs';
 import { createHash } from 'node:crypto';
+import { motionGitZip, hash, red } from './fixtures/motion/motiongit.mjs';
 
 async function fixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'no996-recipe-rpc-'));
@@ -26,18 +28,38 @@ async function fixture(t, options = {}) {
     { id: 'one', title: 'One', src: 'pages/one.html', time: [0, 2] }, { id: 'two', title: 'Two', src: 'pages/two.html', time: [0, 3], at: 2 },
     { id: 'media', title: 'Media', src: 'pages/media.html', time: [0, 2], at: 5 },
   ] }] }));
-  let prefs = { templateMarket: { url: '', refreshedAt: '', items: [] } };
+  const preferences = createPreferencesStore({ home: root });
   const created = [];
   const rpc = createTemplateRecipeRpc({ store: options.store ?? createLocalTemplateStore({ root: library }),
-    preferences: { get: async () => prefs, set: async patch => (prefs = { ...prefs, ...patch }) },
+    preferences, workbenchBaseUrl: 'https://worker.bujiaban.top',
     verifyProject: async id => { if (id !== 'project-id') throw new Error('wrong project'); return { projectId: id, path: project }; },
     projectParent: context => { assert.equal(context, options.projectContext); return root; },
     createProject: async (path, context) => { assert.equal(context, options.projectContext); created.push(path); return { id: 'created-id', path }; },
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.unlockTemplate ? { unlockTemplate: options.unlockTemplate } : {}),
+    ...(options.accessToken ? { accessToken: options.accessToken } : {}),
+    ...(options.authorizeMotionGit ? { authorizeMotionGit: options.authorizeMotionGit } : {}),
   });
-  return { rpc, project, root, prefs, created };
+  return { rpc, project, root, created };
 }
+
+test('public MotionGit imports, creates a project and replaces its own media binding; a protected failure writes nothing', async t => {
+  const { rpc, created } = await fixture(t);
+  const protectedBytes = motionGitZip({ manifest: { packageProfile: 'personal-download-v1' } });
+  await assert.rejects(rpc('template:local-import-motion', { bytes: protectedBytes }), { code: 'MOTION_AUTH_REQUIRED' });
+  assert.deepEqual((await rpc('template:local-list')).templates, []);
+  const imported = await rpc('template:local-import-motion', { bytes: motionGitZip() });
+  assert.equal(imported.adapter, 'motiongit');
+  assert.equal(imported.assets, 2);
+  const { recipe } = await rpc('template:local-get', { id: imported.id });
+  const [text, , image] = recipe.slots;
+  await rpc('template:local-create', { id: imported.id, ratio: '9:16', values: { [text.id]: 'New copy' },
+    media: { [image.id]: { mediaType: 'image/png', base64: red.toString('base64') } } });
+  assert.equal(created.length, 1);
+  assert.match(await readFile(join(created[0], 'pages', 'shot-01.html'), 'utf8'), /New copy/);
+  assert.match(await readFile(join(created[0], 'pages', 'shot-03.html'), 'utf8'), new RegExp(hash(red)));
+});
 
 test('preview is project-scoped, single-use and stale after a saved film change', async t => {
   const { rpc, project } = await fixture(t);
@@ -249,6 +271,109 @@ test('market install supports format: motion from market-index.json with summary
   const installed = await rpc('template:market-install', { id: 'vibe-science-intro' });
   assert.equal(installed.format, 'motion');
   assert.equal((await rpc('template:local-list')).templates.length, 1);
+});
+
+test('a priced market template unlocks with the account before fetching and sends the JWT', async t => {
+  const manifest = Buffer.from(JSON.stringify({
+    version: '1.0.0-rc.1', id: 'paid-motion', title: '付费动效', description: '',
+    canvas: { w: 1080, h: 1920, ratio: '9:16' }, duration: 5,
+    params: [{ id: 'headline', label: '标题', type: 'text', required: true }],
+    assets: [], license: { code: 'MIT' },
+  }));
+  const paidZip = writeZip([{ name: 'motion.json', bytes: manifest }]);
+  const sha256 = createHash('sha256').update(paidZip).digest('hex');
+  let unlocked = 0;
+  let downloadAuth;
+  const fetchImpl = async (url, init = {}) => {
+    if (url === 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json') {
+      return new Response(JSON.stringify({ version: 1, templates: [{
+        id: 'paid-motion', title: '付费动效', format: 'motion', aspect_ratio: '9:16',
+        url: 'https://worker.bujiaban.top/api/v1/video-templates/vtpl_9/download', sha256,
+        points: 120, free: false,
+      }] }));
+    }
+    downloadAuth = init.headers?.authorization;
+    return new Response(paidZip);
+  };
+  const { rpc } = await fixture(t, {
+    fetchImpl,
+    unlockTemplate: async id => { unlocked += 1; assert.equal(id, 'paid-motion'); return { owned: true, free: false, charged: true, points: 120 }; },
+    accessToken: async () => 'jwt-mock',
+  });
+  await rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  const refreshed = await rpc('template:market-refresh');
+  assert.equal(refreshed.market.items[0].points, 120);
+  assert.equal(refreshed.market.items[0].free, false);
+  const installed = await rpc('template:market-install', { id: 'paid-motion' });
+  assert.equal(installed.format, 'motion');
+  assert.equal(unlocked, 1);
+  assert.equal(downloadAuth, 'Bearer jwt-mock', 'paid download must carry the account token');
+});
+
+test('a template inside its limited-free window needs neither login nor a token', async t => {
+  const manifest = Buffer.from(JSON.stringify({
+    version: '1.0.0-rc.1', id: 'promo-motion', title: '限免动效', description: '',
+    canvas: { w: 1080, h: 1920, ratio: '9:16' }, duration: 5,
+    params: [{ id: 'headline', label: '标题', type: 'text', required: true }],
+    assets: [], license: { code: 'MIT' },
+  }));
+  const zip = writeZip([{ name: 'motion.json', bytes: manifest }]);
+  const sha256 = createHash('sha256').update(zip).digest('hex');
+  let authHeader = 'none';
+  let expired = false;
+  const fetchImpl = async (url, init = {}) => {
+    if (url === 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json') {
+      return new Response(JSON.stringify({ version: 1, templates: [{
+        id: 'promo-motion', title: '限免动效', format: 'motion', url: 'https://worker.bujiaban.top/api/v1/video-templates/vtpl_8/download',
+        sha256, points: 200, free: true, free_until: '2026-12-31T00:00:00Z',
+      }] }));
+    }
+    authHeader = init.headers?.authorization ?? 'none';
+    return expired ? new Response('', { status: 402 }) : new Response(zip);
+  };
+  const { rpc } = await fixture(t, { fetchImpl, unlockTemplate: async () => assert.fail('a listing shown as free must not unlock automatically') });
+  await rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  await rpc('template:market-refresh');
+  const installed = await rpc('template:market-install', { id: 'promo-motion' });
+  assert.equal(installed.format, 'motion');
+  assert.equal(authHeader, 'none', 'a limited-free template must download without an account token');
+  expired = true;
+  await assert.rejects(rpc('template:market-install', { id: 'promo-motion' }), { code: 'RECIPE_MARKET_PAYMENT' });
+});
+
+test('an insufficient balance surfaces as a clear paid-market error and downloads nothing', async t => {
+  let downloads = 0;
+  const fetchImpl = async () => {
+    downloads += 1;
+    return new Response(JSON.stringify({ version: 1, templates: [{
+      id: 'paid-motion', title: '付费动效', format: 'motion', url: 'https://worker.bujiaban.top/api/v1/video-templates/vtpl_9/download',
+      sha256: 'a'.repeat(64), points: 120, free: false,
+    }] }));
+  };
+  const { rpc } = await fixture(t, {
+    fetchImpl,
+    unlockTemplate: async () => { throw Object.assign(new Error('insufficient'), { code: 'VIDEO_TEMPLATE_POINTS_INSUFFICIENT' }); },
+    accessToken: async () => 'jwt-mock',
+  });
+  await rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  await rpc('template:market-refresh');
+  await assert.rejects(rpc('template:market-install', { id: 'paid-motion' }), { code: 'RECIPE_MARKET_POINTS' });
+  assert.equal(downloads, 1, 'only the index was fetched, never the paid package');
+});
+
+test('a paid listing with an external download cannot request unlock or credentials', async t => {
+  const { rpc } = await fixture(t, {
+    fetchImpl: async url => {
+      assert.equal(url, 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json');
+      return Response.json({ version: 1, templates: [{ id: 'paid-motion', title: 'Paid',
+        url: 'https://templates.example/api/v1/video-templates/vtpl_9/download', sha256: 'a'.repeat(64), points: 10 }] });
+    },
+    unlockTemplate: async () => assert.fail('must not charge'),
+    accessToken: async () => assert.fail('must not request a token'),
+  });
+  await rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  await rpc('template:market-refresh');
+  await assert.rejects(rpc('template:market-install', { id: 'paid-motion' }), { code: 'RECIPE_MARKET_UNAVAILABLE' });
 });
 
 function filmPath(root) {

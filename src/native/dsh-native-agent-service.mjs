@@ -278,7 +278,7 @@ export function createDshNativeAgentService({
 
   function emitUsage(projectId, session, used, size) {
     if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 ||
-        typeof size !== 'number' || !Number.isFinite(size) || size <= 0) return false;
+        typeof size !== 'number' || !Number.isFinite(size) || size < 0) return false;
     session.lastUsage = { used: Math.round(used), size: Math.round(size) };
     void Promise.resolve(emit(projectId, {
       key: session.key ?? 'dsh-native',
@@ -321,6 +321,7 @@ export function createDshNativeAgentService({
     const pressure = values?.contextPressure;
     if (!pressure || typeof pressure !== 'object') return false;
     const size = pressure.contextWindow;
+    if (!(size > 0)) return false;
     const pressureUsed = pressure.projectedTokens ?? pressure.pressureTokens;
     const used = (typeof pressureUsed === 'number' && pressureUsed > 0)
       ? pressureUsed
@@ -368,6 +369,25 @@ export function createDshNativeAgentService({
   }
 
   async function syncUsage(projectId, session, fallbackUsage) {
+    const target = session.model;
+    if (target?.provider === 'no996') {
+      // Restored projections may carry a previous window. Retain their token
+      // estimate, but show only the window currently advertised by the gateway.
+      let values;
+      if (text(session.sessionId) && typeof ctx.sessionController.projections === 'function') {
+        try {
+          const snap = await ctx.sessionController.projections({ sessionId: session.sessionId }, new AbortController().signal);
+          values = snap?.values ?? snap;
+        } catch { /* use per-turn usage */ }
+      }
+      const info = await resolveModelMeta(target.provider, target.model);
+      if (session.model !== target) return false;
+      const pressure = values?.contextPressure;
+      const estimate = pressure?.projectedTokens ?? pressure?.pressureTokens;
+      const used = (estimate > 0 ? estimate : breakdownTokens(values))
+        ?? fallbackUsage?.inputTokens ?? fallbackUsage?.promptTokens ?? session.lastUsage?.used ?? 0;
+      return emitUsage(projectId, session, used, info?.context?.contextWindow ?? 0);
+    }
     if (text(session?.sessionId)) {
       try {
         if (typeof ctx.sessionController.projections === 'function') {
@@ -590,7 +610,8 @@ export function createDshNativeAgentService({
 
     if (!frame || typeof frame !== 'object') return;
     if (frame.type === 'snapshot') {
-      applyProjectionUsage(projectId, session, frame.projections);
+      if (session.model?.provider === 'no996') void syncUsage(projectId, session);
+      else applyProjectionUsage(projectId, session, frame.projections);
       return;
     }
 
@@ -1227,6 +1248,7 @@ export function createDshNativeAgentService({
       if (!catalog || !Array.isArray(catalog.groups) || catalog.groups.length === 0) {
         throw failure('OFFICIAL_AGENT_MODEL_UNAVAILABLE', 'no models advertised');
       }
+      if (session.key && session.model?.provider === 'no996') void syncUsage(projectId, session);
       const override = decodeModelValue(modelValue);
       if (override && catalog.groups.some(g => g.id === override.provider && g.models?.some(m => m.id === override.model))) {
         return { ...catalog, default: override };

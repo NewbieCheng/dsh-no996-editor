@@ -417,7 +417,7 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         if (attachResult?.activeTurn && typeof attachResult.activeTurn === 'object') {
           activeTurn = attachResult.activeTurn;
         }
-        if (attachResult?.usage && typeof attachResult.usage.used === 'number' && typeof attachResult.usage.size === 'number' && attachResult.usage.size > 0) {
+        if (attachResult?.usage && typeof attachResult.usage.used === 'number' && typeof attachResult.usage.size === 'number' && attachResult.usage.size >= 0) {
           attachedUsage = { used: attachResult.usage.used, size: attachResult.usage.size };
           emitAgent({ key, kind: 'update', update: { sessionUpdate: 'usage_update', used: attachedUsage.used, size: attachedUsage.size } });
         }

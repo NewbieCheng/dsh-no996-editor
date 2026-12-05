@@ -13,6 +13,7 @@ import { createPluginSurfaceProxy } from './studio-proxy/plugin-surface.mjs';
 import { installStudioNavigation } from './studio-navigation.mjs';
 import { BRAND_SETTINGS_CHANNELS } from './brand-rpc.mjs';
 import { RECIPE_RPC_CHANNELS } from './template-recipe-rpc.mjs';
+import { LOCAL_MOTION_BYTES, MOTION_UPLOAD_TYPE } from '../film/motion-import/index.mjs';
 import { MAX_FRAME, WS_GUID, frames, wsFrame } from './studio-proxy/websocket.mjs';
 import {
   RESPONSE_HEADERS,
@@ -228,6 +229,7 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
     return pluginUpstream ? text.replaceAll(pluginUpstream.origin, pluginOrigin) : text;
   };
   let officialRequests = 0;
+  let motionUploadInFlight = false;
   // Facts for the panel when the frame stays silent: was the shell page even
   // served, and was the preload injected? No project data or secrets here.
   const diag = { html: 0, injected: 0, lastPath: '', lastStatus: 0, refusals: 0 };
@@ -930,11 +932,14 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
   // origin. No renderer-supplied path or upstream secret is accepted here.
   function officialBridge(req, res) {
     if (!officialShell || req.url !== '/__dsh/official-rpc') return false;
+    const contentType = String(req.headers['content-type'] || '');
+    // Binary input maps only to local template import, never to a caller-selected channel.
+    const motionBody = contentType.toLowerCase() === MOTION_UPLOAD_TYPE;
     // A browser session alone is not project authority. Until the Host can bind
     // this request to a trusted project scope, reject all project Chat RPCs.
     if (typeof officialRpc !== 'function' || typeof authorizeOfficialProject !== 'function' || req.method !== 'POST' || !permitted(req, false) || !authenticated(req) ||
         req.headers.origin !== editorOrigin || !isSameFetchSite(req) ||
-        !/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type'] || ''))) {
+        (!motionBody && !/^application\/json(?:\s*;|$)/i.test(contentType))) {
       fail(res); return true;
     }
     // Bound aggregate buffered request data before reading a body; limiting
@@ -943,10 +948,16 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
     // the log, not look like a general Studio failure. Archiving a session starts
     // several reads at once, which is what surfaced this cap.
     if (officialRequests >= 6) { say.warn('official-rpc-busy', { inFlight: officialRequests }); fail(res, 503); return true; }
+    if (motionBody && motionUploadInFlight) {
+      res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      res.end('MOTION_IMPORT_BUSY');
+      return true;
+    }
+    if (motionBody && Number(req.headers['content-length']) > LOCAL_MOTION_BYTES) { fail(res, 413); return true; }
     officialRequests += 1;
-    // Which channel a failure belongs to: read from the body once it parses, and
-    // reported in the 503 so the page names the culprit rather than the endpoint.
-    let pendingChannel = '';
+    if (motionBody) motionUploadInFlight = true;
+    // Which channel a failure belongs to: set from the fixed binary route or parsed JSON.
+    let pendingChannel = motionBody ? 'template:local-import-motion' : '';
     let pendingPayload = null;
     const traceId = traceIdFrom(req, 'rpc');
     const startedAt = Date.now();
@@ -956,10 +967,11 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         let length = 0;
         for await (const chunk of req) {
           length += chunk.length;
-          if (length > 9 * 1024 * 1024) { fail(res, 413); req.destroy(); return; }
+          if (length > (motionBody ? LOCAL_MOTION_BYTES : 9 * 1024 * 1024)) { fail(res, 413); req.destroy(); return; }
           chunks.push(chunk);
         }
-        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const bytes = Buffer.concat(chunks, length);
+        const value = motionBody ? { channel: 'template:local-import-motion', payload: { bytes } } : JSON.parse(bytes.toString('utf8'));
         if (!value || typeof value !== 'object' || Array.isArray(value) ||
             Object.keys(value).length !== 2 || typeof value.channel !== 'string' || !Object.hasOwn(value, 'payload')) return fail(res, 400);
         // These fixed channels do not access project data; they still require
@@ -1022,7 +1034,9 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         const channel = /^[a-z][a-z0-9:._-]{1,48}$/.test(String(pendingChannel)) ? String(pendingChannel) : 'unknown';
         const recipeValidation = ['template:recipe-save', 'template:recipe-slots'].includes(channel) && ['RECIPE_TOO_MANY_SLOTS', 'RECIPE_PREVIEW_STALE', 'RECIPE_KIND'].includes(code);
         const coverConflict = channel === 'cover:authorize-draft' && ['OFFICIAL_CHAT_COVER_CONTEXT_CHANGED', 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE'].includes(code);
-        const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' || coverConflict ? 409 : recipeValidation ? 422 : 503;
+        const motionInput = (channel === 'template:local-import-motion' || channel === 'template:market-install') && code.startsWith('MOTION_');
+        const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' || coverConflict ? 409
+          : motionInput && code === 'MOTION_PACKAGE_TOO_LARGE' ? 413 : motionInput || recipeValidation ? 422 : 503;
         say.warn('official-rpc-failed', { channel, code });
         recordDiag?.error({
           layer: error?.diag?.layer || 'rpc',
@@ -1048,6 +1062,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
           res.end(match ? `${code}: ${match[1]} (${channel})` : hint ? `${code}: ${hint} (${channel})` : `${code} (${channel})`);
         }
       } finally {
+        if (motionBody) motionUploadInFlight = false;
         officialRequests -= 1;
       }
     })();

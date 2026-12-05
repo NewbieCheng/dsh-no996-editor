@@ -6,9 +6,8 @@ import { clipSpan, kindOf, readFilmFile } from '../../vendor/film-doc.mjs';
 import { applySlotValues, extractRecipe, normalizeRecipe, recipeProjectFiles, RECIPE_ASSET_BYTES, shareRecipe } from '../film/template-recipe.mjs';
 import { suggestFromRecipe } from '../film/template-analysis.mjs';
 import { readRecipeZip, writeRecipeZip } from '../film/recipe-zip.mjs';
-import { readMotionPackage, readZipEntries } from '../film/motion-package.mjs';
+import { importMotion, LOCAL_MOTION_BYTES } from '../film/motion-import/index.mjs';
 import { drawTemplateCover, withCover } from '../film/template-cover.mjs';
-import { motionToRecipe } from '../film/motion-recipe.mjs';
 import { isBrandPresentationClip, readProjectBrand } from '../film/project-brand.mjs';
 
 export const RECIPE_RPC_CHANNELS = ['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get',
@@ -47,6 +46,16 @@ function marketUrl(value) {
     return parsed.username || parsed.password ? null : parsed.href;
   } catch { return null; }
 }
+function isOfficialPaidTemplate(market, item, workbenchBaseUrl) {
+  try {
+    const origin = new URL(marketUrl(workbenchBaseUrl)).origin;
+    const index = new URL(marketUrl(market.url));
+    const download = new URL(marketUrl(item.url));
+    return index.origin === origin && index.pathname === '/api/v1/video-templates/market-index.json' &&
+      download.origin === origin && /^\/api\/v1\/video-templates\/[a-z0-9_-]+\/download$/i.test(download.pathname) &&
+      !download.search && !download.hash;
+  } catch { return false; }
+}
 const fingerprint = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function savedFilm(projectPath) {
@@ -84,11 +93,12 @@ async function selectedBgm(film, root, payload) {
   return { path: clip.src.split('#')[0], volume: Number.isFinite(clip.volume) ? clip.volume : 1, duration, beats };
 }
 
-async function fetchMarketZip(url, expectedSha256, fetchImpl) {
+async function fetchMarketZip(url, expectedSha256, fetchImpl, extraHeaders = {}) {
   if (!marketUrl(url)) throw bad('RECIPE_MARKET');
   let response;
-  try { response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { accept: 'application/zip,application/octet-stream' } }); }
+  try { response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { accept: 'application/zip,application/octet-stream', ...extraHeaders } }); }
   catch { throw bad('RECIPE_MARKET_UNAVAILABLE'); }
+  if (response.status === 402) throw bad('RECIPE_MARKET_PAYMENT');
   if (!response.ok || Number(response.headers.get('content-length')) > 64 * 1024 * 1024) throw bad('RECIPE_MARKET_UNAVAILABLE');
   const chunks = [];
   let size = 0;
@@ -104,8 +114,14 @@ async function fetchMarketZip(url, expectedSha256, fetchImpl) {
   return bytes;
 }
 
-export function createTemplateRecipeRpc({ store, preferences, verifyProject, projectParent, createProject, drawCover, fetchImpl = globalThis.fetch, now = Date.now }) {
+export function createTemplateRecipeRpc({ store, preferences, verifyProject, projectParent, createProject, drawCover, fetchImpl = globalThis.fetch, now = Date.now, unlockTemplate, accessToken, authorizeMotionGit, workbenchBaseUrl }) {
   const pending = new Map();
+  async function saveMotion(bytes, title, local = false) {
+    const { recipe, sourceId, adapter, license } = await importMotion(bytes, { title, authorizeMotionGit: local ? authorizeMotionGit : undefined });
+    const saved = await store.save(recipe);
+    return { id: saved.id, fidelity: recipe.fidelity, slots: recipe.slots.length, assets: recipe.assets.length,
+      license, notRecoverable: recipe.notRecoverable, source: sourceId, adapter };
+  }
   return async (channel, payload, projectContext) => {
     if (channel === 'template:local-list') return { templates: await store.list() };
     if (channel === 'template:local-get') {
@@ -184,18 +200,16 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       return { path: cover.path, bytes: cover.bytes, model: cover.model ?? '' };
     }
     if (channel === 'template:local-import-motion') {
-      // The package travels as bytes; nothing in it is executed, and only what
-      // the manifest declares as media ever reaches a project.
-      if (typeof payload?.base64 !== 'string' || !payload.base64 || payload.base64.length > 180 * 1024 * 1024) throw bad('MOTION_PACKAGE_TOO_LARGE');
-      const zip = Buffer.from(payload.base64, 'base64');
-      if (!zip.length || zip.toString('base64').replace(/=+$/, '') !== payload.base64.replace(/=+$/, '')) throw bad('MOTION_PACKAGE_INVALID');
-      const pkg = readMotionPackage(zip);
-      const entries = readZipEntries(zip);
-      const files = new Map(pkg.assets.map(asset => [asset.path, entries.get(asset.path)]));
-      const recipe = motionToRecipe(pkg, files, { title: typeof payload.title === 'string' ? payload.title.slice(0, 80) : undefined });
-      const saved = await store.save(recipe);
-      return { id: saved.id, fidelity: recipe.fidelity, slots: recipe.slots.length, assets: recipe.assets.length,
-        license: pkg.license, notRecoverable: recipe.notRecoverable, source: pkg.id };
+      let bytes = payload?.bytes;
+      // Keep the original RPC shape for older shells; the current picker sends bytes.
+      if (!Buffer.isBuffer(bytes)) {
+        if (typeof payload?.base64 !== 'string') throw bad('MOTION_PACKAGE_INVALID');
+        if (payload.base64.length > Math.ceil(LOCAL_MOTION_BYTES / 3) * 4) throw bad('MOTION_PACKAGE_TOO_LARGE');
+        bytes = Buffer.from(payload.base64, 'base64');
+        if (bytes.toString('base64').replace(/=+$/, '') !== payload.base64.replace(/=+$/, '')) throw bad('MOTION_PACKAGE_INVALID');
+      }
+      if (bytes.length > LOCAL_MOTION_BYTES) throw bad('MOTION_PACKAGE_TOO_LARGE');
+      return saveMotion(bytes, typeof payload.title === 'string' ? payload.title.slice(0, 80) : undefined, true);
     }
     if (channel === 'template:market-get') return { market: (await preferences.get()).templateMarket };
     if (channel === 'template:market-set') {
@@ -230,6 +244,12 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
             : '';
         const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
         const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
+        // 定价是运营数据：只接受非负整数与可解析的时间；旧后端没有这些字段时按免费。
+        const points = Number.isSafeInteger(item.points) && item.points > 0 ? item.points : 0;
+        const freeUntil = typeof item.free_until === 'string' && !Number.isNaN(Date.parse(item.free_until))
+          ? new Date(item.free_until).toISOString()
+          : undefined;
+        const free = typeof item.free === 'boolean' ? item.free : points === 0;
         return {
           id: item.id,
           title: item.title.slice(0, 80),
@@ -238,21 +258,39 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
           sha256: item.sha256,
           ...(format ? { format } : {}),
           ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+          ...(points ? { points } : {}),
+          ...(freeUntil ? { free_until: freeUntil } : {}),
+          free,
         };
       });
       return { market: (await preferences.set({ templateMarket: { url: market.url, refreshedAt: new Date().toISOString(), items } })).templateMarket };
     }
     if (channel === 'template:market-install') {
       if (!idOkay(payload?.id)) throw bad('RECIPE_INPUT');
-      const item = (await preferences.get()).templateMarket.items.find(entry => entry.id === payload.id);
+      const market = (await preferences.get()).templateMarket;
+      const item = market.items.find(entry => entry.id === payload.id);
       if (!item) throw bad('RECIPE_MARKET_UNAVAILABLE');
-      const bytes = await fetchMarketZip(item.url, item.sha256, fetchImpl);
+      const headers = {};
+      // 限免仅尝试匿名下载，由服务端复核；若已过期，不在这次点击上自动扣分。
+      if (Number(item.points) > 0 && item.free !== true) {
+        if (!isOfficialPaidTemplate(market, item, workbenchBaseUrl)) throw bad('RECIPE_MARKET_UNAVAILABLE');
+        if (typeof unlockTemplate !== 'function') throw bad('RECIPE_MARKET_AUTH_REQUIRED');
+        let unlocked;
+        try {
+          unlocked = await unlockTemplate(item.id);
+        } catch (error) {
+          const code = typeof error?.code === 'string' && error.code.startsWith('VIDEO_TEMPLATE_') ? error.code : '';
+          throw bad(code === 'VIDEO_TEMPLATE_POINTS_INSUFFICIENT' ? 'RECIPE_MARKET_POINTS' : code === 'VIDEO_TEMPLATE_PAYMENT_REQUIRED' ? 'RECIPE_MARKET_PAYMENT' : 'RECIPE_MARKET_AUTH_REQUIRED');
+        }
+        if (!unlocked?.free) {
+          const token = typeof accessToken === 'function' ? await accessToken() : null;
+          if (!token) throw bad('RECIPE_MARKET_AUTH_REQUIRED');
+          headers.authorization = `Bearer ${token}`;
+        }
+      }
+      const bytes = await fetchMarketZip(item.url, item.sha256, fetchImpl, headers);
       if (item.format === 'motion') {
-        const pkg = readMotionPackage(bytes);
-        const entries = readZipEntries(bytes);
-        const files = new Map(pkg.assets.map(asset => [asset.path, entries.get(asset.path)]));
-        const recipe = motionToRecipe(pkg, files, { title: item.title });
-        const saved = await store.save(recipe);
+        const saved = await saveMotion(bytes, item.title);
         return { id: saved.id, format: 'motion' };
       }
       const recipe = readRecipeZip(bytes);

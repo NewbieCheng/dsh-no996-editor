@@ -23,14 +23,17 @@ export function motionToRecipe(pkg, files, { title } = {}) {
   // does: the name inside the package is never used as a path.
   const assets = [];
   const bytes = new Map();
+  const assetBySource = new Map();
   for (const asset of pkg.assets) {
-    const ext = String(asset.path).split('.').pop().toLowerCase();
+    const ext = String(asset.path).split('.').pop().toLowerCase().replace(/^jpeg$/, 'jpg');
     if (!MEDIA_EXT[asset.kind]?.test(ext)) throw bad('MOTION_ASSET_UNSUPPORTED');
     const body = source.get(asset.path);
     if (!Buffer.isBuffer(body) || body.length !== asset.bytes) throw bad('MOTION_ASSET_MISSING');
     const path = `assets/${asset.sha256}.${ext}`;
-    assets.push({ path, sha256: asset.sha256, bytes: asset.bytes, kind: asset.kind });
+    const normalized = { path, sha256: asset.sha256, bytes: asset.bytes, kind: asset.kind };
+    if (!bytes.has(path)) assets.push(normalized);
     bytes.set(path, body);
+    assetBySource.set(asset.path, normalized);
   }
   const canvas = pkg.canvas ? { ...pkg.canvas } : { w: 1920, h: 1080, ratio: '16:9' };
   const durationMs = Number.isFinite(pkg.durationMs) && pkg.durationMs >= 1000 ? pkg.durationMs : 6000;
@@ -39,16 +42,21 @@ export function motionToRecipe(pkg, files, { title } = {}) {
   const perScene = Math.max(1, Math.round((durationMs / 1000 / (1 + mediaParams.length)) * 1000) / 1000);
   const element = (param, index) => (ELEMENT_ID.test(param.id) ? param.id : `media-${index + 1}`);
 
-  const lines = textParams.map((param, index) => `<p data-element-id="${element(param, index)}">${escape(param.label || param.id)}</p>`).join('');
+  const lines = textParams.map((param, index) => `<p data-element-id="${element(param, index)}">${escape(param.defaultText || param.label || param.id)}</p>`).join('');
   const opening = sanitizeRecipeScene(
     `<body><main><section><h1 data-element-id="package-title">${escape(title ?? pkg.title)}</h1><p data-element-id="package-desc">${escape(pkg.description)}</p>${lines}</section></main></body>`,
     { prefix: 'shot-01' },
   );
+  // The sanitizer deliberately anonymizes extracted source copy. Only the
+  // adapter's already-reviewed defaults may replace those generic placeholders.
+  textParams.forEach((param, index) => {
+    if (typeof param.defaultText === 'string') opening.labels[element(param, index)] = escape(param.defaultText || param.label || param.id).slice(0, 300);
+  });
   const scenes = [{ id: 'shot-01', title: '开场', duration: perScene, html: opening.html, labels: opening.labels, assets: opening.assets }];
 
   mediaParams.forEach((param, index) => {
-    const asset = assets.find(item => item.kind === param.kind);
-    if (!asset) throw bad('MOTION_ASSET_MISSING');
+    const asset = param.assetPath ? assetBySource.get(param.assetPath) : assets.find(item => item.kind === param.kind);
+    if (asset?.kind !== param.kind) throw bad('MOTION_ASSET_MISSING');
     const id = `shot-${String(index + 2).padStart(2, '0')}`;
     const name = element(param, index);
     const body = param.kind === 'audio'
@@ -73,12 +81,12 @@ export function motionToRecipe(pkg, files, { title } = {}) {
     version: RECIPE_VERSION_SLOTS,
     id: slug(`motion-${pkg.id}`, 'motion-import'),
     title: escape(title ?? pkg.title).trim().slice(0, 80) || '导入的模板',
-    description: (escape(pkg.description) || `导入自 .motion（${pkg.id}）`).slice(0, 400),
+    description: (escape(pkg.description) || `导入自 .motion（${pkg.sourceId ?? pkg.id}）`).slice(0, 400),
     canvas,
     scenes,
     assets,
     slots,
-    source: { kind: 'motion', id: pkg.id, fidelity: pkg.fidelity, license: pkg.license },
+    source: { kind: 'motion', id: pkg.sourceId ?? pkg.id, fidelity: pkg.fidelity, license: pkg.license },
   });
   return { ...recipe, fidelity: pkg.fidelity, notRecoverable: [...(pkg.notRecoverable ?? [])], [RECIPE_ASSET_BYTES]: bytes };
 }

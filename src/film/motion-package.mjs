@@ -119,13 +119,21 @@ export function motionFidelity(pkg) {
 /** Read one package: manifest + declared assets, hashed, never executed. */
 export function readMotionPackage(zip, { limits = MOTION_LIMITS } = {}) {
   if (zip.length > limits.maxBytes) throw bad('MOTION_PACKAGE_TOO_LARGE');
-  const entries = readZipEntries(zip);
+  return readMotionPackageEntries(readZipEntries(zip));
+}
+
+export function readMotionManifest(entries) {
   const name = MANIFESTS.find(candidate => entries.has(candidate));
   if (!name) throw bad('MOTION_MANIFEST_MISSING');
   const manifestBytes = entries.get(name);
   if (manifestBytes.length > 1024 * 1024) throw bad('MOTION_MANIFEST_INVALID');
   let manifest;
   try { manifest = JSON.parse(manifestBytes.toString('utf8')); } catch { throw bad('MOTION_MANIFEST_INVALID'); }
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw bad('MOTION_MANIFEST_INVALID');
+  return { name, manifest };
+}
+
+export function readMotionPackageEntries(entries, { name, manifest } = readMotionManifest(entries)) {
   const meta = normalizeManifest(manifest);
   const declared = Array.isArray(manifest.assets) ? manifest.assets.slice(0, 128) : [];
   const paths = [];

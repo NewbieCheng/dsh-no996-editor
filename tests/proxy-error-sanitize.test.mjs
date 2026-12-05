@@ -114,6 +114,37 @@ test('actionable recipe validation errors are scoped and do not expose raw excep
   assert.equal((await send('template:recipe-save', 'RECIPE_STORAGE_FAILURE')).status, 503);
 });
 
+test('binary motion upload is scoped, accepts more than the JSON cap and rejects duplicate or foreign submissions', async t => {
+  let finish, entered;
+  const received = new Promise(resolve => { entered = resolve; });
+  const release = new Promise(resolve => { finish = resolve; });
+  let calls = 0;
+  const studio = await boot(() => {}, { officialRpc: async (channel, payload) => {
+    calls++;
+    entered();
+    assert.equal(channel, 'template:local-import-motion');
+    assert.ok(Buffer.isBuffer(payload.bytes));
+    assert.equal(payload.bytes.length, 10 * 1024 * 1024);
+    await release;
+    return { id: 'template-id' };
+  }, authorizeOfficialProject: () => { assert.fail('binary motion import does not receive a project scope'); } });
+  t.after(() => { finish(); return studio.close(); });
+  const send = (body, origin = studio.origin) => fetch(studio.origin + '/__dsh/official-rpc', {
+    method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/vnd.no996.motion' }, body,
+  });
+  assert.equal((await send(Buffer.from('x'), 'http://localhost:58000')).status, 403);
+  const waiting = send(Buffer.alloc(10 * 1024 * 1024));
+  await received;
+  try {
+    const duplicate = await send(Buffer.from('x'));
+    assert.equal(duplicate.status, 409);
+    assert.equal(await duplicate.text(), 'MOTION_IMPORT_BUSY');
+  } finally { finish(); }
+  assert.deepEqual(await (await waiting).json(), { id: 'template-id' });
+  assert.equal((await send(Buffer.alloc(24 * 1024 * 1024 + 1))).status, 413);
+  assert.equal(calls, 1);
+});
+
 test('cover context conflicts are actionable and stay scoped to the cover channel', async (t) => {
   const studio = await boot(() => {}, { officialRpc: async (_channel, payload) => {
     throw Object.assign(new Error('C:/private/secret'), { code: payload.code });

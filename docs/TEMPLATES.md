@@ -208,7 +208,14 @@ npm run templates:build motion-styles
 - 配方里的素材按**内容哈希**命名（`assets/<sha256>.<ext>`），包里的文件名永远不当路径用。
 - 材质替换走 `template:local-create` 的 `values`（文字）与 `media`（字节），不传磁盘路径。
 - `.motion` 包只做静态解构：参数与素材可用，代码与运行时**不执行**，保真度按 L1–L4 如实标注。
-- 计划与验收见 [模板功能实施计划](topics/video-to-template-plan.md)、[模板扩展计划](topics/template-extensions-plan.md)。
+
+### 导入 .motion
+
+「视频创作 → 新建项目 → 我的模板 → 导入 .motion」：选文件（最大 24 MiB），等解析结束，再用本地模板建片。原生 No996 包和 [MotionGit 公开内容包](https://motiongit.com/spec)按清单识别，不靠文件名。
+
+- MotionGit 适配 `0.1.0-draft.1`。它只把可识别的文字字段和有明确复用许可的素材映射成槽位，重新生成 No996 页面；不执行原包代码，不还原原始场景、关键帧、字体或混音。标签不等于原预设；不满足再分发条件的预设文案和素材不会带入，详见 [MotionGit 许可说明](https://motiongit.com/help/license)。
+- 个人下载和其他受保护包需要发布方授权导出。没有授权导出时，请取得可转换的内容包再导入；购买或下载本身不等于允许拆包转换或再分发。
+- 开发入口为 [公共导入器](../src/film/motion-import/index.mjs)，首个外部适配器为 [MotionGit](../src/film/motion-import/motiongit.mjs)。适配器产出配方与素材字节，Host 校验后交给现有模板库；市场先验索引哈希，再走同一解析，不借用本地用户的授权导出能力。
 
 ## 已知未做
 

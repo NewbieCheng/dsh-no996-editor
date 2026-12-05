@@ -64,5 +64,5 @@ rot-if: 进程模型、对话边界、预设/模板注入方式变化
 - **工具分工**：DSH 原生工具负责联网检索（`web_search`/`web_fetch`，依赖宿主 `ctx.web` 提供商如 `web-search-deepseek`）、通用文件读写与命令行；`no996_*` 负责影片合成读取、分镜、抽帧、效果库、时间轴编辑与导出，`no996_cli` 只保留不会另开 Studio 的只读动词。
 - **创作包**：`packages/no996-scene-kit` 提供 DOM/SVG 场景、字幕、安全区和影片页组装；`packages/no996-motion-runtime` 提供只依赖时间 `t` 的确定性动作。两者是源码依赖，不是独立运行时服务。
 - **模板提炼**：`src/film/template-analysis.mjs` 把已保存项目或成片整理成草稿：项目路线保留真实结构与 observed 段落，成片路线用内置组件重建并标注 inferred 与不可还原项。配方 v2 的槽位只声明「可替换什么」，替换值在创建时填入，编译出的项目自包含。
-- **本地配方**：项目标题菜单的「另存为本地模板」通过 `template:recipe-*` / `template:local-*` RPC 读取已保存影片，只提取选中页面和直接本地资源，保存为 `recipe.json` + 内容寻址素材。配方导入不执行 HTML/JS；市场索引只作为数据，安装校验 SHA-256。
+- **本地配方**：项目标题菜单的「另存为本地模板」通过 `template:recipe-*` / `template:local-*` RPC 读取已保存影片，只提取选中页面和直接本地资源，保存为 `recipe.json` + 内容寻址素材。配方导入不执行 HTML/JS；市场索引只作为数据，安装校验 SHA-256。本机与市场的 `.motion` 共用[格式路由与配方转换](../src/film/motion-import/index.mjs)；原生包走兼容解析，MotionGit 公开内容包只读清单及素材，受保护包必须先走受信 Host 的授权导出，不能退回公开解析。
 - **媒体供应商共用**：`no996` 配音及后续扩展的生图/生视频服务通过 `<sharedHome>/providers/no996/provider.mjs` 注册进 OpenFilm 媒体网关（`/api/get`），Agent 统一经由 `openfilm_get` 调用，与 DSH 对话模型零冲突。

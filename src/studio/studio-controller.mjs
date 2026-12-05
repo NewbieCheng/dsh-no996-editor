@@ -355,7 +355,10 @@ export function createStudioController(ctx, createProxy, {
   const preferences = createPreferencesStore();
   const localTemplates = createLocalTemplateStore({ root: join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'no996-openfilm', 'templates') });
   const recipeRpc = createTemplateRecipeRpc({ store: localTemplates, preferences, verifyProject: verifyOfficialProject,
-    projectParent: proxy => projectParentDir(proxy), createProject: (path, proxy) => proxy.createProject(path) });
+    projectParent: proxy => projectParentDir(proxy), createProject: (path, proxy) => proxy.createProject(path),
+    // 付费模板先在后端解锁（扣积分），再带 JWT 取包；免费模板不触碰账号。
+    unlockTemplate: id => workbenchAuth.authedRequest(`/api/v1/video-templates/${encodeURIComponent(id)}/unlock`, { method: 'POST' }),
+    accessToken: () => workbenchAuth.accessToken(), workbenchBaseUrl: workbenchAuth.baseUrl });
   const projectFiles = createProjectFiles({ resolveProject: verifyOfficialProject });
   let brandMemory;
   const brandRpc = createBrandRpc({ verifyProject: verifyOfficialProject, http: () => studioHttp(), memory: () => {

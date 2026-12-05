@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 72cad6b..2660702 100644
+index 72cad6b..dee628d 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -41,17 +41,18 @@ index 72cad6b..2660702 100644
      command: {
        run: 'Ran a command',
      },
-@@ -148,6 +166,9 @@ export const enUS = {
+@@ -148,6 +166,10 @@ export const enUS = {
      previewFailed: 'This file could not be read',
    },
    composer: {
 +    contextUsed: 'Context {pct}% used',
++    contextUnknown: 'Context limit not confirmed',
 +    contextHint: 'System prompt and tool definitions are not broken out yet; this is the session total.',
 +    contextEmpty: 'No usage yet — send a message to see tokens used.',
      contextFull: 'This conversation is getting long. A new one will work better.',
      contextFullNew: 'New conversation',
      agentLoading: 'Loading…',
-@@ -165,6 +186,23 @@ export const enUS = {
+@@ -165,6 +187,23 @@ export const enUS = {
      modelUnavailableInfo: "This model is enabled for display, but the connected service does not offer it yet. It will be usable after the service update; you do not need to toggle it again.",
      agentWaiting: 'Signing in…',
      effort: 'Effort',
@@ -75,7 +76,7 @@ index 72cad6b..2660702 100644
      filesFailed: 'Couldn\'t attach {names}: {error} Remove it to send.',
      filesPending: 'The files are still being attached.',
      model: 'Model',
-@@ -313,6 +351,7 @@ export const enUS = {
+@@ -313,6 +352,7 @@ export const enUS = {
      archiveBusy: 'Can\u2019t archive while it is working',
      cancel: 'Cancel',
      delete: 'Delete',
@@ -83,7 +84,7 @@ index 72cad6b..2660702 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -331,12 +370,50 @@ export const enUS = {
+@@ -331,12 +371,50 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -136,7 +137,7 @@ index 72cad6b..2660702 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -493,4 +570,24 @@ export const enUS = {
+@@ -493,4 +571,24 @@ export const enUS = {
      revertTitle: 'Undo what this turn changed?',
      revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',
    },
