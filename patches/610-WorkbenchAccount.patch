@@ -1,9 +1,9 @@
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..ee0b296
+index 0000000..4455c8d
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,828 @@
+@@ -0,0 +1,847 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -219,9 +219,13 @@ index 0000000..ee0b296
 +export function WorkbenchAccountControls({
 +  className = '',
 +  onSettings,
++  chromeInbox = false,
++  controlsHidden = false,
 +}: {
 +  className?: string;
 +  onSettings?: (section: SettingsSection) => void;
++  chromeInbox?: boolean;
++  controlsHidden?: boolean;
 +}) {
 +  const t = useT();
 +  const language = useLanguage();
@@ -268,6 +272,21 @@ index 0000000..ee0b296
 +  const isFormal = Boolean(status?.loggedIn && !status?.guest && !status?.dev);
 +  const available = wallet?.available_points ?? status?.credits ?? null;
 +  const hasPeriod = typeof wallet?.period_points_balance === 'number';
++  React.useEffect(() => {
++    if (!chromeInbox) return;
++    window.dispatchEvent(new CustomEvent('no996:workbench-summary', { detail: { points: name ? available : null } }));
++  }, [chromeInbox, name, available]);
++  React.useEffect(() => {
++    if (!chromeInbox) return;
++    const receive = (event: Event) => {
++      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
++      if (action === 'account') setOpen(true);
++      if (action === 'reload') setReloadOpen(true);
++      if (action === 'diagnostics') window.dispatchEvent(new CustomEvent('no996:open-diagnostics', { detail: { traceId: '' } }));
++    };
++    window.addEventListener('no996:chrome-command', receive);
++    return () => window.removeEventListener('no996:chrome-command', receive);
++  }, [chromeInbox]);
 +
 +  const refreshStatus = React.useCallback(() => {
 +    void hostRpc<AuthStatus>('auth:status', {})
@@ -424,7 +443,7 @@ index 0000000..ee0b296
 +
 +  return (
 +    <div className={`pointer-events-auto flex min-w-0 items-center gap-1 ${className}`} data-workbench-account="" data-no996-account="topbar">
-+      {name ? (
++      {!controlsHidden && <>{name ? (
 +        <button
 +          type="button"
 +          aria-haspopup="dialog"
@@ -465,7 +484,7 @@ index 0000000..ee0b296
 +          <RefreshCw size={14} strokeWidth={1.9} />
 +        </button>
 +      </Tooltip>
-+      </div>
++      </div></>}
 +      <ConfirmDialog open={reloadOpen} initialFocus="cancel"
 +        title={language === 'zh-CN' ? '重新加载剪辑台？' : 'Reload the editor?'}
 +        description={language === 'zh-CN' ? '只刷新剪辑台，不会退出 DSH 或重启后台服务。未保存的更改可能丢失，请先保存。' : 'Only the editor will reload. DSH and its background service will stay running. Save your work first to avoid losing unsaved changes.'}

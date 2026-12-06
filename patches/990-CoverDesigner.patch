@@ -1,0 +1,21 @@
+diff --git a/plugins/cut/src/components/cover/CoverDesigner.tsx b/plugins/cut/src/components/cover/CoverDesigner.tsx
+index e916bac..7a5ede9 100644
+--- a/plugins/cut/src/components/cover/CoverDesigner.tsx
++++ b/plugins/cut/src/components/cover/CoverDesigner.tsx
+@@ -35,6 +35,7 @@ import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverLook
+ import { CoverAdd, type CoverPictureActions, type CoverTab, type CoverWords } from './CoverAdd';
+ import { CoverLayerPanel, CoverLayersSection, CoverLookSection, CoverPictureSection, CoverSide, Section, type CoverSideTab, type PictureLook } from './CoverInspector';
+ import { CoverAiDesign, type CoverDesign } from './CoverAiDesign';
++import { No996CoverDraft } from './No996CoverDraft';
+ import { CoverCropBar, CoverCropOverlay, fillBox, type CropBox } from './CoverCrop';
+ import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from './CoverPlatform';
+ import { TextInspector } from '../TextInspector';
+@@ -978,7 +979,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
+       </Workspace>
+       <CoverSide tab={side} onTab={onSide} edit={editPanel}
+         ai={(
+-          <CoverAiDesign projectId={projectId} looks={looks} stage={stage} filmTitle={filmTitle} filmSeconds={outer.ms / 1000}
++          (window as unknown as { openfilmNative?: { hostPrefs?: unknown } }).openfilmNative?.hostPrefs ? <No996CoverDraft projectId={projectId} /> : <CoverAiDesign projectId={projectId} looks={looks} stage={stage} filmTitle={filmTitle} filmSeconds={outer.ms / 1000}
+             cover={{ ratio: shape.ratio, name: t(`plugin.cut.covers.shape_${shape.id}`), where: t(`plugin.cut.covers.where_${shape.id}`) }}
+             picture={pictureView} picturePath={pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} nowWords={nowWords} onApply={applyDesign} />
+         )} />

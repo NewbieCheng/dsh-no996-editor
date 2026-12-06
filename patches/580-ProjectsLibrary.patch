@@ -1,0 +1,167 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
+index 47f246b..3b2b9d4 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
+@@ -26,10 +26,12 @@ import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder
+ import { stillThere } from '@/lib/project-delete';
+ import { renameProjectError } from '@/lib/rename-error';
+ import { studioHost } from '@/lib/host';
++import { TemplateStartDialog } from './TemplateStartDialog';
+ import { SourceError, sourcesApi } from '@/lib/project-sources';
+ import { LIST_WAIT_MS, onProjectCoverChange, posterUrl, within } from '@/lib/projects-page';
+ import { ConfirmDialog } from './ConfirmDialog';
+ import { ProjectsView, type LibraryProject } from './ProjectsView';
++import { No996BrandSetupHint } from './No996Brand';
+ import { FolderBrowserDialog, GitHubDialog } from './ProjectSources';
+ import { LARGE_DIALOG_SIZE, LARGE_DIALOG_SURFACE } from './dialog-chrome';
+ import resourceStyles from './ProjectsView.module.css';
+@@ -278,8 +280,12 @@ export function ProjectsPopover({
+   onCurrentRemoved,
+   onClose,
+   embedded = false,
++  createRequested = false,
++  consumeCreateRequest,
+ }: {
+   embedded?: boolean;
++  createRequested?: boolean;
++  consumeCreateRequest?: () => void;
+   open: boolean;
+   /** The project open in the editor ("" when none: Studio has no project to show, and this window is all there is). */
+   currentProjectId: string;
+@@ -297,6 +303,13 @@ export function ProjectsPopover({
+   const lib = useProjectLibrary(open);
+   /* each time it opens: the projects */
+   const [view, setView] = React.useState<LauncherView>('projects');
++  const [templateFolder, setTemplateFolder] = React.useState<string | null | undefined>();
++  React.useEffect(() => {
++    if (!open || !createRequested) return;
++    setView('projects');
++    setTemplateFolder(null);
++    consumeCreateRequest?.();
++  }, [open, createRequested, consumeCreateRequest]);
+   React.useLayoutEffect(() => {
+     if (!open || embedded) return;
+     const previous = document.activeElement as HTMLElement | null;
+@@ -330,17 +343,17 @@ export function ProjectsPopover({
+   const [pendingBatch, setPendingBatch] = React.useState<{ projectIds: string[]; folders: ProjectFolder[] } | null>(null);
+   const [busy, setBusy] = React.useState<'creating' | 'opening' | 'duplicating' | null>(null);
+   /* Studio's folder browser (no app to pick folders), "Get from GitHub", and a folder without a film to start one in */
+-  const [browser, setBrowser] = React.useState<{ mode: 'open' } | { mode: 'locate'; project: LibraryProject } | null>(null);
++  const [browser, setBrowser] = React.useState<{ mode: 'open' | 'existing' } | { mode: 'locate'; project: LibraryProject } | null>(null);
+   const [github, setGithub] = React.useState<{ url?: string; start?: boolean; title?: string } | null>(null);
+   const [askStart, setAskStart] = React.useState<string | null>(null);
+   const close = React.useCallback(() => onClose?.(), [onClose]);
+ 
+   React.useEffect(() => {
+-    if (!open || embedded) return undefined;
++    if (!open || embedded || templateFolder !== undefined) return undefined;
+     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !pendingDelete && !pendingFolder && !pendingBatch && !askStart) close(); };
+     window.addEventListener('keydown', onKey);
+     return () => window.removeEventListener('keydown', onKey);
+-  }, [open, embedded, close, pendingDelete, pendingFolder, pendingBatch, askStart]);
++  }, [open, embedded, close, pendingDelete, pendingFolder, pendingBatch, askStart, templateFolder]);
+ 
+   const go = (projectId: string, kind: 'creating' | 'opening') => {
+     /* the project already open: nowhere to go, and an "Opening" that would never end */
+@@ -436,9 +449,9 @@ export function ProjectsPopover({
+    */
+   async function openFolder(path?: string) {
+     if (!path && !studioHost?.folders) { setBrowser({ mode: 'open' }); return; }
+-    const folder = path ?? await studioHost?.folders?.pick();
+-    if (!folder) return;
+     try {
++      const folder = path ?? await studioHost?.folders?.pick();
++      if (!folder) return;
+       await openPicked(folder, false);
+     } catch (e) {
+       lib.flash(t('projects.openFolderFailed').replace('{error}', message(e)));
+@@ -449,14 +462,19 @@ export function ProjectsPopover({
+    * A folder picked: opened when it is a project already (src/project-folder.mjs); one that is not is asked about first
+    * (`start`: the person already chose to make it one). Throws what to say.
+    */
+-  async function openPicked(folder: string, start: boolean) {
++  async function openPicked(folder: string, start: boolean, existingOnly = false) {
+     let project: { id: string };
+     setBusy('opening');
+     try {
+       project = start ? await api.openFolder(folder) : await sourcesApi.openExisting(folder);
+     } catch (e) {
+       setBusy(null);
+-      if (e instanceof SourceError && e.code === 'not-project') { setAskStart(folder); return; }
++      if (e instanceof SourceError && e.code === 'not-project') {
++        if (existingOnly) throw new Error(t('projects.browse.locateNotProject'));
++        setBrowser(null);
++        setAskStart(folder);
++        return;
++      }
+       if (e instanceof SourceError && e.code === 'not-found') throw new Error(t('projects.browse.error.notFound'));
+       throw e;
+     }
+@@ -520,12 +538,30 @@ export function ProjectsPopover({
+   const framed = (node: React.ReactNode) => !embedded ? node : (
+     <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
+   );
++  const startProject = (folderId: string | null) => {
++    if (studioHost?.no996) setTemplateFolder(folderId);
++    else void newProject(folderId);
++  };
+   const ways: ProjectStartWays = {
+-    busy: busy !== null, onNew: () => void newProject(null), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
++    busy: busy !== null, onNew: () => startProject(null), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
+   };
+ 
+   const content = (
+     <>
++      {open && templateFolder !== undefined ? <TemplateStartDialog onClose={() => setTemplateFolder(undefined)}
++        onOpenFolder={() => setBrowser({ mode: 'existing' })} onOpenRepository={() => setGithub({})}
++        existingProjects={lib.projects.filter(project => !project.missing)}
++        onOpenExisting={async id => {
++          const { project } = await within(api.opened(id), LIST_WAIT_MS);
++          if (!project || project.missing) throw new Error('PROJECT_UNAVAILABLE');
++          go(id, 'opening');
++        }} onCreated={id => {
++        if (!templateFolder) { go(id, 'creating'); return; }
++        setBusy('creating');
++        void folderApi.move(id, templateFolder).catch(() => {
++          lib.flash(document.documentElement.lang.startsWith('zh') ? '项目已创建，但未能移入所选文件夹。' : 'Project created, but could not be moved into the selected folder.');
++        }).finally(() => go(id, 'creating'));
++      }} /> : null}
+       {!embedded && <div className="fixed inset-0 z-[10040] bg-black/60" onMouseDown={close} />}
+       <div
+         role={embedded ? 'region' : 'dialog'}
+@@ -554,14 +590,16 @@ export function ProjectsPopover({
+                 </span>
+               </header>}
+               {lib.loaded ? (
++              <>
++              {view === 'projects' ? <No996BrandSetupHint /> : null}
+               <ProjectsView
+-                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
++                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <><NewProjectButton {...ways} />{currentProjectId && onClose ? <button type="button" data-tour-return-to-editor="" className={sideStyles.pageClose} aria-label={t('project.close')} onClick={onClose}><X size={17} /></button> : null}</>, onFolder: setFolderShown } : {})}
+                 shown={view === 'projects'}
+                 onBin={() => setView('recycle')}
+                   display={display} onDisplay={setDisplay} navigation={projectNavigation}
+                 projects={lib.projects}
+                 creating={busy !== null}
+-                onNewProject={(folderId) => void newProject(folderId)}
++                onNewProject={startProject}
+                 onOpenFolder={() => void openFolder()}
+                 onGetFromGitHub={() => setGithub({})}
+                 onLocate={(project) => void locate(project)}
+@@ -598,6 +636,7 @@ export function ProjectsPopover({
+                 onMoveToFolder={lib.moveProject}
+                 onMoveFolder={lib.moveFolder}
+               />
++              </>
+               ) : view !== 'projects' ? null : <>{embedded ? (
+                 /* the page's head while the projects are read (they draw it once they are) */
+ <>
+@@ -662,7 +701,7 @@ export function ProjectsPopover({
+           mode={browser.mode}
+           title={browser.mode === 'locate' ? t('projects.locateTitle').replace('{name}', browser.project.name) : t('projects.browse.title')}
+           subtitle={browser.mode === 'locate' ? browser.project.path : undefined}
+-          onPick={(path, start) => (browser.mode === 'locate' ? locateTo(browser.project, path) : openPicked(path, start))}
++          onPick={(path, start) => (browser.mode === 'locate' ? locateTo(browser.project, path) : openPicked(path, start && browser.mode === 'open', browser.mode === 'existing'))}
+           onClose={() => setBrowser(null)}
+         />
+       ) : null}

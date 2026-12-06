@@ -12,7 +12,7 @@ rot-if: 新增/删除环境变量（重新生成即可）
 
 | 变量 | 读取次数 | 位置 |
 |---|---|---|
-| `DSH_HOME` | 14 | `src/audio/builtin-bgm.mjs`、`src/auth/login-remember.mjs`、`src/auth/workbench-auth.mjs`、`src/host/diagnostic-log.mjs`、`src/host/preferences.mjs`、`src/studio/studio-controller.mjs`、`src/studio/studio-controller/routes/assets.mjs`、`src/tools/tool-installer.mjs` |
+| `DSH_HOME` | 15 | `src/audio/builtin-bgm.mjs`、`src/auth/login-remember.mjs`、`src/auth/workbench-auth.mjs`、`src/host/diagnostic-log.mjs`、`src/host/preferences.mjs`、`src/studio/studio-controller.mjs`、`src/studio/studio-controller/routes/assets.mjs`、`src/tools/tool-installer.mjs` |
 | `NO996_EMBEDDED_STUDIO` | 2 | `index.js` |
 | `NO996_NO_AUTO_VISION_DOWNLOAD` | 2 | `src/studio/studio-runtime.mjs` |
 | `NO996_OPENFILM_ALLOW_GUEST` | 1 | `src/studio/studio-controller.mjs` |

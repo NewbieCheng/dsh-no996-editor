@@ -104,6 +104,32 @@ test('a v2 recipe declares only replaceable slots; a v1 recipe keeps working unt
   assert.doesNotThrow(() => recipeProjectFiles(read, { motionRuntime: 'window.Motion={};' }));
 });
 
+test('recipes keep 2048 slots across 64 scenes with 512 assets and reject overflow', () => {
+  const seed = slotted();
+  const scenes = Array.from({ length: 64 }, (_, index) => {
+    const id = `shot-${index}`;
+    const labels = Object.fromEntries(Array.from({ length: 32 }, (_, slot) => [`text-${slot}`, `default ${index}:${slot}`]));
+    return { id, title: id, duration: 1, assets: {}, labels,
+      html: Object.keys(labels).map(key => `<p data-element-id="${key}">{{${key}}}</p>`).join('') };
+  });
+  const slots = scenes.flatMap(scene => Object.keys(scene.labels).map(elementId => ({
+    id: `${scene.id}-${elementId}`, kind: 'text', label: elementId, sceneId: scene.id, elementId,
+  })));
+  const assets = Array.from({ length: 512 }, (_, index) => ({ ...seed.assets[0], path: `assets/image-${index}.png` }));
+  const input = { ...seed, scenes, slots, assets };
+  const recipe = normalizeRecipe(input);
+  assert.equal(recipe.slots.length, 2048);
+  assert.equal(recipe.scenes.length, 64);
+  assert.equal(recipe.assets.length, 512);
+  const last = slots.at(-1);
+  const changed = applySlotValues(recipe, { [last.id]: 'last slot' });
+  assert.equal(changed.scenes.at(-1).labels[last.elementId], 'last slot');
+  assert.equal(changed.scenes[0].labels[last.elementId], 'default 0:31');
+  assert.throws(() => normalizeRecipe({ ...input, slots: [...slots, { ...last, id: 'extra-slot' }] }), { code: 'RECIPE_SLOT_INPUT' });
+  assert.throws(() => normalizeRecipe({ ...input, scenes: [...scenes, { ...scenes[0], id: 'extra-scene' }] }), { code: 'RECIPE_INPUT' });
+  assert.throws(() => normalizeRecipe({ ...input, assets: [...assets, { ...assets[0], path: 'assets/extra.png' }] }), { code: 'RECIPE_INPUT' });
+});
+
 test('slots refuse unknown targets and malformed declarations', () => {
   assert.throws(() => normalizeRecipe({ ...slotted(), slots: [...slotted().slots, { id: 'headline', kind: 'text', label: 'dup', elementId: 'headline' }] }), { code: 'RECIPE_SLOT_INPUT' });
   assert.throws(() => normalizeRecipe({ ...slotted(), slots: [{ id: 'nope', kind: 'text', label: 'x', elementId: 'missing' }] }), { code: 'RECIPE_SLOT_TARGET' });
@@ -131,7 +157,8 @@ test('applying slot values fills text and replaces media without touching the te
 
   const files = recipeProjectFiles(applied, { motionRuntime: 'window.Motion={};' });
   assert.match(files.get('pages/shot-01.html'), /30 秒讲清一件事/);
-  assert.match(files.get('pages/shot-01.html'), new RegExp('assets/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\.png'));
+  const pictureSrc = /<img\b[^>]*\bsrc="([^"]+)"/.exec(files.get('pages/shot-01.html'))?.[1];
+  assert.equal(pictureSrc, '../assets/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png');
   assert.ok(files.has('assets/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png'));
 });
 
@@ -164,6 +191,73 @@ test('a video slot replaces a real clip and the compiled project carries the fil
   const files = recipeProjectFiles(applied, { motionRuntime: 'window.Motion={};' });
   assert.ok(files.has('assets/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.mp4'));
   assert.match(files.get('pages/shot-03.html'), /<video/);
+});
+
+test('compiled shot resolves video, audio, poster and background from its nested page URL', () => {
+  const picture = `assets/${'a'.repeat(64)}.png`;
+  const video = `assets/${'b'.repeat(64)}.mp4`;
+  const audio = `assets/${'c'.repeat(64)}.m4a`;
+  const shot = sanitizeRecipeScene(`<body><style>.card{background-image:url("${picture}")}</style><main class="card"><video src="${video}" poster="${picture}"></video><audio src="${audio}"></audio><p data-element-id="copy">Demo</p></main></body>`, { prefix: 'regression-shot' });
+  shot.labels.copy = `Keep ${picture}`;
+  const template = {
+    version: 2, id: 'video-recipe', title: 'Video recipe', description: '', canvas: { w: 1920, h: 1080, ratio: '16:9' },
+    scenes: [{ ...shot, id: 'regression-shot', title: 'Shot', duration: 3 }], slots: [],
+    assets: [[picture, 'image'], [video, 'video'], [audio, 'audio']].map(([path, kind]) => ({ path, kind, bytes: 1, sha256: path.slice(7, 71) })),
+  };
+  const files = recipeProjectFiles(template, { motionRuntime: '' });
+  const page = files.get('pages/regression-shot.html');
+  const base = new URL('http://localhost/p/fixture/pages/regression-shot.html');
+  const refs = [...page.matchAll(/(?:src|poster)="(\.\.\/assets\/[a-f0-9]{64}\.[a-z0-9]+)"|url\("(\.\.\/assets\/[a-f0-9]{64}\.[a-z0-9]+)"\)/g)]
+    .map(match => new URL(match[1] ?? match[2], base).pathname.replace('/p/fixture/', ''));
+  assert.deepEqual(refs, [picture, video, picture]);
+  assert.ok(refs.every(ref => files.has(ref)));
+  assert.doesNotMatch(page, /<audio\b/);
+  const doc = readFilmFile(files.get('film.html'));
+  assert.deepEqual(doc.problems, []);
+  assert.equal(doc.doc.tracks[1].clips[0].src, audio);
+  assert.ok(page.includes(`>Keep ${picture}</p>`), 'copy is not rewritten');
+  assert.ok(template.scenes[0].html.includes(`src="${video}"`), 'stored recipe is not rewritten');
+});
+
+test('video follows the film clock; voice, BGM and explicit subtitle cues are native tracks', async () => {
+  const video = `assets/${'b'.repeat(64)}.mp4`;
+  const voice = `assets/${'c'.repeat(64)}.m4a`;
+  const music = `assets/${'d'.repeat(64)}.wav`;
+  const body = `<body><main><video src="${video}"></video><audio src="${voice}"></audio><p data-element-id="copy">Title</p></main></body>`;
+  const scenes = ['intro', 'second'].map(id => ({ ...sanitizeRecipeScene(body, { prefix: id }), id, title: id, duration: 2 }));
+  const input = {
+    version: 2, id: 'clock-recipe', title: 'Clock', description: '', canvas: { w: 1920, h: 1080, ratio: '16:9' }, scenes,
+    assets: [[video, 'video'], [voice, 'audio'], [music, 'audio']].map(([path, kind]) => ({ path, kind, bytes: 1, sha256: path.slice(7, 71) })),
+    slots: [{ id: 'title-intro', kind: 'text', sceneId: 'intro', label: 'Title', elementId: 'copy' }],
+    bgm: { path: music, volume: 0.2, duration: 4, beats: [] },
+    captions: [{ startMs: 1100, endMs: 1800, text: 'Editable caption\n第二行' }],
+  };
+  const files = recipeProjectFiles(applySlotValues(input, { 'title-intro': 'New title' }), { motionRuntime: '' });
+  const page = files.get('pages/intro.html');
+  assert.match(page, /data-element-id="copy">New title<\/p>/);
+  assert.doesNotMatch(files.get('pages/second.html'), /New title/);
+  assert.doesNotMatch(page, /<audio\b/);
+  let plays = 0;
+  const v = { readyState: 1, duration: 2, currentTime: 0, play() { plays++; } };
+  const context = { window: {}, document: { querySelectorAll: () => [v] } };
+  runInNewContext(/<script>\s*([\s\S]+?)<\/script>/.exec(page)[1], context);
+  await context.window.film.ready;
+  context.window.film.frame(1.25);
+  assert.equal(v.currentTime, 1.25);
+  context.window.film.frame(1.25);
+  assert.equal(v.currentTime, 1.25, 'a still frame does not advance on its own');
+  context.window.film.frame(0.5);
+  assert.equal(v.currentTime, 0.5, 'backward scrubbing moves the video');
+  assert.equal(plays, 0);
+  const film = readFilmFile(files.get('film.html'));
+  assert.deepEqual(film.problems, []);
+  const [subtitles, , speech, bgm] = film.doc.tracks;
+  assert.deepEqual(speech.clips.map(clip => [clip.src, clip.at ?? 0]), [[voice, 0], [voice, 2]]);
+  assert.equal(bgm.clips[0].src, music);
+  assert.equal(bgm.clips[0].volume, 0.2);
+  assert.equal(subtitles.captions.src, 'captions/recipe.vtt');
+  assert.match(files.get(subtitles.captions.src), /00:00:01\.100 --> 00:00:01\.800\nEditable caption\n第二行/);
+  assert.throws(() => normalizeRecipe({ ...input, captions: [{ startMs: 4000, endMs: 4200, text: 'Out of range' }] }), { code: 'RECIPE_CAPTION_INPUT' });
 });
 
 test('recipe rejects non-canonical HTML, path traversal and mismatched canvas', () => {

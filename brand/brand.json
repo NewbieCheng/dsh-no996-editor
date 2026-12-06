@@ -1,5 +1,5 @@
 {
-  "name": "不加班工作台",
+  "name": "视频创作台",
   "nameEn": "No996 Editor",
   "slug": "no996-studio",
   "vendor": "不加班",
@@ -19,7 +19,7 @@
   },
   "upstream": {
     "name": "OpenFilm",
-    "version": "0.4.0",
+    "version": "0.5.2",
     "license": "MIT",
     "notice": "OpenFilm 的版权、商标与第三方许可声明保留在 vendor/official-shell 与 THIRD_PARTY_NOTICES 中；本产品的名称与标识不代表上游背书。"
   }

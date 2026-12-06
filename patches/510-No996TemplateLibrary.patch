@@ -1,17 +1,23 @@
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..a66d8df
+index 0000000..0f19522
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,404 @@
 +import React from 'react';
-+import { Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
++import { ChevronDown, Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
 +
-+type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
++type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; slots?: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
++type Slot = { id: string; kind: 'text' | 'image' | 'video' | 'audio'; label: string; required: boolean; sceneId?: string };
++type SlotRecipe = { slots?: Slot[]; scenes: Array<{ id: string; title: string }> };
++const slotPageSize = 40;
++const motionFileLimit = 24 * 1024 * 1024;
 +type Market = { url: string; refreshedAt: string; items: Array<{ id: string; title: string; description: string; url: string; sha256: string; format?: 'motion' | 'recipe_zip'; aspect_ratio?: string }> };
 +const OFFICIAL_MARKET_URL = 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json';
 +const PORTAL_MARKET_URL = 'https://bujiaban.top/video-templates';
-+const button = 'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50';
++const buttonBase = 'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50';
++const button = `${buttonBase} border-[var(--border)] hover:bg-[var(--bg-hover)]`;
++const primary = `${buttonBase} border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:brightness-95`;
 +const cardGrid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3';
 +const field = 'w-full rounded-md border border-[var(--border)] bg-[var(--bg-field)] px-2.5 py-1.5 text-sm text-[var(--text)]';
 +const chinese = () => document.documentElement.lang.toLowerCase().startsWith('zh');
@@ -35,7 +41,10 @@ index 0000000..a66d8df
 +  const [busy, setBusy] = React.useState('');
 +  const [notice, setNotice] = React.useState('');
 +  const [share, setShare] = React.useState<LocalTemplate>();
-+  const [motion, setMotion] = React.useState('');
++  const [pendingMotion, setPendingMotion] = React.useState<File[]>([]);
++  const [motionProgress, setMotionProgress] = React.useState(0);
++  const [motionResult, setMotionResult] = React.useState<{ imported: number; failures: string[] }>();
++  const motionPick = React.useRef<HTMLInputElement>(null);
 +  const [tab, setTab] = React.useState<Category>('builtin');
 +  React.useEffect(() => { onBusy(Boolean(busy)); return () => onBusy(false); }, [busy, onBusy]);
 +  const [creating, setCreating] = React.useState(false);
@@ -58,20 +67,33 @@ index 0000000..a66d8df
 +  const tabButton = (active: boolean) => `rounded-md px-2.5 py-1 text-xs font-medium ${active ? 'bg-[var(--bg-hover)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`;
 +  // The create wizard: a template says what it can replace; this form asks for
 +  // exactly that, then hands the values to the Host.
-+  const [wizard, setWizard] = React.useState<{ item: LocalTemplate; slots: Array<{ id: string; kind: string; label: string; required: boolean }> }>();
++  const [wizard, setWizard] = React.useState<LocalTemplate>();
++  const wizardHeading = React.useRef<HTMLHeadingElement>(null);
++  React.useEffect(() => { if (wizard) wizardHeading.current?.focus(); }, [wizard]);
++  const [advanced, setAdvanced] = React.useState(false);
++  const [slotRecipe, setSlotRecipe] = React.useState<SlotRecipe>();
++  const [slotScene, setSlotScene] = React.useState('');
++  const [slotPage, setSlotPage] = React.useState(0);
++  const slotScroll = React.useRef<HTMLDivElement>(null);
 +  const [values, setValues] = React.useState<Record<string, string>>({});
-+  const [files, setFiles] = React.useState<Record<string, { base64: string; mediaType: string; name: string }>>({});
++  const [files, setFiles] = React.useState<Record<string, File | undefined>>({});
++  const slots = slotRecipe?.slots ?? [];
++  const visibleSlots = slotScene ? slots.filter(slot => (slot.sceneId ?? ':shared') === slotScene) : slots;
++  const slotPages = Math.max(1, Math.ceil(visibleSlots.length / slotPageSize));
++  const hasEdits = Object.values(values).some(value => value.trim()) || Object.values(files).some(Boolean);
++  const changeSlotPage = (page: number) => { setSlotPage(page); slotScroll.current?.scrollTo(0, 0); };
++  const workflowPanel = 'min-w-0 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-field)] p-3 sm:p-4';
 +  const [wizardError, setWizardError] = React.useState('');
 +  const [includeBrand, setIncludeBrand] = React.useState(false);
 +  const [includeBgm, setIncludeBgm] = React.useState(false);
-+  const refresh = React.useCallback(async () => {
-+    setBusy('list');
++  const refresh = React.useCallback(async (showBusy = true) => {
++    if (showBusy) setBusy('list');
 +    try {
 +      const mine = await rpc<{ templates: LocalTemplate[] }>('template:local-list');
 +      setTemplates(mine.templates);
 +    }
 +    catch { setNotice(zh ? '无法读取本地模板库。' : 'Could not read the local template library.'); }
-+    finally { setBusy(''); }
++    finally { if (showBusy) setBusy(''); }
 +  }, [zh]);
 +  React.useEffect(() => { if (tab === 'mine') void refresh(); }, [tab, refresh]);
 +  async function action(id: string, task: () => Promise<unknown>) {
@@ -126,52 +148,79 @@ index 0000000..a66d8df
 +      await refresh();
 +    });
 +  }
-+  async function importMotion(file?: File) {
-+    if (!file || busy) return;
-+    const tooLarge = zh ? '导入的 .motion 不能超过 24 MiB。' : 'A .motion package must be at most 24 MiB.';
-+    if (file.size > 24 * 1024 * 1024) { setMotion(tooLarge); return; }
-+    setNotice(''); setMotion(''); setBusy('import-motion');
++  function motionError(code: string) {
++    if (code === 'MOTION_PACKAGE_TOO_LARGE') return zh ? '不能超过 24 MiB。' : 'Package exceeds 24 MiB.';
++    if (code === 'MOTION_IMPORT_BUSY') return zh ? '另一份模板正在导入，请稍后再试。' : 'Another template is importing. Try again shortly.';
++    if (code === 'MOTION_AUTH_REQUIRED' || code === 'MOTION_PACKAGE_ENCRYPTED') return zh ? '这是受保护的 .motion，需从发布方取得获准转换的导出包。' : 'This package is protected. Get an authorized export from its publisher first.';
++    if (code === 'MOTION_AUTH_DENIED') return zh ? '发布方未授权转换。' : 'The publisher did not authorize conversion.';
++    if (code === 'MOTION_AUTH_TIMEOUT' || code === 'MOTION_AUTH_FAILED') return zh ? '授权导出暂不可用，请稍后再试。' : 'Authorized export is unavailable. Try again later.';
++    if (['MOTION_VERSION_UNSUPPORTED', 'MOTION_STRUCTURE_UNSUPPORTED', 'MOTION_NOT_EDITABLE', 'MOTION_MANIFEST_MISSING', 'MOTION_ASSET_UNSUPPORTED'].includes(code)) return zh ? '此 .motion 格式、版本或模板结构暂不支持。' : 'This package format, version or structure is not supported yet.';
++    if (code.startsWith('MOTION_')) return zh ? '文件损坏或不完整，请重新下载。' : 'Package is damaged or incomplete. Download it again.';
++    return zh ? '导入结果未确认，请先刷新模板库再重试。' : 'Import could not be confirmed. Refresh the library before retrying.';
++  }
++  async function confirmMotion() {
++    if (!pendingMotion.length || busy) return;
++    setNotice(''); setMotionResult(undefined); setBusy('import-motion');
++    let imported = 0;
++    const failures: string[] = [];
 +    try {
-+      const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin',
-+        headers: { 'content-type': 'application/vnd.no996.motion' }, body: file });
-+      if (!response.ok) {
-+        const code = /^([A-Z][A-Z0-9_]{2,40})(?:[ :(]|$)/.exec(await response.text())?.[1];
-+        throw new Error(response.status === 413 ? 'MOTION_PACKAGE_TOO_LARGE' : code || 'REQUEST_FAILED');
++      // The Host accepts one upload at a time; a failed file must not stop the rest.
++      for (const [index, file] of pendingMotion.entries()) {
++        setMotionProgress(index + 1);
++        try {
++          if (file.size > motionFileLimit) throw new Error('MOTION_PACKAGE_TOO_LARGE');
++          const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin',
++            headers: { 'content-type': 'application/vnd.no996.motion' }, body: file });
++          if (!response.ok) {
++            const code = /^([A-Z][A-Z0-9_]{2,40})(?:[ :(]|$)/.exec(await response.text())?.[1];
++            throw new Error(response.status === 413 ? 'MOTION_PACKAGE_TOO_LARGE' : code || 'REQUEST_FAILED');
++          }
++          await response.json();
++          imported++;
++        } catch (error) {
++          failures.push(`${file.name} — ${motionError(error instanceof Error ? error.message : '')}`);
++        }
 +      }
-+      const result: { fidelity: string; slots: number; assets: number; license: { code: string }; notRecoverable: string[] } = await response.json();
-+      const badge = { L1: zh ? '参数可改' : 'parameters', L2: zh ? '参数＋素材可换' : 'parameters + assets', L3: zh ? '结构可编辑' : 'editable structure', L4: zh ? '仅说明' : 'description only' }[result.fidelity] ?? result.fidelity;
-+      setMotion([zh ? `已导入：${badge}，${result.slots} 个可替换槽位。` : `Imported: ${badge}, ${result.slots} slots.`,
-+        result.license?.code ? (zh ? `许可（代码）：${result.license.code}` : `License (code): ${result.license.code}`) : '',
-+        result.notRecoverable?.length ? (zh ? `未还原：${result.notRecoverable.join('、')}` : `Not recovered: ${result.notRecoverable.join(', ')}`) : ''].filter(Boolean).join(' '));
-+      await refresh();
-+    } catch (error) {
-+      const code = error instanceof Error ? error.message : '';
-+      if (code === 'MOTION_PACKAGE_TOO_LARGE') setMotion(tooLarge);
-+      else if (code === 'MOTION_IMPORT_BUSY') setMotion(zh ? '另一份模板正在导入，请稍后再试。' : 'Another template is importing. Try again shortly.');
-+      else if (code === 'MOTION_AUTH_REQUIRED' || code === 'MOTION_PACKAGE_ENCRYPTED') setMotion(zh ? '这是受保护的 .motion。请先从发布方取得获准转换的导出包。' : 'This .motion is protected. Get an authorized export from its publisher first.');
-+      else if (code === 'MOTION_AUTH_DENIED') setMotion(zh ? '发布方未授权转换此 .motion。' : 'The publisher did not authorize conversion of this .motion.');
-+      else if (code === 'MOTION_AUTH_TIMEOUT' || code === 'MOTION_AUTH_FAILED') setMotion(zh ? '授权导出暂不可用，请稍后再试。' : 'Authorized export is unavailable. Try again later.');
-+      else if (['MOTION_VERSION_UNSUPPORTED', 'MOTION_STRUCTURE_UNSUPPORTED', 'MOTION_NOT_EDITABLE', 'MOTION_MANIFEST_MISSING', 'MOTION_ASSET_UNSUPPORTED'].includes(code)) setMotion(zh ? '此 .motion 格式、版本或模板结构暂不支持。' : 'This .motion format, version or template structure is not supported yet.');
-+      else if (code.startsWith('MOTION_')) setMotion(zh ? '此 .motion 文件损坏或不完整，请重新下载后再试。' : 'This .motion is damaged or incomplete. Download it again and retry.');
-+      else setMotion(zh ? '没有确认导入结果。请先刷新「我的模板」，再决定是否重试。' : 'Import could not be confirmed. Refresh My templates before retrying.');
++      await refresh(false);
++    } finally {
++      setMotionResult({ imported, failures }); setPendingMotion([]); setMotionProgress(0); setBusy('');
++    }
++  }
++  function openWizard(item: LocalTemplate) {
++    setWizardError(''); setValues({}); setFiles({}); setAdvanced(false); setSlotRecipe(undefined);
++    setSlotScene(''); setSlotPage(0); setPendingMotion([]); setWizard(item);
++  }
++  async function toggleAdvanced() {
++    if (!wizard || busy) return;
++    setAdvanced(!advanced);
++    if (advanced || slotRecipe) return;
++    setWizardError(''); setBusy('load-slots');
++    try {
++      const { recipe } = await rpc<{ recipe: SlotRecipe }>('template:local-get', { id: wizard.id });
++      setSlotRecipe(recipe);
++    } catch {
++      setAdvanced(false);
++      setWizardError(zh ? '无法读取槽位，可以重试或使用默认内容创建。' : 'Could not load slots. Try again or create with defaults.');
 +    } finally { setBusy(''); }
 +  }
-+  async function openWizard(item: LocalTemplate) {
-+    setWizardError(''); setValues({}); setFiles({});
-+    try {
-+      const recipe = await rpc<{ recipe: { slots?: Array<{ id: string; kind: string; label: string; required: boolean }> } }>('template:local-get', { id: item.id });
-+      const slots = recipe.recipe.slots ?? [];
-+      setWizard({ item, slots });
-+    } catch { setNotice(zh ? '无法读取这个模板的槽位。' : 'Could not read this template\'s slots.'); }
-+  }
-+  async function createWithSlots() {
-+    if (!wizard) return;
-+    const missing = wizard.slots.filter(slot => slot.required && !(slot.kind === 'text' ? values[slot.id]?.trim() : files[slot.id]));
-+    if (missing.length) { setWizardError(zh ? `还有必填项没填：${missing.map(slot => slot.label || slot.id).join('、')}` : `Still required: ${missing.map(slot => slot.label || slot.id).join(', ')}`); return; }
++  async function createWithSlots(useEdits: boolean) {
++    if (!wizard || busy) return;
++    setWizardError('');
++    if (useEdits) {
++      const missing = slots.filter(slot => slot.required && !(slot.kind === 'text' ? values[slot.id]?.trim() : files[slot.id]));
++      if (missing.length) {
++        setAdvanced(true); setSlotScene(''); changeSlotPage(Math.floor(slots.indexOf(missing[0]) / slotPageSize));
++        setWizardError(zh ? `还有 ${missing.length} 个必填项，首项：${missing[0].label}` : `${missing.length} required fields are empty. First: ${missing[0].label}`);
++        return;
++      }
++    }
 +    await action('create-wizard', async () => {
-+      const text = Object.fromEntries(Object.entries(values).filter(([id, value]) => wizard.slots.some(slot => slot.id === id && slot.kind === 'text') && value.trim()));
-+      const media = Object.fromEntries(Object.entries(files).filter(([id]) => wizard.slots.some(slot => slot.id === id && slot.kind !== 'text')));
-+      const result = await rpc<{ projectId: string }>('template:local-create', { id: wizard.item.id, ratio: wizard.item.canvas.ratio, values: text, media });
++      const text = useEdits ? Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim())) : undefined;
++      const media: Record<string, { base64: string; mediaType: string; name: string }> = {};
++      if (useEdits) for (const [id, file] of Object.entries(files)) {
++        if (file) media[id] = { base64: await readFile(file), mediaType: file.type, name: file.name };
++      }
++      const result = await rpc<{ projectId: string }>('template:local-create', { id: wizard.id, ratio: wizard.canvas.ratio, values: text, media: useEdits ? media : undefined });
 +      setWizard(undefined);
 +      onCreate(result.projectId);
 +    });
@@ -215,7 +264,7 @@ index 0000000..a66d8df
 +    <div data-tour-project-choices="" role="group" aria-label={zh ? '选择开始方式' : 'Choose how to start'} className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border)] px-4 py-2 sm:px-6">
 +      {categories.map(([key, text]) => <button type="button" key={key} aria-pressed={tab === key} disabled={Boolean(busy)} className={tabButton(tab === key)} onClick={() => {
 +        if (key === tab) return;
-+        abandonPreview(); setCreating(false); setNotice(''); setTab(key);
++        abandonPreview(); setCreating(false); setNotice(''); setPendingMotion([]); setWizard(undefined); setTab(key);
 +        if (key === 'market' && !market) void loadMarket();
 +      }}>{text}</button>)}
 +    </div>
@@ -226,7 +275,14 @@ index 0000000..a66d8df
 +      {tab === 'mine' ? <><div className="flex flex-wrap items-center gap-2">
 +        <input className={`${field} min-w-36 flex-1 focus-visible:outline-none focus-visible:border-[var(--accent)]`} value={query} onChange={event => setQuery(event.target.value)} placeholder={zh ? '搜索我的模板' : 'Search my templates'} aria-label={zh ? '搜索模板' : 'Search templates'} />
 +        <button type="button" className={button} disabled={Boolean(busy)} aria-expanded={creating} onClick={() => { if (creating) abandonPreview(); setCreating(!creating); }}>{zh ? '＋ 从已有项目制作模板' : '+ Make a template from a project'}</button>
-+        <label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入配方 ZIP' : 'Import recipe ZIP'}<input className="hidden" type="file" accept=".zip,application/zip" disabled={Boolean(busy)} onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label><label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入 .motion' : 'Import .motion'}<input className="hidden" type="file" accept=".motion,application/zip" disabled={Boolean(busy)} onChange={event => { void importMotion(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void refresh()}><RefreshCw size={13} />{zh ? '刷新本地库' : 'Refresh library'}</button></div>
++        <label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入配方 ZIP' : 'Import recipe ZIP'}<input className="hidden" type="file" accept=".zip,application/zip" disabled={Boolean(busy)} onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} />{zh ? '导入 .motion' : 'Import .motion'}</button>
++        <input ref={motionPick} hidden type="file" accept=".motion" multiple onChange={event => {
++          const selected = Array.from(event.currentTarget.files ?? []);
++          event.currentTarget.value = '';
++          if (!selected.length) return;
++          setPendingMotion(selected); setMotionResult(undefined); setNotice(''); setWizard(undefined); setCreating(false);
++        }} />
++        <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void refresh()}><RefreshCw size={13} />{zh ? '刷新本地库' : 'Refresh library'}</button></div>
 +      {creating ? <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-field)] p-3 text-xs">
 +        <p className="font-medium">{zh ? '从一个已经做好的项目来' : 'From a film you already made'}</p>
 +        {!projectsLoaded ? <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void listProjects()}>{zh ? '列出我的项目' : 'List my films'}</button> : <div className="min-w-0 space-y-2">
@@ -246,25 +302,72 @@ index 0000000..a66d8df
 +        <p className="font-medium">{zh ? '两种做法，都不需要会剪辑' : 'Two ways, neither needs editing skills'}</p>
 +        <p className="leading-relaxed text-[var(--text-muted)]">{zh ? '一、从一个已经做好的项目来：打开项目 → 点标题 → 另存为本地模板 → 选镜头 → 保存。' : 'One: from a project you already made — open it → click its title → Save as local template → pick scenes → save.'}</p>
 +        <p className="leading-relaxed text-[var(--text-muted)]">{zh ? '二、从现成的 .motion 包来：直接导入，能换的参数与素材会自动变成槽位。' : 'Two: from a .motion package — import it; its parameters and assets become slots.'}</p>
-+        <div className="flex flex-wrap gap-2"><label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '选择 .motion 文件' : 'Choose a .motion file'}<input className="hidden" type="file" accept=".motion,application/zip" disabled={Boolean(busy)} onChange={event => { void importMotion(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} onClick={() => { abandonPreview(); setCreating(false); }}>{zh ? '知道了' : 'Got it'}</button></div>
++        <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} />{zh ? '选择 .motion 文件' : 'Choose .motion files'}</button><button type="button" className={button} onClick={() => { abandonPreview(); setCreating(false); }}>{zh ? '知道了' : 'Got it'}</button></div>
 +      </div> : null}
-+      {wizard ? <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-field)] p-3 text-xs">
-+        <p className="font-medium">{zh ? `用「${wizard.item.title}」创建` : `Create from “${wizard.item.title}”`}</p>
-+        {wizard.slots.length === 0 ? <p className="text-[var(--text-muted)]">{zh ? '这个模板没有可替换槽位，直接用占位内容创建。' : 'No replaceable slots; it will be created with its placeholder content.'}</p> : null}
-+        {wizard.slots.map(slot => <label key={slot.id} className="block space-y-1">
-+          <span className="text-[var(--text-muted)]">{slot.label || slot.id}{slot.required ? ' *' : ''} · {slot.kind}</span>
-+          {slot.kind === 'text'
-+            ? <input className={field} value={values[slot.id] ?? ''} onChange={event => setValues({ ...values, [slot.id]: event.target.value })} placeholder={zh ? '留空则用模板里的占位文字' : 'Leave blank to keep the placeholder'} />
-+            : <input className="w-full text-xs" type="file" accept={slot.kind === 'image' ? 'image/*' : slot.kind === 'video' ? 'video/*' : 'audio/*'} onChange={event => { const file = event.target.files?.[0]; if (!file) return; void readFile(file).then(base64 => setFiles({ ...files, [slot.id]: { base64, mediaType: file.type, name: file.name } })); event.target.value = ''; }} />}
-+          {files[slot.id] ? <span className="block text-[var(--text-muted)]">{files[slot.id].name}</span> : null}
-+        </label>)}
-+        {wizardError ? <p role="alert" className="text-[var(--text-muted)]">{wizardError}</p> : null}
-+        <div className="flex gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void createWithSlots()}>{zh ? '创建' : 'Create'}</button><button type="button" className={button} onClick={() => setWizard(undefined)}>{zh ? '取消' : 'Cancel'}</button></div>
++      {pendingMotion.length > 0 ? <section aria-label={zh ? '确认导入模板' : 'Confirm template import'} className={workflowPanel}>
++        <div className="flex flex-wrap items-center justify-between gap-3">
++          <div className="min-w-0 space-y-1">
++            <h3 className="text-sm font-semibold">{zh ? `导入 ${pendingMotion.length} 个 .motion 文件` : `Import ${pendingMotion.length} .motion file${pendingMotion.length === 1 ? '' : 's'}`}</h3>
++            <p className="text-xs text-[var(--text-muted)]">{zh ? '保留原文案和素材，仅加入「我的模板」。' : 'Keep original text and media and add to My templates only.'}</p>
++          </div>
++          {busy === 'import-motion' ? <p role="status" className="flex items-center gap-2 text-xs"><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{zh ? `正在导入 ${motionProgress} / ${pendingMotion.length}` : `Importing ${motionProgress} / ${pendingMotion.length}`}</p>
++            : <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => setPendingMotion([])}>{zh ? '取消' : 'Cancel'}</button><button type="button" className={primary} disabled={Boolean(busy)} onClick={() => void confirmMotion()}>{zh ? '确认导入' : 'Confirm import'}</button></div>}
++        </div>
++        <p className="break-words text-xs text-[var(--text-muted)]">{pendingMotion.slice(0, 3).map(file => file.name).join('、')}{pendingMotion.length > 3 ? ` (+${pendingMotion.length - 3})` : ''}</p>
++      </section> : null}
++      {motionResult ? <div className="space-y-1 text-xs text-[var(--text-muted)]">
++        <p role="status">{zh ? `已导入 ${motionResult.imported} 个模板${motionResult.failures.length ? `，${motionResult.failures.length} 个未确认导入` : ''}。` : `Imported ${motionResult.imported} template(s)${motionResult.failures.length ? `; ${motionResult.failures.length} not confirmed` : ''}.`}</p>
++        {motionResult.failures.length > 0 ? <ul className="max-h-32 list-disc overflow-y-auto break-words pl-5">{motionResult.failures.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
 +      </div> : null}
++      {wizard ? <section aria-label={zh ? '用模板创建项目' : 'Create a project from a template'} className={workflowPanel}>
++        <div className="flex flex-wrap items-center justify-between gap-3">
++          <div className="min-w-0 space-y-1">
++            <h3 ref={wizardHeading} tabIndex={-1} className="break-words text-sm font-semibold">{zh ? `用「${wizard.title}」创建` : `Create from “${wizard.title}”`}</h3>
++            <p className="text-xs text-[var(--text-muted)]">{zh ? `${wizard.scenes} 个场景${wizard.slots ? ` · ${wizard.slots} 个可替换槽位` : ''}` : `${wizard.scenes} scenes${wizard.slots ? ` · ${wizard.slots} replaceable slots` : ''}`}</p>
++          </div>
++          <div className="flex flex-wrap items-center gap-2">
++            {wizard.slots !== 0 ? <button type="button" className={button} aria-expanded={advanced} aria-controls="local-template-slots" disabled={Boolean(busy)} onClick={() => void toggleAdvanced()}><ChevronDown aria-hidden="true" size={13} className={advanced ? 'rotate-180' : ''} />{zh ? '高级设置' : 'Advanced settings'}</button> : null}
++            <button type="button" className={button} disabled={Boolean(busy)} onClick={() => setWizard(undefined)}>{zh ? '取消' : 'Cancel'}</button>
++            <button type="button" className={advanced && hasEdits ? button : primary} disabled={Boolean(busy)} onClick={() => void createWithSlots(false)}>{zh ? '使用默认创建' : 'Create with defaults'}</button>
++            {advanced && hasEdits ? <button type="button" className={primary} disabled={Boolean(busy)} onClick={() => void createWithSlots(true)}>{zh ? '应用替换并创建' : 'Apply changes and create'}</button> : null}
++          </div>
++        </div>
++        {advanced ? <div id="local-template-slots" className="min-w-0 space-y-2 border-t border-[var(--border)] pt-3 text-xs">
++          {!slotRecipe ? <p role="status">{zh ? '正在读取槽位…' : 'Loading slots…'}</p> : slots.length === 0 ? <p>{zh ? '该模板没有可替换槽位。' : 'This template has no replaceable slots.'}</p> : <>
++            <div className="flex flex-wrap items-center justify-between gap-2">
++              <select aria-label={zh ? '筛选场景' : 'Filter scenes'} className={`${field} w-auto max-w-full`} value={slotScene} onChange={event => { setSlotScene(event.target.value); changeSlotPage(0); }}>
++                <option value="">{zh ? '全部场景' : 'All scenes'}</option>
++                {slotRecipe.scenes.filter(scene => slots.some(slot => slot.sceneId === scene.id)).map(scene => <option key={scene.id} value={scene.id}>{scene.title || scene.id}</option>)}
++                {slots.some(slot => !slot.sceneId) ? <option value=":shared">{zh ? '通用槽位' : 'Shared slots'}</option> : null}
++              </select>
++              <div className="flex flex-wrap items-center gap-2">
++                <span role="status" className="tabular-nums text-[var(--text-muted)]">{slotPage * slotPageSize + 1}–{Math.min((slotPage + 1) * slotPageSize, visibleSlots.length)} / {visibleSlots.length}</span>
++                {slotPages > 1 ? <><button type="button" className={button} disabled={slotPage === 0} onClick={() => changeSlotPage(slotPage - 1)}>{zh ? '上一页' : 'Previous'}</button><button type="button" className={button} disabled={slotPage + 1 >= slotPages} onClick={() => changeSlotPage(slotPage + 1)}>{zh ? '下一页' : 'Next'}</button></> : null}
++              </div>
++            </div>
++            <div ref={slotScroll} tabIndex={0} role="region" aria-label={zh ? '可替换槽位' : 'Replaceable slots'} className="max-h-[min(38vh,22rem)] overflow-y-auto overscroll-contain">
++              <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2">
++                {visibleSlots.slice(slotPage * slotPageSize, (slotPage + 1) * slotPageSize).map(slot => {
++                  const kind = zh ? { text: '文案', image: '图片', video: '视频', audio: '音频' }[slot.kind] : slot.kind;
++                  const scene = slotScene ? '' : slotRecipe.scenes.find(scene => scene.id === slot.sceneId)?.title;
++                  return <div key={slot.id} className="min-w-0 rounded-md border border-[var(--border)] p-2.5">
++                    <label className="block min-w-0 space-y-1.5">
++                      <span className="flex items-start justify-between gap-2"><span className="min-w-0 break-words font-medium">{slot.label || slot.id}{slot.required ? ' *' : ''}</span><span className="shrink-0 text-[var(--text-muted)]">{kind}</span></span>
++                      {scene ? <span className="block truncate text-[var(--text-muted)]">{scene}</span> : null}
++                      {slot.kind === 'text'
++                        ? <input className={field} disabled={Boolean(busy)} maxLength={120} value={values[slot.id] ?? ''} onChange={event => { const value = event.currentTarget.value; setValues(previous => ({ ...previous, [slot.id]: value })); }} placeholder={zh ? '留空保留原文案' : 'Leave blank to keep original text'} />
++                        : <input className="block w-full min-w-0 text-xs" type="file" disabled={Boolean(busy)} accept={`${slot.kind}/*`} onChange={event => { const file = event.currentTarget.files?.[0]; if (file) setFiles(previous => ({ ...previous, [slot.id]: file })); event.currentTarget.value = ''; }} />}
++                    </label>
++                    {files[slot.id] ? <div className="mt-1.5 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-[var(--text-muted)]">{files[slot.id]?.name}</span><button type="button" className={button} disabled={Boolean(busy)} onClick={() => setFiles(previous => ({ ...previous, [slot.id]: undefined }))}>{zh ? '移除替换' : 'Remove replacement'}</button></div> : null}
++                  </div>;
++                })}
++              </div>
++            </div>
++          </>}
++        </div> : null}
++        {wizardError ? <p role="alert" className="text-xs text-[var(--text-muted)]">{wizardError}</p> : null}
++      </section> : null}
 +      {notice ? <p role="status" className="text-xs text-[var(--text-muted)]">{notice}</p> : null}
-+      <p role="status" className="flex items-center gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
-+        {busy === 'import-motion' ? <><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{zh ? '正在解析并转换模板…' : 'Reading and converting the template…'}</> : motion}
-+      </p>
 +      
 +      {!visibleTemplates.length && !busy ? <div className="grid min-h-44 place-content-center gap-2 rounded-xl border border-dashed border-[var(--border)] text-center"><FolderOpen size={22} className="mx-auto text-[var(--text-muted)]" /><p className="text-sm font-medium">{zh ? (query.trim() ? '没有匹配的模板' : '还没有自己的模板') : (query.trim() ? 'No matching templates' : 'No saved templates yet')}</p><p className="text-xs text-[var(--text-muted)]">{zh ? '导入模板，或把已有项目保存为模板。' : 'Import a template or save one from a project.'}</p></div> : null}
 +       <div className={cardGrid}>{visibleTemplates.map(item => <article key={item.id} className="flex min-h-36 flex-col rounded-lg border border-[var(--border)] p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="flex items-center gap-2 truncate text-sm font-semibold">{item.title}{item.origin === 'motion' ? <span title={zh ? '导入自 .motion' : 'Imported from .motion'} className="rounded border border-[var(--border)] px-1 text-[10px] font-normal text-[var(--text-muted)]">{item.fidelity ?? '?'}{item.license ? ` · ${item.license}` : ''}</span> : null}</h3><p className="mt-1 text-xs text-[var(--text-muted)]">{item.canvas.w} × {item.canvas.h} · {item.scenes} {zh ? '镜' : 'scenes'} · {item.assets} {zh ? '资源' : 'assets'}</p></div><button type="button" aria-label={zh ? `删除 ${item.title}` : `Delete ${item.title}`} disabled={Boolean(busy)} onClick={() => void action(`delete-${item.id}`, async () => { await rpc('template:local-delete', { id: item.id }); await refresh(); })}><Trash2 size={14} /></button></div>

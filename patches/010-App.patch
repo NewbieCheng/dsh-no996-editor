@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 96e4bd7..a2bdb9a 100644
+index 96e4bd7..005ddd3 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,7 +8,7 @@
@@ -447,7 +447,18 @@ index 96e4bd7..a2bdb9a 100644
    /* how full the agent's context is in this conversation: said only once it is nearly full */
    const agentContext = useAgentContext(projectKey, sessionId, agent);
    const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-@@ -669,11 +1000,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -631,6 +962,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+       },
+     ];
+   }, [selection, mentionFiles, nameableSkills, skillWords, skillPill, t, takeStudioRefs]);
++  const onMentionOpen = React.useCallback(() => {
++    loadMentionFiles();
++    if (editingHost.openfilmHost?.name === 'DSH') void reloadSkills();
++  }, [loadMentionFiles, reloadSkills]);
+   const onComposerChange = React.useCallback((state: PromptEditorState) => {
+     latestDraft.current = state.text;
+     setFollowUp(state.text);
+@@ -669,11 +1004,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -477,7 +488,40 @@ index 96e4bd7..a2bdb9a 100644
      });
    }), [takeStudioRefs]);
  
-@@ -1084,6 +1429,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -959,7 +1308,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+           images,
+           turn,
+           options: prefs,
+-          meta,
++          meta: editingHost.openfilmHost?.name === 'DSH' && skills?.length ? { ...meta, filmSkillIds: skills } : meta,
+           onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
+           /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
+           onStarted: said,
+@@ -1061,11 +1410,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
+     const soFar = (text: string) => (session?.forkedFrom && !agentSession
+       ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
+-    const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
++    const managedSkills = editingHost.openfilmHost?.name === 'DSH';
++    const skillNames = managedSkills ? [] : pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
+     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
+     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
+     /* what the person turned on or off since the conversation's last message: told with this one (lib/plugin-switches) */
+-    const switched = (app.skills?.list(project.path, by).then((listing) => {
++    const switched = managedSkills ? Promise.resolve('') : (app.skills?.list(project.path, by).then((listing) => {
+       const { note, keep } = switchesNote(loadSessions(projectKey).find((s) => s.id === conversation)?.openfilmSkills, listing.openfilm);
+       touchSession(conversation, () => ({ openfilmSkills: keep }));
+       return note;
+@@ -1076,7 +1426,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
+         text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
+         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
+-        skills: skills.map((s) => s.name),
++        skills: managedSkills ? message.skills : skills.map((s) => s.name),
+         said: kept.said,
+       })));
+     if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
+@@ -1084,6 +1434,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    }
  
    function submitFollowUp(): void {
@@ -485,7 +529,22 @@ index 96e4bd7..a2bdb9a 100644
      if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1356,27 +1702,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1137,8 +1488,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     && !followUpFilled);
+   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
+     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
+-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
+   const canSend = followUpFilled && chatRestored && online;
++  const zhComposer = locale.toLowerCase().startsWith('zh');
++  const sendWait = editingHost.openfilmHost?.name === 'DSH' && !stopping
++    ? !online ? (zhComposer ? '网络未连接，草稿已保留' : 'Offline. Draft retained.')
++      : !chatRestored ? (zhComposer ? '正在连接剪辑对话，草稿已保留' : 'Connecting to the conversation. Draft retained.') : null
++    : null;
++  const sendLabel = sendWait ?? t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
+   const continueTask = () => {
+     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
+     const restart = () => {
+@@ -1356,27 +1712,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          }`}
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
@@ -516,7 +575,7 @@ index 96e4bd7..a2bdb9a 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1389,8 +1717,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1389,17 +1727,74 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -527,10 +586,13 @@ index 96e4bd7..a2bdb9a 100644
                contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
                onPasteFiles={(files) => attachFiles(files)}
                pillState={attachmentState}
-@@ -1399,6 +1727,62 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
-               mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
+               pillOpens={opensPill}
+               showsDropCaret={showsDropCaret}
+-              mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
++              mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: onMentionOpen }}
              />
            </div>
+-          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
 +          {dictationPhase !== 'idle' ? (
 +            <DictationWaveform phase={dictationPhase} minHeight={64} />
 +          ) : null}
@@ -587,10 +649,18 @@ index 96e4bd7..a2bdb9a 100644
 +              {dictationPhase === 'transcribing' ? <Loader2 size={13} className="animate-spin" /> : dictationPhase === 'recording' ? <Square size={12} /> : <Mic size={14} />}
 +            </button>
 +          </Tooltip>
-           <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
++          {sendWait && <span role="status" className="min-w-0 truncate text-[11px] text-[var(--text-muted)]" title={sendWait}>{sendWait}</span>}
++          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing || sendWait ? undefined : 'Enter'}>
              <button
                type="button"
-@@ -1413,6 +1797,22 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+               onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
+@@ -1408,11 +1803,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+               className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
+               aria-label={sendLabel}
+             >
+-              {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
++              {!stopping && !chatRestored && sendWait && online ? <Loader2 size={13} className="animate-spin" aria-hidden /> : stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
+             </button>
            </Tooltip>
          </div>
        </div>
@@ -613,7 +683,7 @@ index 96e4bd7..a2bdb9a 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1421,19 +1821,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1421,19 +1832,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -634,7 +704,7 @@ index 96e4bd7..a2bdb9a 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1453,8 +1843,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1453,8 +1854,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -676,7 +746,7 @@ index 96e4bd7..a2bdb9a 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1481,6 +1904,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1481,6 +1915,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -684,7 +754,7 @@ index 96e4bd7..a2bdb9a 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
-@@ -1495,6 +1919,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1495,6 +1930,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />

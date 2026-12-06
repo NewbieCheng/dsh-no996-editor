@@ -22,13 +22,14 @@ export function createOfficialEventHub() {
   const project = id => typeof id === 'string' && PROJECT_ID.test(id);
   /** The newest sequence this project published (-1 when it published nothing). */
   const seqOf = projectId => tails.get(projectId)?.seq ?? -1;
-  function remember(projectId, seq, data) {
+  function remember(projectId, seq, data, replay) {
     let tail = tails.get(projectId);
     if (!tail) {
       tails.set(projectId, tail = { seq, frames: [], bytes: 0 });
       while (tails.size > MAX_TAIL_PROJECTS) tails.delete(tails.keys().next().value);
     }
     tail.seq = seq;
+    if (!replay) return;
     tail.frames.push({ seq, data });
     tail.bytes += Buffer.byteLength(data, 'utf8');
     while (tail.frames.length > MAX_TAIL_FRAMES || (tail.bytes > MAX_TAIL_BYTES && tail.frames.length > 1)) {
@@ -57,14 +58,14 @@ export function createOfficialEventHub() {
         if (group.size === 0 && listeners.get(projectId) === group) listeners.delete(projectId);
       };
     },
-    publish(projectId, event) {
+    publish(projectId, event, { replay = true } = {}) {
       if (closed || !project(projectId)) throw new TypeError('A valid project is required');
       let data;
       // Sequences start at 1 so that "no cursor yet" (-1) and the first frame differ.
       const seq = (tails.get(projectId)?.seq ?? 0) + 1;
       try { data = JSON.stringify({ ...event, seq }); } catch { throw new TypeError('A serializable event is required'); }
       if (typeof data !== 'string' || Buffer.byteLength(data, 'utf8') > MAX_EVENT_BYTES) throw new TypeError('Event is invalid or too large');
-      remember(projectId, seq, data);
+      remember(projectId, seq, data, replay);
       let accepted = false;
       for (const listener of [...(listeners.get(projectId) || [])]) {
         try { if (listener(data) === true) accepted = true; } catch { /* one closed client cannot affect other listeners */ }

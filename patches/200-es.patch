@@ -1,0 +1,59 @@
+diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
+index da0ac5e..d264cab 100644
+--- a/apps/desktop/chat/src/i18n/locales/es.ts
++++ b/apps/desktop/chat/src/i18n/locales/es.ts
+@@ -58,6 +58,7 @@ export const es: Words = {
+     chat: {
+       ask: 'Preguntándote',
+     },
++    tool: { call: 'Llamando a una herramienta' },
+     command: {
+       run: 'Ejecutando un comando',
+     },
+@@ -104,6 +105,7 @@ export const es: Words = {
+     chat: {
+       ask: 'Te preguntó',
+     },
++    tool: { call: 'Herramienta utilizada' },
+     command: {
+       run: 'Ejecutó un comando',
+     },
+@@ -330,12 +332,36 @@ export const es: Words = {
+     unarchive: 'Desarchivar',
+     unpin: 'Dejar de fijar',
+   },
++  workMode: {
++    tooltip: 'Cambiar modo de trabajo',
++    heading: 'Modo de trabajo',
++    shortAuto: 'Auto',
++    shortDesign: 'Diseño',
++    shortProduce: 'Prod',
++    short_auto: 'Auto',
++    short_chat: 'Chat',
++    short_design: 'Diseño',
++    short_produce: 'Prod',
++    label_auto: 'Automático',
++    label_chat: 'Chat rápido',
++    label_design: 'Diseño de director',
++    label_produce: 'Producción completa',
++    desc_auto: 'Alterna automáticamente entre diseño y producción según la complejidad',
++    desc_chat: 'Consultas breves y ajustes pequeños sin flujo completo',
++    desc_design: 'Revisa recursos y diseña el guion visual antes de producir',
++    desc_produce: 'Ejecuta el guion con crecimiento continuo y control de calidad hasta vista previa',
++    shortExport: 'Exp',
++    autoExportLabel: 'Autoexportar al terminar',
++    autoExportDesc: 'Desactivado por defecto: entrega en vista previa para exportar manualmente',
++  },
+   starter: {
+-    subtitle: 'Describe la película que quieres y tu agente la hace, o empieza con tu material.',
++    pickTemplate: "Elegir una plantilla",
++    listLabel: 'Prueba a empezar así',
++    subtitle: '¿Tienes un vídeo hablando a cámara? Súbelo\n¿Solo guion? Empieza desde ahí',
+     communityName: 'Comunidad',
+     communityNote: 'Añade plugins, habilidades y material',
+     libraryNote: 'Importa medios, busca plantillas, música y efectos',
+-    title: '¿Qué quieres hacer?',
++    title: 'Dilo en voz — la IA monta el film',
+   },
+   turnAsk: {
+     collapse: 'Contraer',

@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 96e4bd7..a2bdb9a 100644
+index 96e4bd7..005ddd3 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,7 +8,7 @@
@@ -447,7 +447,18 @@ index 96e4bd7..a2bdb9a 100644
    /* how full the agent's context is in this conversation: said only once it is nearly full */
    const agentContext = useAgentContext(projectKey, sessionId, agent);
    const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-@@ -669,11 +1000,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -631,6 +962,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+       },
+     ];
+   }, [selection, mentionFiles, nameableSkills, skillWords, skillPill, t, takeStudioRefs]);
++  const onMentionOpen = React.useCallback(() => {
++    loadMentionFiles();
++    if (editingHost.openfilmHost?.name === 'DSH') void reloadSkills();
++  }, [loadMentionFiles, reloadSkills]);
+   const onComposerChange = React.useCallback((state: PromptEditorState) => {
+     latestDraft.current = state.text;
+     setFollowUp(state.text);
+@@ -669,11 +1004,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -477,7 +488,40 @@ index 96e4bd7..a2bdb9a 100644
      });
    }), [takeStudioRefs]);
  
-@@ -1084,6 +1429,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -959,7 +1308,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+           images,
+           turn,
+           options: prefs,
+-          meta,
++          meta: editingHost.openfilmHost?.name === 'DSH' && skills?.length ? { ...meta, filmSkillIds: skills } : meta,
+           onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
+           /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
+           onStarted: said,
+@@ -1061,11 +1410,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
+     const soFar = (text: string) => (session?.forkedFrom && !agentSession
+       ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
+-    const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
++    const managedSkills = editingHost.openfilmHost?.name === 'DSH';
++    const skillNames = managedSkills ? [] : pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
+     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
+     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
+     /* what the person turned on or off since the conversation's last message: told with this one (lib/plugin-switches) */
+-    const switched = (app.skills?.list(project.path, by).then((listing) => {
++    const switched = managedSkills ? Promise.resolve('') : (app.skills?.list(project.path, by).then((listing) => {
+       const { note, keep } = switchesNote(loadSessions(projectKey).find((s) => s.id === conversation)?.openfilmSkills, listing.openfilm);
+       touchSession(conversation, () => ({ openfilmSkills: keep }));
+       return note;
+@@ -1076,7 +1426,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
+         text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
+         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
+-        skills: skills.map((s) => s.name),
++        skills: managedSkills ? message.skills : skills.map((s) => s.name),
+         said: kept.said,
+       })));
+     if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
+@@ -1084,6 +1434,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    }
  
    function submitFollowUp(): void {
@@ -485,7 +529,22 @@ index 96e4bd7..a2bdb9a 100644
      if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1356,27 +1702,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1137,8 +1488,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     && !followUpFilled);
+   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
+     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
+-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
+   const canSend = followUpFilled && chatRestored && online;
++  const zhComposer = locale.toLowerCase().startsWith('zh');
++  const sendWait = editingHost.openfilmHost?.name === 'DSH' && !stopping
++    ? !online ? (zhComposer ? '网络未连接，草稿已保留' : 'Offline. Draft retained.')
++      : !chatRestored ? (zhComposer ? '正在连接剪辑对话，草稿已保留' : 'Connecting to the conversation. Draft retained.') : null
++    : null;
++  const sendLabel = sendWait ?? t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
+   const continueTask = () => {
+     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
+     const restart = () => {
+@@ -1356,27 +1712,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          }`}
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
@@ -516,7 +575,7 @@ index 96e4bd7..a2bdb9a 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1389,8 +1717,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1389,17 +1727,74 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -527,10 +586,13 @@ index 96e4bd7..a2bdb9a 100644
                contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
                onPasteFiles={(files) => attachFiles(files)}
                pillState={attachmentState}
-@@ -1399,6 +1727,62 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
-               mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
+               pillOpens={opensPill}
+               showsDropCaret={showsDropCaret}
+-              mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
++              mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: onMentionOpen }}
              />
            </div>
+-          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
 +          {dictationPhase !== 'idle' ? (
 +            <DictationWaveform phase={dictationPhase} minHeight={64} />
 +          ) : null}
@@ -587,10 +649,18 @@ index 96e4bd7..a2bdb9a 100644
 +              {dictationPhase === 'transcribing' ? <Loader2 size={13} className="animate-spin" /> : dictationPhase === 'recording' ? <Square size={12} /> : <Mic size={14} />}
 +            </button>
 +          </Tooltip>
-           <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
++          {sendWait && <span role="status" className="min-w-0 truncate text-[11px] text-[var(--text-muted)]" title={sendWait}>{sendWait}</span>}
++          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing || sendWait ? undefined : 'Enter'}>
              <button
                type="button"
-@@ -1413,6 +1797,22 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+               onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
+@@ -1408,11 +1803,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+               className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
+               aria-label={sendLabel}
+             >
+-              {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
++              {!stopping && !chatRestored && sendWait && online ? <Loader2 size={13} className="animate-spin" aria-hidden /> : stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
+             </button>
            </Tooltip>
          </div>
        </div>
@@ -613,7 +683,7 @@ index 96e4bd7..a2bdb9a 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1421,19 +1821,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1421,19 +1832,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -634,7 +704,7 @@ index 96e4bd7..a2bdb9a 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1453,8 +1843,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1453,8 +1854,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -676,7 +746,7 @@ index 96e4bd7..a2bdb9a 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1481,6 +1904,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1481,6 +1915,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -684,7 +754,7 @@ index 96e4bd7..a2bdb9a 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
-@@ -1495,6 +1919,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1495,6 +1930,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />
@@ -907,10 +977,10 @@ index 683c9b4..3f19a16 100644
  }
 diff --git a/apps/desktop/chat/src/components/ContextUsage.tsx b/apps/desktop/chat/src/components/ContextUsage.tsx
 new file mode 100644
-index 0000000..49e28e8
+index 0000000..c2d39f4
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/ContextUsage.tsx
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +/**
 + * Composer footer: how full this conversation's context window is (ACP usage_update).
 + * Always shown (empty ring before the first usage report). Click opens used/size.
@@ -955,9 +1025,10 @@ index 0000000..49e28e8
 +    <Popover
 +      open={popup.open}
 +      onOpenChange={popup.setOpen}
-+      placement="top"
++      placement="auto"
 +      align="end"
 +      bare
++      fitViewport
 +      trigger={(
 +        <button
 +          type="button"
@@ -992,7 +1063,7 @@ index 0000000..49e28e8
 +        role="dialog"
 +        aria-label={label}
 +        className="w-[240px] rounded-[10px] border border-[var(--border)] bg-[var(--bg-topbar-popover)] p-3 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)]"
-+        style={POPOVER_CHROME}
++        style={{ ...POPOVER_CHROME, maxWidth: 'var(--popover-max-w)', maxHeight: 'var(--popover-max-h)', overflowY: 'auto', overscrollBehavior: 'contain' }}
 +      >
 +        <div className="flex items-baseline justify-between gap-3">
 +          <span className="text-[12.5px] font-medium text-[var(--text)]">
@@ -1911,6 +1982,54 @@ index 0000000..a41f4d0
 +  window.dispatchEvent(new Event(REOPEN));
 +}
 \ No newline at end of file
+diff --git a/apps/desktop/chat/src/components/Popover.tsx b/apps/desktop/chat/src/components/Popover.tsx
+index 0349db0..a843641 100644
+--- a/apps/desktop/chat/src/components/Popover.tsx
++++ b/apps/desktop/chat/src/components/Popover.tsx
+@@ -43,6 +43,7 @@ export function Popover({
+   anchorRef,
+   insideRefs = EMPTY_INSIDE_REFS,
+   bare = false,
++  fitViewport = false,
+ }: {
+   open: boolean;
+   onOpenChange: (v: boolean) => void;
+@@ -56,6 +57,8 @@ export function Popover({
+   insideRefs?: Array<React.RefObject<HTMLElement | null>>;
+   /** bare: no card styling on the panel (children draw their own, e.g. several cards side by side). */
+   bare?: boolean;
++  /** Clamp a bare card to the bounds of the chat frame rather than clipping it. */
++  fitViewport?: boolean;
+ }) {
+   const ref = React.useRef<HTMLDivElement | null>(null);
+   const panelRef = React.useRef<HTMLDivElement | null>(null);
+@@ -80,10 +83,15 @@ export function Popover({
+     const openUp = placement === 'top'
+       || (placement === 'auto' && below < need && above > below);
+     const room = Math.max(0, openUp ? above : below);
+-    const x = align === 'end' ? '-100%' : '0%';
++    const maxWidth = Math.max(0, window.innerWidth - 2 * pad);
++    const width = Math.min(maxWidth, inner?.getBoundingClientRect().width ?? 240);
++    const wanted = align === 'end' ? r.right - width : r.left;
++    const fittedLeft = Math.max(pad, Math.min(wanted, window.innerWidth - pad - width));
++    const x = fitViewport || align === 'start' ? '0%' : '-100%';
+     setPanelStyle({
+       position: 'fixed',
+-      left: align === 'end' ? r.right : r.left,
++      left: fitViewport ? fittedLeft : align === 'end' ? r.right : r.left,
++      ...(fitViewport ? { maxWidth, ['--popover-max-w' as string]: `${maxWidth}px` } : {}),
+       top: openUp ? r.top - gap : r.bottom + gap,
+       transform: `translate(${x}, ${openUp ? '-100%' : '0%'})`,
+       zIndex: 10000,
+@@ -98,7 +106,7 @@ export function Popover({
+             overscrollBehavior: 'contain',
+           }),
+     });
+-  }, [placement, align, anchorRef, bare]);
++  }, [placement, align, anchorRef, bare, fitViewport]);
+ 
+   React.useLayoutEffect(() => {
+     if (!open) {
 diff --git a/apps/desktop/chat/src/components/ProjectConversation.tsx b/apps/desktop/chat/src/components/ProjectConversation.tsx
 index 8f36e5e..e020f4c 100644
 --- a/apps/desktop/chat/src/components/ProjectConversation.tsx
@@ -8129,18 +8248,24 @@ index 0000000..96e8149
 +}
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..a66d8df
+index 0000000..0f19522
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,404 @@
 +import React from 'react';
-+import { Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
++import { ChevronDown, Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
 +
-+type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
++type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; slots?: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
++type Slot = { id: string; kind: 'text' | 'image' | 'video' | 'audio'; label: string; required: boolean; sceneId?: string };
++type SlotRecipe = { slots?: Slot[]; scenes: Array<{ id: string; title: string }> };
++const slotPageSize = 40;
++const motionFileLimit = 24 * 1024 * 1024;
 +type Market = { url: string; refreshedAt: string; items: Array<{ id: string; title: string; description: string; url: string; sha256: string; format?: 'motion' | 'recipe_zip'; aspect_ratio?: string }> };
 +const OFFICIAL_MARKET_URL = 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json';
 +const PORTAL_MARKET_URL = 'https://bujiaban.top/video-templates';
-+const button = 'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50';
++const buttonBase = 'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50';
++const button = `${buttonBase} border-[var(--border)] hover:bg-[var(--bg-hover)]`;
++const primary = `${buttonBase} border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:brightness-95`;
 +const cardGrid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3';
 +const field = 'w-full rounded-md border border-[var(--border)] bg-[var(--bg-field)] px-2.5 py-1.5 text-sm text-[var(--text)]';
 +const chinese = () => document.documentElement.lang.toLowerCase().startsWith('zh');
@@ -8164,7 +8289,10 @@ index 0000000..a66d8df
 +  const [busy, setBusy] = React.useState('');
 +  const [notice, setNotice] = React.useState('');
 +  const [share, setShare] = React.useState<LocalTemplate>();
-+  const [motion, setMotion] = React.useState('');
++  const [pendingMotion, setPendingMotion] = React.useState<File[]>([]);
++  const [motionProgress, setMotionProgress] = React.useState(0);
++  const [motionResult, setMotionResult] = React.useState<{ imported: number; failures: string[] }>();
++  const motionPick = React.useRef<HTMLInputElement>(null);
 +  const [tab, setTab] = React.useState<Category>('builtin');
 +  React.useEffect(() => { onBusy(Boolean(busy)); return () => onBusy(false); }, [busy, onBusy]);
 +  const [creating, setCreating] = React.useState(false);
@@ -8187,20 +8315,33 @@ index 0000000..a66d8df
 +  const tabButton = (active: boolean) => `rounded-md px-2.5 py-1 text-xs font-medium ${active ? 'bg-[var(--bg-hover)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`;
 +  // The create wizard: a template says what it can replace; this form asks for
 +  // exactly that, then hands the values to the Host.
-+  const [wizard, setWizard] = React.useState<{ item: LocalTemplate; slots: Array<{ id: string; kind: string; label: string; required: boolean }> }>();
++  const [wizard, setWizard] = React.useState<LocalTemplate>();
++  const wizardHeading = React.useRef<HTMLHeadingElement>(null);
++  React.useEffect(() => { if (wizard) wizardHeading.current?.focus(); }, [wizard]);
++  const [advanced, setAdvanced] = React.useState(false);
++  const [slotRecipe, setSlotRecipe] = React.useState<SlotRecipe>();
++  const [slotScene, setSlotScene] = React.useState('');
++  const [slotPage, setSlotPage] = React.useState(0);
++  const slotScroll = React.useRef<HTMLDivElement>(null);
 +  const [values, setValues] = React.useState<Record<string, string>>({});
-+  const [files, setFiles] = React.useState<Record<string, { base64: string; mediaType: string; name: string }>>({});
++  const [files, setFiles] = React.useState<Record<string, File | undefined>>({});
++  const slots = slotRecipe?.slots ?? [];
++  const visibleSlots = slotScene ? slots.filter(slot => (slot.sceneId ?? ':shared') === slotScene) : slots;
++  const slotPages = Math.max(1, Math.ceil(visibleSlots.length / slotPageSize));
++  const hasEdits = Object.values(values).some(value => value.trim()) || Object.values(files).some(Boolean);
++  const changeSlotPage = (page: number) => { setSlotPage(page); slotScroll.current?.scrollTo(0, 0); };
++  const workflowPanel = 'min-w-0 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-field)] p-3 sm:p-4';
 +  const [wizardError, setWizardError] = React.useState('');
 +  const [includeBrand, setIncludeBrand] = React.useState(false);
 +  const [includeBgm, setIncludeBgm] = React.useState(false);
-+  const refresh = React.useCallback(async () => {
-+    setBusy('list');
++  const refresh = React.useCallback(async (showBusy = true) => {
++    if (showBusy) setBusy('list');
 +    try {
 +      const mine = await rpc<{ templates: LocalTemplate[] }>('template:local-list');
 +      setTemplates(mine.templates);
 +    }
 +    catch { setNotice(zh ? '无法读取本地模板库。' : 'Could not read the local template library.'); }
-+    finally { setBusy(''); }
++    finally { if (showBusy) setBusy(''); }
 +  }, [zh]);
 +  React.useEffect(() => { if (tab === 'mine') void refresh(); }, [tab, refresh]);
 +  async function action(id: string, task: () => Promise<unknown>) {
@@ -8255,52 +8396,79 @@ index 0000000..a66d8df
 +      await refresh();
 +    });
 +  }
-+  async function importMotion(file?: File) {
-+    if (!file || busy) return;
-+    const tooLarge = zh ? '导入的 .motion 不能超过 24 MiB。' : 'A .motion package must be at most 24 MiB.';
-+    if (file.size > 24 * 1024 * 1024) { setMotion(tooLarge); return; }
-+    setNotice(''); setMotion(''); setBusy('import-motion');
++  function motionError(code: string) {
++    if (code === 'MOTION_PACKAGE_TOO_LARGE') return zh ? '不能超过 24 MiB。' : 'Package exceeds 24 MiB.';
++    if (code === 'MOTION_IMPORT_BUSY') return zh ? '另一份模板正在导入，请稍后再试。' : 'Another template is importing. Try again shortly.';
++    if (code === 'MOTION_AUTH_REQUIRED' || code === 'MOTION_PACKAGE_ENCRYPTED') return zh ? '这是受保护的 .motion，需从发布方取得获准转换的导出包。' : 'This package is protected. Get an authorized export from its publisher first.';
++    if (code === 'MOTION_AUTH_DENIED') return zh ? '发布方未授权转换。' : 'The publisher did not authorize conversion.';
++    if (code === 'MOTION_AUTH_TIMEOUT' || code === 'MOTION_AUTH_FAILED') return zh ? '授权导出暂不可用，请稍后再试。' : 'Authorized export is unavailable. Try again later.';
++    if (['MOTION_VERSION_UNSUPPORTED', 'MOTION_STRUCTURE_UNSUPPORTED', 'MOTION_NOT_EDITABLE', 'MOTION_MANIFEST_MISSING', 'MOTION_ASSET_UNSUPPORTED'].includes(code)) return zh ? '此 .motion 格式、版本或模板结构暂不支持。' : 'This package format, version or structure is not supported yet.';
++    if (code.startsWith('MOTION_')) return zh ? '文件损坏或不完整，请重新下载。' : 'Package is damaged or incomplete. Download it again.';
++    return zh ? '导入结果未确认，请先刷新模板库再重试。' : 'Import could not be confirmed. Refresh the library before retrying.';
++  }
++  async function confirmMotion() {
++    if (!pendingMotion.length || busy) return;
++    setNotice(''); setMotionResult(undefined); setBusy('import-motion');
++    let imported = 0;
++    const failures: string[] = [];
 +    try {
-+      const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin',
-+        headers: { 'content-type': 'application/vnd.no996.motion' }, body: file });
-+      if (!response.ok) {
-+        const code = /^([A-Z][A-Z0-9_]{2,40})(?:[ :(]|$)/.exec(await response.text())?.[1];
-+        throw new Error(response.status === 413 ? 'MOTION_PACKAGE_TOO_LARGE' : code || 'REQUEST_FAILED');
++      // The Host accepts one upload at a time; a failed file must not stop the rest.
++      for (const [index, file] of pendingMotion.entries()) {
++        setMotionProgress(index + 1);
++        try {
++          if (file.size > motionFileLimit) throw new Error('MOTION_PACKAGE_TOO_LARGE');
++          const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin',
++            headers: { 'content-type': 'application/vnd.no996.motion' }, body: file });
++          if (!response.ok) {
++            const code = /^([A-Z][A-Z0-9_]{2,40})(?:[ :(]|$)/.exec(await response.text())?.[1];
++            throw new Error(response.status === 413 ? 'MOTION_PACKAGE_TOO_LARGE' : code || 'REQUEST_FAILED');
++          }
++          await response.json();
++          imported++;
++        } catch (error) {
++          failures.push(`${file.name} — ${motionError(error instanceof Error ? error.message : '')}`);
++        }
 +      }
-+      const result: { fidelity: string; slots: number; assets: number; license: { code: string }; notRecoverable: string[] } = await response.json();
-+      const badge = { L1: zh ? '参数可改' : 'parameters', L2: zh ? '参数＋素材可换' : 'parameters + assets', L3: zh ? '结构可编辑' : 'editable structure', L4: zh ? '仅说明' : 'description only' }[result.fidelity] ?? result.fidelity;
-+      setMotion([zh ? `已导入：${badge}，${result.slots} 个可替换槽位。` : `Imported: ${badge}, ${result.slots} slots.`,
-+        result.license?.code ? (zh ? `许可（代码）：${result.license.code}` : `License (code): ${result.license.code}`) : '',
-+        result.notRecoverable?.length ? (zh ? `未还原：${result.notRecoverable.join('、')}` : `Not recovered: ${result.notRecoverable.join(', ')}`) : ''].filter(Boolean).join(' '));
-+      await refresh();
-+    } catch (error) {
-+      const code = error instanceof Error ? error.message : '';
-+      if (code === 'MOTION_PACKAGE_TOO_LARGE') setMotion(tooLarge);
-+      else if (code === 'MOTION_IMPORT_BUSY') setMotion(zh ? '另一份模板正在导入，请稍后再试。' : 'Another template is importing. Try again shortly.');
-+      else if (code === 'MOTION_AUTH_REQUIRED' || code === 'MOTION_PACKAGE_ENCRYPTED') setMotion(zh ? '这是受保护的 .motion。请先从发布方取得获准转换的导出包。' : 'This .motion is protected. Get an authorized export from its publisher first.');
-+      else if (code === 'MOTION_AUTH_DENIED') setMotion(zh ? '发布方未授权转换此 .motion。' : 'The publisher did not authorize conversion of this .motion.');
-+      else if (code === 'MOTION_AUTH_TIMEOUT' || code === 'MOTION_AUTH_FAILED') setMotion(zh ? '授权导出暂不可用，请稍后再试。' : 'Authorized export is unavailable. Try again later.');
-+      else if (['MOTION_VERSION_UNSUPPORTED', 'MOTION_STRUCTURE_UNSUPPORTED', 'MOTION_NOT_EDITABLE', 'MOTION_MANIFEST_MISSING', 'MOTION_ASSET_UNSUPPORTED'].includes(code)) setMotion(zh ? '此 .motion 格式、版本或模板结构暂不支持。' : 'This .motion format, version or template structure is not supported yet.');
-+      else if (code.startsWith('MOTION_')) setMotion(zh ? '此 .motion 文件损坏或不完整，请重新下载后再试。' : 'This .motion is damaged or incomplete. Download it again and retry.');
-+      else setMotion(zh ? '没有确认导入结果。请先刷新「我的模板」，再决定是否重试。' : 'Import could not be confirmed. Refresh My templates before retrying.');
++      await refresh(false);
++    } finally {
++      setMotionResult({ imported, failures }); setPendingMotion([]); setMotionProgress(0); setBusy('');
++    }
++  }
++  function openWizard(item: LocalTemplate) {
++    setWizardError(''); setValues({}); setFiles({}); setAdvanced(false); setSlotRecipe(undefined);
++    setSlotScene(''); setSlotPage(0); setPendingMotion([]); setWizard(item);
++  }
++  async function toggleAdvanced() {
++    if (!wizard || busy) return;
++    setAdvanced(!advanced);
++    if (advanced || slotRecipe) return;
++    setWizardError(''); setBusy('load-slots');
++    try {
++      const { recipe } = await rpc<{ recipe: SlotRecipe }>('template:local-get', { id: wizard.id });
++      setSlotRecipe(recipe);
++    } catch {
++      setAdvanced(false);
++      setWizardError(zh ? '无法读取槽位，可以重试或使用默认内容创建。' : 'Could not load slots. Try again or create with defaults.');
 +    } finally { setBusy(''); }
 +  }
-+  async function openWizard(item: LocalTemplate) {
-+    setWizardError(''); setValues({}); setFiles({});
-+    try {
-+      const recipe = await rpc<{ recipe: { slots?: Array<{ id: string; kind: string; label: string; required: boolean }> } }>('template:local-get', { id: item.id });
-+      const slots = recipe.recipe.slots ?? [];
-+      setWizard({ item, slots });
-+    } catch { setNotice(zh ? '无法读取这个模板的槽位。' : 'Could not read this template\'s slots.'); }
-+  }
-+  async function createWithSlots() {
-+    if (!wizard) return;
-+    const missing = wizard.slots.filter(slot => slot.required && !(slot.kind === 'text' ? values[slot.id]?.trim() : files[slot.id]));
-+    if (missing.length) { setWizardError(zh ? `还有必填项没填：${missing.map(slot => slot.label || slot.id).join('、')}` : `Still required: ${missing.map(slot => slot.label || slot.id).join(', ')}`); return; }
++  async function createWithSlots(useEdits: boolean) {
++    if (!wizard || busy) return;
++    setWizardError('');
++    if (useEdits) {
++      const missing = slots.filter(slot => slot.required && !(slot.kind === 'text' ? values[slot.id]?.trim() : files[slot.id]));
++      if (missing.length) {
++        setAdvanced(true); setSlotScene(''); changeSlotPage(Math.floor(slots.indexOf(missing[0]) / slotPageSize));
++        setWizardError(zh ? `还有 ${missing.length} 个必填项，首项：${missing[0].label}` : `${missing.length} required fields are empty. First: ${missing[0].label}`);
++        return;
++      }
++    }
 +    await action('create-wizard', async () => {
-+      const text = Object.fromEntries(Object.entries(values).filter(([id, value]) => wizard.slots.some(slot => slot.id === id && slot.kind === 'text') && value.trim()));
-+      const media = Object.fromEntries(Object.entries(files).filter(([id]) => wizard.slots.some(slot => slot.id === id && slot.kind !== 'text')));
-+      const result = await rpc<{ projectId: string }>('template:local-create', { id: wizard.item.id, ratio: wizard.item.canvas.ratio, values: text, media });
++      const text = useEdits ? Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim())) : undefined;
++      const media: Record<string, { base64: string; mediaType: string; name: string }> = {};
++      if (useEdits) for (const [id, file] of Object.entries(files)) {
++        if (file) media[id] = { base64: await readFile(file), mediaType: file.type, name: file.name };
++      }
++      const result = await rpc<{ projectId: string }>('template:local-create', { id: wizard.id, ratio: wizard.canvas.ratio, values: text, media: useEdits ? media : undefined });
 +      setWizard(undefined);
 +      onCreate(result.projectId);
 +    });
@@ -8344,7 +8512,7 @@ index 0000000..a66d8df
 +    <div data-tour-project-choices="" role="group" aria-label={zh ? '选择开始方式' : 'Choose how to start'} className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border)] px-4 py-2 sm:px-6">
 +      {categories.map(([key, text]) => <button type="button" key={key} aria-pressed={tab === key} disabled={Boolean(busy)} className={tabButton(tab === key)} onClick={() => {
 +        if (key === tab) return;
-+        abandonPreview(); setCreating(false); setNotice(''); setTab(key);
++        abandonPreview(); setCreating(false); setNotice(''); setPendingMotion([]); setWizard(undefined); setTab(key);
 +        if (key === 'market' && !market) void loadMarket();
 +      }}>{text}</button>)}
 +    </div>
@@ -8355,7 +8523,14 @@ index 0000000..a66d8df
 +      {tab === 'mine' ? <><div className="flex flex-wrap items-center gap-2">
 +        <input className={`${field} min-w-36 flex-1 focus-visible:outline-none focus-visible:border-[var(--accent)]`} value={query} onChange={event => setQuery(event.target.value)} placeholder={zh ? '搜索我的模板' : 'Search my templates'} aria-label={zh ? '搜索模板' : 'Search templates'} />
 +        <button type="button" className={button} disabled={Boolean(busy)} aria-expanded={creating} onClick={() => { if (creating) abandonPreview(); setCreating(!creating); }}>{zh ? '＋ 从已有项目制作模板' : '+ Make a template from a project'}</button>
-+        <label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入配方 ZIP' : 'Import recipe ZIP'}<input className="hidden" type="file" accept=".zip,application/zip" disabled={Boolean(busy)} onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label><label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入 .motion' : 'Import .motion'}<input className="hidden" type="file" accept=".motion,application/zip" disabled={Boolean(busy)} onChange={event => { void importMotion(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void refresh()}><RefreshCw size={13} />{zh ? '刷新本地库' : 'Refresh library'}</button></div>
++        <label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入配方 ZIP' : 'Import recipe ZIP'}<input className="hidden" type="file" accept=".zip,application/zip" disabled={Boolean(busy)} onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} />{zh ? '导入 .motion' : 'Import .motion'}</button>
++        <input ref={motionPick} hidden type="file" accept=".motion" multiple onChange={event => {
++          const selected = Array.from(event.currentTarget.files ?? []);
++          event.currentTarget.value = '';
++          if (!selected.length) return;
++          setPendingMotion(selected); setMotionResult(undefined); setNotice(''); setWizard(undefined); setCreating(false);
++        }} />
++        <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void refresh()}><RefreshCw size={13} />{zh ? '刷新本地库' : 'Refresh library'}</button></div>
 +      {creating ? <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-field)] p-3 text-xs">
 +        <p className="font-medium">{zh ? '从一个已经做好的项目来' : 'From a film you already made'}</p>
 +        {!projectsLoaded ? <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void listProjects()}>{zh ? '列出我的项目' : 'List my films'}</button> : <div className="min-w-0 space-y-2">
@@ -8375,25 +8550,72 @@ index 0000000..a66d8df
 +        <p className="font-medium">{zh ? '两种做法，都不需要会剪辑' : 'Two ways, neither needs editing skills'}</p>
 +        <p className="leading-relaxed text-[var(--text-muted)]">{zh ? '一、从一个已经做好的项目来：打开项目 → 点标题 → 另存为本地模板 → 选镜头 → 保存。' : 'One: from a project you already made — open it → click its title → Save as local template → pick scenes → save.'}</p>
 +        <p className="leading-relaxed text-[var(--text-muted)]">{zh ? '二、从现成的 .motion 包来：直接导入，能换的参数与素材会自动变成槽位。' : 'Two: from a .motion package — import it; its parameters and assets become slots.'}</p>
-+        <div className="flex flex-wrap gap-2"><label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '选择 .motion 文件' : 'Choose a .motion file'}<input className="hidden" type="file" accept=".motion,application/zip" disabled={Boolean(busy)} onChange={event => { void importMotion(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} onClick={() => { abandonPreview(); setCreating(false); }}>{zh ? '知道了' : 'Got it'}</button></div>
++        <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} />{zh ? '选择 .motion 文件' : 'Choose .motion files'}</button><button type="button" className={button} onClick={() => { abandonPreview(); setCreating(false); }}>{zh ? '知道了' : 'Got it'}</button></div>
 +      </div> : null}
-+      {wizard ? <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-field)] p-3 text-xs">
-+        <p className="font-medium">{zh ? `用「${wizard.item.title}」创建` : `Create from “${wizard.item.title}”`}</p>
-+        {wizard.slots.length === 0 ? <p className="text-[var(--text-muted)]">{zh ? '这个模板没有可替换槽位，直接用占位内容创建。' : 'No replaceable slots; it will be created with its placeholder content.'}</p> : null}
-+        {wizard.slots.map(slot => <label key={slot.id} className="block space-y-1">
-+          <span className="text-[var(--text-muted)]">{slot.label || slot.id}{slot.required ? ' *' : ''} · {slot.kind}</span>
-+          {slot.kind === 'text'
-+            ? <input className={field} value={values[slot.id] ?? ''} onChange={event => setValues({ ...values, [slot.id]: event.target.value })} placeholder={zh ? '留空则用模板里的占位文字' : 'Leave blank to keep the placeholder'} />
-+            : <input className="w-full text-xs" type="file" accept={slot.kind === 'image' ? 'image/*' : slot.kind === 'video' ? 'video/*' : 'audio/*'} onChange={event => { const file = event.target.files?.[0]; if (!file) return; void readFile(file).then(base64 => setFiles({ ...files, [slot.id]: { base64, mediaType: file.type, name: file.name } })); event.target.value = ''; }} />}
-+          {files[slot.id] ? <span className="block text-[var(--text-muted)]">{files[slot.id].name}</span> : null}
-+        </label>)}
-+        {wizardError ? <p role="alert" className="text-[var(--text-muted)]">{wizardError}</p> : null}
-+        <div className="flex gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => void createWithSlots()}>{zh ? '创建' : 'Create'}</button><button type="button" className={button} onClick={() => setWizard(undefined)}>{zh ? '取消' : 'Cancel'}</button></div>
++      {pendingMotion.length > 0 ? <section aria-label={zh ? '确认导入模板' : 'Confirm template import'} className={workflowPanel}>
++        <div className="flex flex-wrap items-center justify-between gap-3">
++          <div className="min-w-0 space-y-1">
++            <h3 className="text-sm font-semibold">{zh ? `导入 ${pendingMotion.length} 个 .motion 文件` : `Import ${pendingMotion.length} .motion file${pendingMotion.length === 1 ? '' : 's'}`}</h3>
++            <p className="text-xs text-[var(--text-muted)]">{zh ? '保留原文案和素材，仅加入「我的模板」。' : 'Keep original text and media and add to My templates only.'}</p>
++          </div>
++          {busy === 'import-motion' ? <p role="status" className="flex items-center gap-2 text-xs"><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{zh ? `正在导入 ${motionProgress} / ${pendingMotion.length}` : `Importing ${motionProgress} / ${pendingMotion.length}`}</p>
++            : <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => setPendingMotion([])}>{zh ? '取消' : 'Cancel'}</button><button type="button" className={primary} disabled={Boolean(busy)} onClick={() => void confirmMotion()}>{zh ? '确认导入' : 'Confirm import'}</button></div>}
++        </div>
++        <p className="break-words text-xs text-[var(--text-muted)]">{pendingMotion.slice(0, 3).map(file => file.name).join('、')}{pendingMotion.length > 3 ? ` (+${pendingMotion.length - 3})` : ''}</p>
++      </section> : null}
++      {motionResult ? <div className="space-y-1 text-xs text-[var(--text-muted)]">
++        <p role="status">{zh ? `已导入 ${motionResult.imported} 个模板${motionResult.failures.length ? `，${motionResult.failures.length} 个未确认导入` : ''}。` : `Imported ${motionResult.imported} template(s)${motionResult.failures.length ? `; ${motionResult.failures.length} not confirmed` : ''}.`}</p>
++        {motionResult.failures.length > 0 ? <ul className="max-h-32 list-disc overflow-y-auto break-words pl-5">{motionResult.failures.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
 +      </div> : null}
++      {wizard ? <section aria-label={zh ? '用模板创建项目' : 'Create a project from a template'} className={workflowPanel}>
++        <div className="flex flex-wrap items-center justify-between gap-3">
++          <div className="min-w-0 space-y-1">
++            <h3 ref={wizardHeading} tabIndex={-1} className="break-words text-sm font-semibold">{zh ? `用「${wizard.title}」创建` : `Create from “${wizard.title}”`}</h3>
++            <p className="text-xs text-[var(--text-muted)]">{zh ? `${wizard.scenes} 个场景${wizard.slots ? ` · ${wizard.slots} 个可替换槽位` : ''}` : `${wizard.scenes} scenes${wizard.slots ? ` · ${wizard.slots} replaceable slots` : ''}`}</p>
++          </div>
++          <div className="flex flex-wrap items-center gap-2">
++            {wizard.slots !== 0 ? <button type="button" className={button} aria-expanded={advanced} aria-controls="local-template-slots" disabled={Boolean(busy)} onClick={() => void toggleAdvanced()}><ChevronDown aria-hidden="true" size={13} className={advanced ? 'rotate-180' : ''} />{zh ? '高级设置' : 'Advanced settings'}</button> : null}
++            <button type="button" className={button} disabled={Boolean(busy)} onClick={() => setWizard(undefined)}>{zh ? '取消' : 'Cancel'}</button>
++            <button type="button" className={advanced && hasEdits ? button : primary} disabled={Boolean(busy)} onClick={() => void createWithSlots(false)}>{zh ? '使用默认创建' : 'Create with defaults'}</button>
++            {advanced && hasEdits ? <button type="button" className={primary} disabled={Boolean(busy)} onClick={() => void createWithSlots(true)}>{zh ? '应用替换并创建' : 'Apply changes and create'}</button> : null}
++          </div>
++        </div>
++        {advanced ? <div id="local-template-slots" className="min-w-0 space-y-2 border-t border-[var(--border)] pt-3 text-xs">
++          {!slotRecipe ? <p role="status">{zh ? '正在读取槽位…' : 'Loading slots…'}</p> : slots.length === 0 ? <p>{zh ? '该模板没有可替换槽位。' : 'This template has no replaceable slots.'}</p> : <>
++            <div className="flex flex-wrap items-center justify-between gap-2">
++              <select aria-label={zh ? '筛选场景' : 'Filter scenes'} className={`${field} w-auto max-w-full`} value={slotScene} onChange={event => { setSlotScene(event.target.value); changeSlotPage(0); }}>
++                <option value="">{zh ? '全部场景' : 'All scenes'}</option>
++                {slotRecipe.scenes.filter(scene => slots.some(slot => slot.sceneId === scene.id)).map(scene => <option key={scene.id} value={scene.id}>{scene.title || scene.id}</option>)}
++                {slots.some(slot => !slot.sceneId) ? <option value=":shared">{zh ? '通用槽位' : 'Shared slots'}</option> : null}
++              </select>
++              <div className="flex flex-wrap items-center gap-2">
++                <span role="status" className="tabular-nums text-[var(--text-muted)]">{slotPage * slotPageSize + 1}–{Math.min((slotPage + 1) * slotPageSize, visibleSlots.length)} / {visibleSlots.length}</span>
++                {slotPages > 1 ? <><button type="button" className={button} disabled={slotPage === 0} onClick={() => changeSlotPage(slotPage - 1)}>{zh ? '上一页' : 'Previous'}</button><button type="button" className={button} disabled={slotPage + 1 >= slotPages} onClick={() => changeSlotPage(slotPage + 1)}>{zh ? '下一页' : 'Next'}</button></> : null}
++              </div>
++            </div>
++            <div ref={slotScroll} tabIndex={0} role="region" aria-label={zh ? '可替换槽位' : 'Replaceable slots'} className="max-h-[min(38vh,22rem)] overflow-y-auto overscroll-contain">
++              <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2">
++                {visibleSlots.slice(slotPage * slotPageSize, (slotPage + 1) * slotPageSize).map(slot => {
++                  const kind = zh ? { text: '文案', image: '图片', video: '视频', audio: '音频' }[slot.kind] : slot.kind;
++                  const scene = slotScene ? '' : slotRecipe.scenes.find(scene => scene.id === slot.sceneId)?.title;
++                  return <div key={slot.id} className="min-w-0 rounded-md border border-[var(--border)] p-2.5">
++                    <label className="block min-w-0 space-y-1.5">
++                      <span className="flex items-start justify-between gap-2"><span className="min-w-0 break-words font-medium">{slot.label || slot.id}{slot.required ? ' *' : ''}</span><span className="shrink-0 text-[var(--text-muted)]">{kind}</span></span>
++                      {scene ? <span className="block truncate text-[var(--text-muted)]">{scene}</span> : null}
++                      {slot.kind === 'text'
++                        ? <input className={field} disabled={Boolean(busy)} maxLength={120} value={values[slot.id] ?? ''} onChange={event => { const value = event.currentTarget.value; setValues(previous => ({ ...previous, [slot.id]: value })); }} placeholder={zh ? '留空保留原文案' : 'Leave blank to keep original text'} />
++                        : <input className="block w-full min-w-0 text-xs" type="file" disabled={Boolean(busy)} accept={`${slot.kind}/*`} onChange={event => { const file = event.currentTarget.files?.[0]; if (file) setFiles(previous => ({ ...previous, [slot.id]: file })); event.currentTarget.value = ''; }} />}
++                    </label>
++                    {files[slot.id] ? <div className="mt-1.5 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-[var(--text-muted)]">{files[slot.id]?.name}</span><button type="button" className={button} disabled={Boolean(busy)} onClick={() => setFiles(previous => ({ ...previous, [slot.id]: undefined }))}>{zh ? '移除替换' : 'Remove replacement'}</button></div> : null}
++                  </div>;
++                })}
++              </div>
++            </div>
++          </>}
++        </div> : null}
++        {wizardError ? <p role="alert" className="text-xs text-[var(--text-muted)]">{wizardError}</p> : null}
++      </section> : null}
 +      {notice ? <p role="status" className="text-xs text-[var(--text-muted)]">{notice}</p> : null}
-+      <p role="status" className="flex items-center gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
-+        {busy === 'import-motion' ? <><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{zh ? '正在解析并转换模板…' : 'Reading and converting the template…'}</> : motion}
-+      </p>
 +      
 +      {!visibleTemplates.length && !busy ? <div className="grid min-h-44 place-content-center gap-2 rounded-xl border border-dashed border-[var(--border)] text-center"><FolderOpen size={22} className="mx-auto text-[var(--text-muted)]" /><p className="text-sm font-medium">{zh ? (query.trim() ? '没有匹配的模板' : '还没有自己的模板') : (query.trim() ? 'No matching templates' : 'No saved templates yet')}</p><p className="text-xs text-[var(--text-muted)]">{zh ? '导入模板，或把已有项目保存为模板。' : 'Import a template or save one from a project.'}</p></div> : null}
 +       <div className={cardGrid}>{visibleTemplates.map(item => <article key={item.id} className="flex min-h-36 flex-col rounded-lg border border-[var(--border)] p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="flex items-center gap-2 truncate text-sm font-semibold">{item.title}{item.origin === 'motion' ? <span title={zh ? '导入自 .motion' : 'Imported from .motion'} className="rounded border border-[var(--border)] px-1 text-[10px] font-normal text-[var(--text-muted)]">{item.fidelity ?? '?'}{item.license ? ` · ${item.license}` : ''}</span> : null}</h3><p className="mt-1 text-xs text-[var(--text-muted)]">{item.canvas.w} × {item.canvas.h} · {item.scenes} {zh ? '镜' : 'scenes'} · {item.assets} {zh ? '资源' : 'assets'}</p></div><button type="button" aria-label={zh ? `删除 ${item.title}` : `Delete ${item.title}`} disabled={Boolean(busy)} onClick={() => void action(`delete-${item.id}`, async () => { await rpc('template:local-delete', { id: item.id }); await refresh(); })}><Trash2 size={14} /></button></div>
@@ -8557,6 +8779,31 @@ index 2b9d42b..d0d17d1 100644
    const ready = loadedUrl === src;
    return (
      <>
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectSources.tsx b/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
+index c8aa0d1..031fd08 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
+@@ -93,7 +93,7 @@ export function FolderBrowserDialog({
+   onPick,
+   onClose,
+ }: {
+-  mode: 'open' | 'locate';
++  mode: 'open' | 'existing' | 'locate';
+   title: string;
+   subtitle?: string;
+   /** `start`: the person chose to start a film in a folder without one */
+@@ -144,8 +144,9 @@ export function FolderBrowserDialog({
+   const action = mode === 'locate'
+     /* a typed path the browser cannot show (outside the home folder) is still used: the server checks it */
+     ? { label: t('projects.browse.useFolder'), disabled: here ? !here.project : !typed.trim(), start: false }
+-    : here && !here.project ? { label: t('projects.browse.startHere'), disabled: atHome, start: true } : { label: t('projects.browse.open'), disabled: !typed.trim() || atHome, start: false };
+-  const status = !here || atHome ? null : here.project ? t('projects.browse.isProject') : mode === 'locate' ? t('projects.browse.locateNotProject') : t('projects.browse.notProject');
++    : here && !here.project && mode === 'open' ? { label: t('projects.browse.startHere'), disabled: atHome, start: true }
++      : { label: t('projects.browse.open'), disabled: !typed.trim() || atHome || (mode === 'existing' && Boolean(here && !here.project)), start: false };
++  const status = !here || atHome ? null : here.project ? t('projects.browse.isProject') : mode !== 'open' ? t('projects.browse.locateNotProject') : t('projects.browse.notProject');
+   const place = (id: string) => t(`projects.browse.place.${id}`);
+   const lastName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+   const side = (active: boolean) => `flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
 diff --git a/packages/openfilm/studio/ui/src/components/ProjectStarts.tsx b/packages/openfilm/studio/ui/src/components/ProjectStarts.tsx
 index 2538671..d979c74 100644
 --- a/packages/openfilm/studio/ui/src/components/ProjectStarts.tsx
@@ -8609,8 +8856,22 @@ index 2538671..d979c74 100644
        </div>
      </section>
    );
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css b/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css
+index 6e42b37..fb63c6c 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css
++++ b/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css
+@@ -53,6 +53,9 @@
+ /* the steps back and on (components/SidePage SideSteps): right of the sidebar's button, or at the docked sidebar's top
+    right (placed where they are drawn) */
+ .steps { position: absolute; inset-block: 0; left: calc(var(--corner-inset) + 28px); display: flex; align-items: center; gap: 2px; }
++/* The DSH sidebar owns project navigation: reclaim precisely the absent button's seat. */
++.header[data-external-navigation]:not([data-sidebar-docked]) { --corner-width: calc(var(--corner-inset) + 54px); }
++.header[data-external-navigation] .steps { left: var(--corner-inset); }
+ /* as the corner's hole, over the docked sidebar's steps: the sidebar's top drags the window, they do not */
+ .stepsHole { position: absolute; inset-block: 0; width: 54px; pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
+ .sidebarDrag { position: absolute; inset: 0 0 auto; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
 diff --git a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
-index 47f246b..d61cbe3 100644
+index 47f246b..3b2b9d4 100644
 --- a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
 +++ b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
 @@ -26,10 +26,12 @@ import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder
@@ -8653,7 +8914,14 @@ index 47f246b..d61cbe3 100644
    React.useLayoutEffect(() => {
      if (!open || embedded) return;
      const previous = document.activeElement as HTMLElement | null;
-@@ -336,11 +349,11 @@ export function ProjectsPopover({
+@@ -330,17 +343,17 @@ export function ProjectsPopover({
+   const [pendingBatch, setPendingBatch] = React.useState<{ projectIds: string[]; folders: ProjectFolder[] } | null>(null);
+   const [busy, setBusy] = React.useState<'creating' | 'opening' | 'duplicating' | null>(null);
+   /* Studio's folder browser (no app to pick folders), "Get from GitHub", and a folder without a film to start one in */
+-  const [browser, setBrowser] = React.useState<{ mode: 'open' } | { mode: 'locate'; project: LibraryProject } | null>(null);
++  const [browser, setBrowser] = React.useState<{ mode: 'open' | 'existing' } | { mode: 'locate'; project: LibraryProject } | null>(null);
+   const [github, setGithub] = React.useState<{ url?: string; start?: boolean; title?: string } | null>(null);
+   const [askStart, setAskStart] = React.useState<string | null>(null);
    const close = React.useCallback(() => onClose?.(), [onClose]);
  
    React.useEffect(() => {
@@ -8667,7 +8935,41 @@ index 47f246b..d61cbe3 100644
  
    const go = (projectId: string, kind: 'creating' | 'opening') => {
      /* the project already open: nowhere to go, and an "Opening" that would never end */
-@@ -520,12 +533,24 @@ export function ProjectsPopover({
+@@ -436,9 +449,9 @@ export function ProjectsPopover({
+    */
+   async function openFolder(path?: string) {
+     if (!path && !studioHost?.folders) { setBrowser({ mode: 'open' }); return; }
+-    const folder = path ?? await studioHost?.folders?.pick();
+-    if (!folder) return;
+     try {
++      const folder = path ?? await studioHost?.folders?.pick();
++      if (!folder) return;
+       await openPicked(folder, false);
+     } catch (e) {
+       lib.flash(t('projects.openFolderFailed').replace('{error}', message(e)));
+@@ -449,14 +462,19 @@ export function ProjectsPopover({
+    * A folder picked: opened when it is a project already (src/project-folder.mjs); one that is not is asked about first
+    * (`start`: the person already chose to make it one). Throws what to say.
+    */
+-  async function openPicked(folder: string, start: boolean) {
++  async function openPicked(folder: string, start: boolean, existingOnly = false) {
+     let project: { id: string };
+     setBusy('opening');
+     try {
+       project = start ? await api.openFolder(folder) : await sourcesApi.openExisting(folder);
+     } catch (e) {
+       setBusy(null);
+-      if (e instanceof SourceError && e.code === 'not-project') { setAskStart(folder); return; }
++      if (e instanceof SourceError && e.code === 'not-project') {
++        if (existingOnly) throw new Error(t('projects.browse.locateNotProject'));
++        setBrowser(null);
++        setAskStart(folder);
++        return;
++      }
+       if (e instanceof SourceError && e.code === 'not-found') throw new Error(t('projects.browse.error.notFound'));
+       throw e;
+     }
+@@ -520,12 +538,30 @@ export function ProjectsPopover({
    const framed = (node: React.ReactNode) => !embedded ? node : (
      <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
    );
@@ -8683,7 +8985,13 @@ index 47f246b..d61cbe3 100644
    const content = (
      <>
 +      {open && templateFolder !== undefined ? <TemplateStartDialog onClose={() => setTemplateFolder(undefined)}
-+        onOpenFolder={() => void openFolder()} onOpenRepository={() => setGithub({})} onCreated={id => {
++        onOpenFolder={() => setBrowser({ mode: 'existing' })} onOpenRepository={() => setGithub({})}
++        existingProjects={lib.projects.filter(project => !project.missing)}
++        onOpenExisting={async id => {
++          const { project } = await within(api.opened(id), LIST_WAIT_MS);
++          if (!project || project.missing) throw new Error('PROJECT_UNAVAILABLE');
++          go(id, 'opening');
++        }} onCreated={id => {
 +        if (!templateFolder) { go(id, 'creating'); return; }
 +        setBusy('creating');
 +        void folderApi.move(id, templateFolder).catch(() => {
@@ -8693,7 +9001,7 @@ index 47f246b..d61cbe3 100644
        {!embedded && <div className="fixed inset-0 z-[10040] bg-black/60" onMouseDown={close} />}
        <div
          role={embedded ? 'region' : 'dialog'}
-@@ -554,14 +579,16 @@ export function ProjectsPopover({
+@@ -554,14 +590,16 @@ export function ProjectsPopover({
                  </span>
                </header>}
                {lib.loaded ? (
@@ -8712,7 +9020,7 @@ index 47f246b..d61cbe3 100644
                  onOpenFolder={() => void openFolder()}
                  onGetFromGitHub={() => setGithub({})}
                  onLocate={(project) => void locate(project)}
-@@ -598,6 +625,7 @@ export function ProjectsPopover({
+@@ -598,6 +636,7 @@ export function ProjectsPopover({
                  onMoveToFolder={lib.moveProject}
                  onMoveFolder={lib.moveFolder}
                />
@@ -8720,6 +9028,15 @@ index 47f246b..d61cbe3 100644
                ) : view !== 'projects' ? null : <>{embedded ? (
                  /* the page's head while the projects are read (they draw it once they are) */
  <>
+@@ -662,7 +701,7 @@ export function ProjectsPopover({
+           mode={browser.mode}
+           title={browser.mode === 'locate' ? t('projects.locateTitle').replace('{name}', browser.project.name) : t('projects.browse.title')}
+           subtitle={browser.mode === 'locate' ? browser.project.path : undefined}
+-          onPick={(path, start) => (browser.mode === 'locate' ? locateTo(browser.project, path) : openPicked(path, start))}
++          onPick={(path, start) => (browser.mode === 'locate' ? locateTo(browser.project, path) : openPicked(path, start && browser.mode === 'open', browser.mode === 'existing'))}
+           onClose={() => setBrowser(null)}
+         />
+       ) : null}
 diff --git a/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx b/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
 index ca59f44..b5aa165 100644
 --- a/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
@@ -8798,7 +9115,7 @@ index f2fb5a4..ad2e195 100644
            </div>
            {inPage ? null : <footer className={styles.status} aria-live="polite">
 diff --git a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
-index c15e1e5..b6dc6df 100644
+index c15e1e5..fcf0178 100644
 --- a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
 +++ b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
 @@ -37,7 +37,7 @@ export function SearchPalette({ open, projectId, onClose, onOpenProject, onOpenC
@@ -8810,7 +9127,7 @@ index c15e1e5..b6dc6df 100644
    onNewProject: () => void;
    onPage: (page: SidePage) => void;
  }) {
-@@ -106,7 +106,7 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
+@@ -106,10 +106,10 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
      run: () => close(() => onOpenProject(p.id)),
    }));
    const actionLines: Line[] = ([
@@ -8818,13 +9135,17 @@ index c15e1e5..b6dc6df 100644
 +    ...(onNewChat ? [{ key: 'new-chat', kind: 'actions' as const, icon: <Plus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) }] : []),
      { key: 'new-project', kind: 'actions', icon: <FolderPlus size={16} strokeWidth={1.7} />, label: t('searchPalette.newProject'), run: () => close(onNewProject) },
      { key: 'page-projects', kind: 'actions', icon: <Folders size={16} strokeWidth={1.7} />, label: t('projects.sideProjects'), run: () => close(() => onPage('projects')) },
-     { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
+-    { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
++    ...(!studioHost?.no996 ? [{ key: 'page-community', kind: 'actions' as const, icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) }] : []),
+     { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },
+   ] satisfies Line[]).filter(line => matches(line.label));
+   const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;
 diff --git a/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
 new file mode 100644
-index 0000000..f6e33ab
+index 0000000..03fcf4f
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,313 @@
 +import * as React from 'react';
 +import { createPortal } from 'react-dom';
 +import { openProject } from '@/lib/navigate';
@@ -9032,9 +9353,11 @@ index 0000000..f6e33ab
 +
 +type Result = { projectId?: string; errorCode?: string; warnings?: string[] };
 +
-+export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenRepository }: {
++export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenRepository, existingProjects, onOpenExisting }: {
 +  onClose: () => void; onCreated?: (projectId: string) => void;
 +  onOpenFolder: () => void; onOpenRepository: () => void;
++  existingProjects: ReadonlyArray<{ id: string; name: string }>;
++  onOpenExisting: (id: string) => Promise<void>;
 +}) {
 +  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
 +  const [libraryBusy, setLibraryBusy] = React.useState(false);
@@ -9072,7 +9395,28 @@ index 0000000..f6e33ab
 +      setBusy(false);
 +    }
 +  }
-+  const finish = (id: string) => { onClose(); onCreated(id); };
++  const leave = (next: () => void) => {
++    // Release the browser's modal top layer before handing focus to a sibling dialog.
++    dialog.current?.close();
++    onClose();
++    next();
++  };
++  const finish = (id: string) => leave(() => onCreated(id));
++  async function openRegistered(id: string) {
++    if (submitting.current) return;
++    submitting.current = true;
++    setBusy(true);
++    setNotice('');
++    try {
++      await onOpenExisting(id);
++      leave(() => {});
++    } catch {
++      setNotice(zh ? '无法打开该项目。请确认原项目文件夹仍在，再重试。' : 'Could not open this project. Check that its original folder still exists.');
++    } finally {
++      submitting.current = false;
++      setBusy(false);
++    }
++  }
 +  const start = (id?: string, ratio?: CreationRatio) => {
 +    if (submitting.current) return;
 +    if (!id) setPendingBlank(ratio ?? null);
@@ -9098,8 +9442,16 @@ index 0000000..f6e33ab
 +              builtin={<No996Templates busy={busy} pendingBlank={pendingBlank} onCreate={start} onBlank={ratio => start(undefined, ratio)} onSpoken={input => create('template:create-spoken', input)} />}
 +              importProject={<div className="space-y-3">
 +                <p className="text-sm text-[var(--text-muted)]">{zh ? '打开已有项目继续剪辑，不会用模板覆盖原项目。' : 'Open an existing project without applying a template to it.'}</p>
-+                <button type="button" className={nav} onClick={() => { onClose(); onOpenFolder(); }}>{zh ? '打开本地项目文件夹' : 'Open local project folder'}</button>
-+                <button type="button" className={nav} onClick={() => { onClose(); onOpenRepository(); }}>{zh ? '从 GitHub 打开' : 'Open from GitHub'}</button>
++                {existingProjects.length > 0 && <ul className="grid max-h-56 gap-1 overflow-y-auto" aria-label={zh ? '已登记项目' : 'Registered projects'}>
++                  {existingProjects.map(project => <li key={project.id}>
++                    <button type="button" className={`${nav} w-full truncate text-left`} title={project.name} onClick={() => void openRegistered(project.id)}>{project.name}</button>
++                  </li>)}
++                </ul>}
++                <div className="flex flex-wrap gap-2">
++                  <button type="button" className={nav} onClick={() => leave(onOpenFolder)}>{zh ? '打开本地项目文件夹' : 'Open local project folder'}</button>
++                  <button type="button" className={nav} onClick={() => leave(onOpenRepository)}>{zh ? '从 GitHub 导入项目副本' : 'Import a project copy from GitHub'}</button>
++                </div>
++                <p className="text-xs text-[var(--text-muted)]">{zh ? 'GitHub 需要含 OpenFilm 项目的仓库或子目录链接，不是模板目录。若下载了 .motion，请到「我的模板」导入。' : 'GitHub requires a repository or subfolder with an OpenFilm project. For a downloaded .motion file, use My Templates.'}</p>
 +              </div>} />
 +          </fieldset>
 +        </div>
@@ -9200,10 +9552,10 @@ index 0000000..bc032e7
 \ No newline at end of file
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..ee0b296
+index 0000000..ddb1c4b
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,828 @@
+@@ -0,0 +1,847 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -9419,9 +9771,13 @@ index 0000000..ee0b296
 +export function WorkbenchAccountControls({
 +  className = '',
 +  onSettings,
++  chromeInbox = false,
++  controlsHidden = false,
 +}: {
 +  className?: string;
 +  onSettings?: (section: SettingsSection) => void;
++  chromeInbox?: boolean;
++  controlsHidden?: boolean;
 +}) {
 +  const t = useT();
 +  const language = useLanguage();
@@ -9468,6 +9824,21 @@ index 0000000..ee0b296
 +  const isFormal = Boolean(status?.loggedIn && !status?.guest && !status?.dev);
 +  const available = wallet?.available_points ?? status?.credits ?? null;
 +  const hasPeriod = typeof wallet?.period_points_balance === 'number';
++  React.useEffect(() => {
++    if (!chromeInbox) return;
++    window.dispatchEvent(new CustomEvent('no996:workbench-summary', { detail: { points: name ? available : null } }));
++  }, [chromeInbox, name, available]);
++  React.useEffect(() => {
++    if (!chromeInbox) return;
++    const receive = (event: Event) => {
++      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
++      if (action === 'account') setOpen(true);
++      if (action === 'reload') setReloadOpen(true);
++      if (action === 'diagnostics') window.dispatchEvent(new CustomEvent('no996:open-diagnostics', { detail: { traceId: '' } }));
++    };
++    window.addEventListener('no996:chrome-command', receive);
++    return () => window.removeEventListener('no996:chrome-command', receive);
++  }, [chromeInbox]);
 +
 +  const refreshStatus = React.useCallback(() => {
 +    void hostRpc<AuthStatus>('auth:status', {})
@@ -9624,17 +9995,17 @@ index 0000000..ee0b296
 +
 +  return (
 +    <div className={`pointer-events-auto flex min-w-0 items-center gap-1 ${className}`} data-workbench-account="" data-no996-account="topbar">
-+      {name ? (
++      {!controlsHidden && <>{name ? (
 +        <button
 +          type="button"
 +          aria-haspopup="dialog"
 +          aria-expanded={open}
-+          aria-label={`${language === 'zh-CN' ? '我的工作台' : 'My workbench'} · ${name}`}
++          aria-label={`${language === 'zh-CN' ? '创作账号' : 'Creator account'} · ${name}`}
 +          title={typeof available === 'number' ? fill(t('workbench.accountPointsTitle'), { name, points: formatPoints(available, language) }) : name}
 +          onClick={() => setOpen(true)}
 +          className="flex h-[26px] max-w-[11rem] min-w-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-field)] px-2 text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
 +        >
-+          <span className="min-w-0 truncate">{language === 'zh-CN' ? '我的工作台' : 'My workbench'}</span>
++          <span className="min-w-0 truncate">{language === 'zh-CN' ? '创作账号' : 'Creator account'}</span>
 +          {typeof available === 'number' ? (
 +            <span className="shrink-0 tabular-nums text-[11px] text-[var(--text-muted)]">{formatPoints(available)}</span>
 +          ) : null}
@@ -9665,7 +10036,7 @@ index 0000000..ee0b296
 +          <RefreshCw size={14} strokeWidth={1.9} />
 +        </button>
 +      </Tooltip>
-+      </div>
++      </div></>}
 +      <ConfirmDialog open={reloadOpen} initialFocus="cancel"
 +        title={language === 'zh-CN' ? '重新加载剪辑台？' : 'Reload the editor?'}
 +        description={language === 'zh-CN' ? '只刷新剪辑台，不会退出 DSH 或重启后台服务。未保存的更改可能丢失，请先保存。' : 'Only the editor will reload. DSH and its background service will stay running. Save your work first to avoid losing unsaved changes.'}
@@ -10782,7 +11153,7 @@ index af7c66a..b2d522d 100644
    );
  }
 diff --git a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
-index 1253d58..b57ac9f 100644
+index 1253d58..bf90f57 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 @@ -6,21 +6,23 @@
@@ -10807,10 +11178,11 @@ index 1253d58..b57ac9f 100644
  import { ModelsSection } from './ModelsSection';
  import { SettingsSelect } from './SettingsSelect';
 -import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
+-import { useThemeMode, type ThemeMode } from './theme';
+-import { AccountGroup } from './AccountGroup';
 +import { PRODUCT_NAME, PRODUCT_NAME_ZH } from '../../../../../../shared/src/no996-brand';
 +import { SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
- import { useThemeMode, type ThemeMode } from './theme';
--import { AccountGroup } from './AccountGroup';
++import { useEmbeddedTheme, useThemeMode, type ThemeMode } from './theme';
 +import { WorkbenchAccountSummary } from '../WorkbenchAccount';
 +import { No996BrandSettings } from '../No996Brand';
 +import { ExtensionsSection } from './ExtensionsSection';
@@ -10946,7 +11318,7 @@ index 1253d58..b57ac9f 100644
          </>
        )}>
        {/* one column in the middle of whatever room the window gives */}
-@@ -132,23 +166,81 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+@@ -132,28 +166,87 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
              {t('settings.storage.group')}
            </span>
          ) : showing ? nameOf(showing) : undefined}>
@@ -10998,6 +11370,7 @@ index 1253d58..b57ac9f 100644
 +function GeneralSection({ onStorage, onClose }: { onStorage: () => void; onClose: () => void }) {
    const t = useT();
    const [mode, setMode] = useThemeMode();
++  const embeddedTheme = useEmbeddedTheme();
    const [language, setLanguage] = useLanguageChoice();
 +  const [showBrand, setShowBrand] = React.useState(false);
 +  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
@@ -11032,7 +11405,14 @@ index 1253d58..b57ac9f 100644
        <SettingsGroup title={t('settings.appearance.group')}>
          <SettingsItem
            title={t('settings.appearance.theme')}
-@@ -183,12 +275,30 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+-          description={t('settings.appearance.themeHint')}
+-          control={(
++          description={embeddedTheme ? (zh ? '嵌入模式跟随 DSH 外观；切回沉浸模式会恢复剪辑台原有设置。' : 'Embedded mode follows DSH. Immersive mode restores your Studio theme.') : t('settings.appearance.themeHint')}
++          control={embeddedTheme ? <span className="text-xs text-[var(--text-muted)]">{zh ? '跟随 DSH' : 'Follow DSH'}</span> : (
+             <SettingsSegmented<ThemeMode>
+               label={t('settings.appearance.theme')}
+               value={mode}
+@@ -183,12 +276,30 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
            )}
          />
        </SettingsGroup>
@@ -11064,7 +11444,7 @@ index 1253d58..b57ac9f 100644
      </SettingsPage>
    );
  }
-@@ -216,148 +326,25 @@ function NotificationsGroup() {
+@@ -216,148 +327,25 @@ function NotificationsGroup() {
  }
  
  /**
@@ -11220,7 +11600,7 @@ index 1253d58..b57ac9f 100644
  
  /**
   * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
-@@ -367,6 +354,7 @@ function AppAboutGroup() {
+@@ -367,6 +355,7 @@ function AppAboutGroup() {
  function DeveloperSection() {
    const t = useT();
    const developer = studioHost?.developer;
@@ -11228,7 +11608,7 @@ index 1253d58..b57ac9f 100644
    const [prefs, setPrefs] = React.useState<HostDeveloper | null>(null);
    React.useEffect(() => {
      if (!developer) return undefined;
-@@ -380,6 +368,9 @@ function DeveloperSection() {
+@@ -380,6 +369,9 @@ function DeveloperSection() {
    return (
      <SettingsPage note={t('settings.developer.intro')}>
        <DiagnosticsGroup />
@@ -11306,6 +11686,39 @@ index 5b5f464..b29a7de 100644
                  </StorageRow>
                );
              })}
+diff --git a/packages/openfilm/studio/ui/src/components/settings/theme.ts b/packages/openfilm/studio/ui/src/components/settings/theme.ts
+index 1ef7de6..6067498 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/theme.ts
++++ b/packages/openfilm/studio/ui/src/components/settings/theme.ts
+@@ -17,8 +17,18 @@ function saved(): ThemeMode {
+   } catch { return 'dark'; }
+ }
+ 
++const hostTheme = () => (window as Window & { __no996HostTheme?: 'dark' | 'light' | null }).__no996HostTheme ?? null;
++const subscribeHost = (listener: () => void) => {
++  window.addEventListener('no996:host-theme', listener);
++  return () => window.removeEventListener('no996:host-theme', listener);
++};
++
++export function useEmbeddedTheme() {
++  return React.useSyncExternalStore(subscribeHost, hostTheme, () => null);
++}
++
+ function apply(mode: ThemeMode) {
+-  document.documentElement.dataset.theme = mode === 'system' ? (dark().matches ? 'dark' : 'light') : mode;
++  document.documentElement.dataset.theme = hostTheme() ?? (mode === 'system' ? (dark().matches ? 'dark' : 'light') : mode);
+ }
+ 
+ const listeners = new Set<() => void>();
+@@ -27,6 +37,8 @@ const listeners = new Set<() => void>();
+ if (typeof window !== 'undefined') dark().addEventListener('change', () => { if (saved() === 'system') apply('system'); });
+ /* a theme chosen in another of Studio's pages (another tab of the app, another window) is this one's too */
+ if (typeof window !== 'undefined') {
++  subscribeHost(() => apply(saved()));
++  if (hostTheme()) apply(saved());
+   window.addEventListener('storage', (event) => {
+     if (event.key !== KEY) return;
+     apply(saved());
 diff --git a/packages/openfilm/studio/ui/src/components/settings/use-settings.ts b/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
 index ba66fed..1a7e4b5 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
@@ -11935,7 +12348,7 @@ index 2a58f0d..6313acc 100644
      storage: {
        savedFolder: "소재 라이브러리 위치",
 diff --git a/packages/openfilm/studio/ui/src/i18n/zh-CN.ts b/packages/openfilm/studio/ui/src/i18n/zh-CN.ts
-index 7520cdc..e182bd3 100644
+index 7520cdc..b96af56 100644
 --- a/packages/openfilm/studio/ui/src/i18n/zh-CN.ts
 +++ b/packages/openfilm/studio/ui/src/i18n/zh-CN.ts
 @@ -23,7 +23,7 @@ export const zhCN: Words = {
@@ -11978,7 +12391,7 @@ index 7520cdc..e182bd3 100644
        group: '通知',
        turns: '智能体做完时提醒',
 -      turnsHint: 'OpenFilm 不在前台时，一轮做完、出错中断、或在等你回答，都会发系统通知。点通知回到那个项目。',
-+      turnsHint: '不加班工作台不在前台时，一轮做完、出错中断、或在等你回答，都会发系统通知。点通知回到那个项目。',
++      turnsHint: '视频创作台不在前台时，一轮做完、出错中断、或在等你回答，都会发系统通知。点通知回到那个项目。',
      },
      account: {
        group: '账号',
@@ -12003,7 +12416,7 @@ index 7520cdc..e182bd3 100644
        languageSystem: '跟随系统',
        themeHint: '浅色、深色，或跟随系统。',
 -      languageHint: 'OpenFilm 界面使用的语言。',
-+      languageHint: '不加班工作台 界面使用的语言。',
++      languageHint: '视频创作台 界面使用的语言。',
      },
      storage: {
        savedFolder: "素材库位置",
@@ -12274,10 +12687,10 @@ index d645d38..2814f34 100644
     * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
     * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside
 diff --git a/packages/openfilm/studio/ui/src/lib/hover-open.ts b/packages/openfilm/studio/ui/src/lib/hover-open.ts
-index f1e86ab..0ac6ee9 100644
+index f1e86ab..6833a32 100644
 --- a/packages/openfilm/studio/ui/src/lib/hover-open.ts
 +++ b/packages/openfilm/studio/ui/src/lib/hover-open.ts
-@@ -6,15 +6,22 @@ export const PROJECT_SIDEBAR_WIDTH = 224;
+@@ -6,15 +6,30 @@ export const PROJECT_SIDEBAR_WIDTH = 224;
  const OPEN_MS = 120;
  /* the sidebar docked or put away, for every project's page of the window (each tab is a page of its own) */
  const DOCKED_KEY = 'openfilm.project-sidebar.docked';
@@ -12290,7 +12703,15 @@ index f1e86ab..0ac6ee9 100644
  const CLOSE_MS = 220;
  
 -export function useHoverOpen() {
++const subscribeExternalNavigation = (listener: () => void) => {
++  window.addEventListener('no996:sidebar-state', listener);
++  return () => window.removeEventListener('no996:sidebar-state', listener);
++};
++const externalNavigation = () => (window as Window & { __no996ExternalNavigation?: boolean }).__no996ExternalNavigation === true;
++
 +export function useHoverOpen(opts?: { disabled?: boolean }) {
++  const hostNavigation = React.useSyncExternalStore(subscribeExternalNavigation, externalNavigation, () => false);
++  const external = opts?.disabled === true && hostNavigation;
 +  const disabled = opts?.disabled === true;
    const corner = React.useRef<HTMLDivElement>(null);
    const trigger = React.useRef<HTMLButtonElement>(null);
@@ -12303,7 +12724,20 @@ index f1e86ab..0ac6ee9 100644
    /* docked or put away in another project's page: the same here */
    React.useEffect(() => {
      const sync = (event: StorageEvent) => {
-@@ -43,6 +50,7 @@ export function useHoverOpen() {
+@@ -24,8 +39,10 @@ export function useHoverOpen() {
+     window.addEventListener('storage', sync);
+     return () => window.removeEventListener('storage', sync);
+   }, []);
+-  const open = mode !== null;
+-  const docked = mode === 'docked';
++  // Layout consumers see zero sidebar width without modifying the saved dock
++  // preference. Leaving the embedded surface therefore restores native mode.
++  const open = !external && mode !== null;
++  const docked = !external && mode === 'docked';
+   const timer = React.useRef<number | null>(null);
+   const hoverSuppressed = React.useRef(false);
+   const clear = React.useCallback(() => {
+@@ -43,6 +60,7 @@ export function useHoverOpen() {
      setMode(previous => previous === 'preview' ? null : previous);
    }, [clear]);
    const showPreview = () => {
@@ -12311,7 +12745,7 @@ index f1e86ab..0ac6ee9 100644
      clear();
      setMode(previous => previous ?? 'preview');
    };
-@@ -55,6 +63,7 @@ export function useHoverOpen() {
+@@ -55,6 +73,7 @@ export function useHoverOpen() {
      }
    };
    const hover = (event: React.PointerEvent) => {
@@ -12319,6 +12753,13 @@ index f1e86ab..0ac6ee9 100644
      if (event.pointerType !== 'mouse' || event.buttons || open || hoverSuppressed.current || timer.current !== null) return;
      timer.current = window.setTimeout(() => {
        timer.current = null;
+@@ -120,5 +139,5 @@ export function useHoverOpen() {
+       window.removeEventListener('blur', dismissPreview);
+     };
+   }, [open, docked, clear, dismiss, dismissPreview]);
+-  return { open, docked, corner, trigger, drawer, hover, leaveCorner, showPreview, toggle, dismissPreview, focusFirst };
++  return { open, docked, external, corner, trigger, drawer, hover, leaveCorner, showPreview, toggle, dismissPreview, focusFirst };
+ }
 diff --git a/packages/openfilm/studio/ui/src/lib/navigate.ts b/packages/openfilm/studio/ui/src/lib/navigate.ts
 index 3b2c70b..024066f 100644
 --- a/packages/openfilm/studio/ui/src/lib/navigate.ts
@@ -12583,6 +13024,39 @@ index e17d80f..3ffd870 100644
    if (!studioHost) { desktopOffer?.(); return; }
    set({ open: true, line: how.line ? named(how.line) : how.page ? state.line : FIRST_LINE, page: how.page ?? null, ...(how.query ? { query: how.query } : {}), sub: how.sub ?? null });
  }
+diff --git a/packages/openfilm/studio/ui/src/lib/project-sources.ts b/packages/openfilm/studio/ui/src/lib/project-sources.ts
+index fefa2d7..ab73cd3 100644
+--- a/packages/openfilm/studio/ui/src/lib/project-sources.ts
++++ b/packages/openfilm/studio/ui/src/lib/project-sources.ts
+@@ -216,12 +216,24 @@ export interface SkillVersions {
+ /** One that updated by itself: to which version, what changed, when. */
+ export interface SelfUpdate { uid: string; version: string; notes?: string; at: string }
+ 
++function checkedFetchJob(job: FetchJob | undefined, expectedId?: string): FetchJob {
++  if (typeof job?.id !== 'string' || !job.id || (expectedId && job.id !== expectedId)
++    || !['running', 'failed', 'done'].includes(job.state)
++    || (job.state === 'done' && !/^[A-Za-z0-9_-]{6,40}$/.test(job.project?.id ?? ''))) {
++    throw new SourceError('Studio returned an invalid import status.', 502, 'lost');
++  }
++  return job;
++}
++
+ export const sourcesApi = {
+-  browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
++  browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`, 'GET', undefined, 8_000),
+   /** opens the folder only when it holds a film: else a SourceError with code 'not-a-project' (or 'not-found') */
+-  openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }).then((r) => r.project),
+-  startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }).then((r) => r.job),
+-  fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
++  openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }, 10_000).then(({ project }) => {
++    if (!/^[A-Za-z0-9_-]{6,40}$/.test(project?.id ?? '')) throw new SourceError('Studio did not return a project to open.', 502, null);
++    return project;
++  }),
++  startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }, 10_000).then((r) => checkedFetchJob(r.job)),
++  fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`, 'GET', undefined, 5_000).then((r) => checkedFetchJob(r.job, id)),
+   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
+   news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
+   examples: () => call<{ examples: Example[] }>('examples').then((r) => (seen.examples = r.examples), () => seen.examples ?? []),
 diff --git a/packages/openfilm/studio/ui/src/lib/providers.ts b/packages/openfilm/studio/ui/src/lib/providers.ts
 index 1c8899b..146ce5d 100644
 --- a/packages/openfilm/studio/ui/src/lib/providers.ts
@@ -12822,7 +13296,7 @@ index b6bab81..3788e25 100644
        <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
        <div className="fixed"><Toast toast={toast.current} /></div>
 diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
-index 0af767c..c3a0b9e 100644
+index 0af767c..7ba5538 100644
 --- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 @@ -1,3 +1,4 @@
@@ -12835,7 +13309,7 @@ index 0af767c..c3a0b9e 100644
  import * as React from 'react';
  import { createPortal } from 'react-dom';
 -import { MonitorDown, Puzzle, Settings } from 'lucide-react';
-+import { CopyPlus, MonitorDown, Puzzle, Settings } from 'lucide-react';
++import { CopyPlus, FolderPlus, MonitorDown, Puzzle, Settings } from 'lucide-react';
  import { api, type ProjectRead } from '@/api';
  import { useT } from '@/i18n';
  import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -12913,9 +13387,14 @@ index 0af767c..c3a0b9e 100644
      <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
    </>;
    if (navigation) {
-@@ -192,11 +215,12 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+@@ -191,12 +214,17 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+         {nowShown && <DesktopWorkbenchTabs key={`${projectId}:${frame.conversation ?? ''}`} projectId={projectId} conversation={frame.conversation} now={nowShown} initialWorkbench={frame.initialWorkbench} plugins={benchPlugins}
            onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
            onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
++        {isNo996 && <Tooltip label={t('projects.newProject')} side="bottom">
++          <button type="button" data-no996-new-project aria-label={t('projects.newProject')} aria-haspopup="dialog"
++            disabled={layoutEditing} onClick={frame.requestProjectCreation} className={TOP_BTN}><FolderPlus size={16} aria-hidden /></button>
++        </Tooltip>}
          <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
 +          {saveTemplateButton}
            {fullscreenButton}
@@ -12927,7 +13406,7 @@ index 0af767c..c3a0b9e 100644
          </div>
        </DesktopHeader>
        {dialogs}
-@@ -228,24 +252,18 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+@@ -228,24 +256,18 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
        </div>
        <div className="min-w-0 flex-1" />
        <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
@@ -12957,7 +13436,7 @@ index 0af767c..c3a0b9e 100644
        </div>
        <div aria-hidden className="shrink-0 self-stretch" style={{ width: 'var(--titlebar-right-x)' }} />
      </div>
-@@ -281,7 +299,7 @@ type ProjectFrameState = ReturnType<typeof useProjectFrame>;
+@@ -281,7 +303,7 @@ type ProjectFrameState = ReturnType<typeof useProjectFrame>;
   * home with no project open (shell/desktop-home: no project, no chat, the projects shown).
   */
  export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar' | 'workspaceLeft' | 'layoutEditing' | 'projectsOpen' | 'setProjectsOpen'
@@ -12966,7 +13445,16 @@ index 0af767c..c3a0b9e 100644
    chat?: Pick<NonNullable<ProjectFrameState['chat']>, 'open'> | null | undefined;
    editorHidden?: boolean;
    freeGeometry: ProjectFrameState['freeGeometry'] | null;
-@@ -370,12 +388,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+@@ -307,7 +329,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+   const t = useT();
+   const { projectSidebar: sidebar, workspaceLeft } = frame;
+   const id = React.useId();
+-  const { open, docked, dismissPreview } = sidebar;
++  const { open, docked, external, dismissPreview } = sidebar;
+   const chatOpen = Boolean(frame.chat?.open);
+ 
+   /* The sidebar's pages, right of it in place of the chat and the editor: the projects or the Community, one at a time. */
+@@ -370,12 +392,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
      if (!home && page === null && frame.projectId && session !== undefined) sideHistory.here({ page: 'chat', project: frame.projectId, session });
    }, [home, page, frame.projectId, session]);
    /* the person's Community page read as the window opens: it is there at once when they open it */
@@ -12981,7 +13469,7 @@ index 0af767c..c3a0b9e 100644
    React.useEffect(() => {
      const press = (event: KeyboardEvent) => {
        if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing) return;
-@@ -390,6 +408,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+@@ -390,6 +412,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
      return () => window.removeEventListener('keydown', press);
    }, []);
    const newProject = async () => {
@@ -12989,7 +13477,7 @@ index 0af767c..c3a0b9e 100644
      try {
        const project = await api.newProject(t('project.untitled'));
        showPage(null);
-@@ -401,6 +420,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+@@ -401,6 +424,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
    /* a new conversation: in the project open; with none (the home), in the chat there, shown alone in the pages' place,
       whose first message makes a folder of its own (the chat's HomeChat) */
    const newChat = () => {
@@ -12997,20 +13485,85 @@ index 0af767c..c3a0b9e 100644
      if (home) {
        closePlugins();
        setProjectsOpen(false);
-@@ -474,7 +494,11 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+@@ -427,6 +451,29 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+ 
+   React.useEffect(() => { dismissPreview(); }, [frame.projectId, dismissPreview]);
+ 
++  const runChrome = React.useRef<(action: string, projectId?: string) => void>(() => {});
++  runChrome.current = (action, projectId) => {
++    dismissPreview();
++    if (action === 'projects' || action === 'library') showPage(action);
++    else if (action === 'search') setSearching(true);
++    else if (action === 'new-project') void newProject();
++    else if (action === 'settings') frame.setSettingsOpen('general');
++    else if (projectId && action === 'new-chat') { showPage(null); void navigation.open(projectId, null); }
++    else if (projectId && action === 'archived') showArchived(projectId);
++    else if (projectId && action === 'reveal') void api.revealProject(projectId).catch(() => frame.toast.showError(t('desktopNavigation.editFailed')));
++    else if (projectId && action === 'unlist') void api.offSidebar(projectId).catch(() => frame.toast.showError(t('projects.removeFromListFailed')));
++  };
++  React.useEffect(() => {
++    if (!studioHost?.no996) return;
++    const receive = (event: Event) => {
++      const payload = (event as CustomEvent<{ action: string; projectId?: string }>).detail;
++      if (payload) runChrome.current(payload.action, payload.projectId);
++    };
++    window.addEventListener('no996:chrome-command', receive);
++    window.dispatchEvent(new Event('no996:studio-chrome-ready'));
++    return () => window.removeEventListener('no996:chrome-command', receive);
++  }, []);
++
+   /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
+   const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
+   /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
+@@ -436,7 +483,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+      pointer passing over it), then the steps back and on through the sidebar's pages (lib/side-history) */
+   const corner = <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
+     <div aria-hidden className={tabStyles.windowInset} />
+-    <Tooltip label={t(docked ? 'desktopNavigation.sidebarHide' : 'desktopNavigation.sidebarShow')} shortcut={shortcutHint('\\', { mod: true })} side="bottom">
++    {!external && <><Tooltip label={t(docked ? 'desktopNavigation.sidebarHide' : 'desktopNavigation.sidebarShow')} shortcut={shortcutHint('\\', { mod: true })} side="bottom">
+     <button ref={sidebar.trigger} type="button" data-project-sidebar-trigger aria-controls={open ? id : undefined}
+       aria-label={t('projectBrowser.sidebar')} aria-keyshortcuts="Meta+Backslash" aria-expanded={open}
+       disabled={frame.layoutEditing} className={tabStyles.cornerButton}
+@@ -449,11 +496,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+       }}>
+       <span className={tabStyles.cornerIcon} aria-hidden />
+     </button>
+-    </Tooltip>
++    </Tooltip></>}
+     <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
+   </div>;
+   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
+     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
++    data-external-navigation={external || undefined}
+     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
+     onContextMenu={event => event.preventDefault()}>
+     {corner}
+@@ -469,12 +517,19 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+       </div>
+     )}
+     <div className={tabStyles.editorHeader}>{children}</div>
++    {home && studioHost?.no996 && <button type="button" data-no996-home-settings aria-label={t('settings.title')}
++      className={`${TOP_BTN} absolute top-1 z-[3]`} style={{ right: 'max(8px, var(--titlebar-right-x, 0px))', WebkitAppRegion: 'no-drag' } as React.CSSProperties}
++      onClick={() => frame.setSettingsOpen('general')}><Settings size={16} aria-hidden /></button>}
+     {open && <aside id={id} ref={sidebar.drawer} data-project-sidebar data-docked={docked || undefined}
+       data-studio-host-panel aria-label={t('projectBrowser.sidebar')} className={tabStyles.sidebar}
        style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
        <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
          onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
 -        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
 +        onNewProject={studioHost?.no996 ? () => { dismissPreview(); void newProject(); } : undefined}
 +        footer={studioHost?.no996 ? <>
-+          <WorkbenchAccountControls className="w-full" />
++          <WorkbenchAccountControls className="w-full" chromeInbox />
 +          {page ? <button type="button" className={TOP_BTN} aria-label={t('settings.title')} onClick={() => frame.setSettingsOpen('general')}><Settings size={15} aria-hidden /></button> : null}
 +        </> : <><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
        {/* the sidebar's top drags the window, as the rest of the bar does */}
        <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
        {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
-@@ -506,18 +530,19 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+@@ -503,21 +558,23 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children
+   return <>
+     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
+     {createPortal(<>{pageHost}{header}</>, document.body)}
++    {studioHost?.no996 && !open && <WorkbenchAccountControls controlsHidden chromeInbox />}
      <SearchPalette open={searching} projectId={frame.projectId} onClose={() => setSearching(false)}
        onOpenProject={id => { showPage(null); if (id !== frame.projectId) openProject(id); }}
        onOpenChat={(id, session) => { showPage(null); void navigation.open(id, session); }}
@@ -13032,7 +13585,7 @@ index 0af767c..c3a0b9e 100644
          onOpen={(id) => {
            if (!studioHost?.tabs || host) setProjectsOpen(false);
            if (id !== projectId) openProject(id);
-@@ -526,7 +551,9 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
+@@ -526,7 +583,9 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
    return (
      <>
        {host ? createPortal(projects, host) : projects}
@@ -13172,13 +13725,13 @@ index bfafa9c..1277fb9 100644
    return null;
 diff --git a/packages/shared/src/no996-brand.ts b/packages/shared/src/no996-brand.ts
 new file mode 100644
-index 0000000..21dd241
+index 0000000..b3e06d0
 --- /dev/null
 +++ b/packages/shared/src/no996-brand.ts
 @@ -0,0 +1,7 @@
 +/** No996 product identity, sourced from no996-editor brand/brand.json and logo-symbol-color.svg. */
 +export const PRODUCT_NAME = "No996 Studio";
-+export const PRODUCT_NAME_ZH = "不加班工作台";
++export const PRODUCT_NAME_ZH = "视频创作台";
 +export const MARK_VIEWBOX = '0 0 884 836';
 +export const MARK_BODY = "M 201 216 L 201 280 L 202 281 L 372 281 L 373 283 L 352 312 L 336 332 L 282 392 L 280 393 L 261 414 L 259 415 L 226 449 L 185 488 L 147 522 L 249 522 L 276 500 L 303 475 L 336 442 L 376 399 L 377 400 L 377 610 L 378 611 L 448 611 L 448 394 L 449 393 L 477 419 L 535 478 L 583 534 L 586 533 L 621 504 L 645 486 L 584 421 L 528 367 L 527 365 L 501 341 L 496 338 L 439 337 L 438 336 L 430 336 L 429 335 L 469 281 L 635 281 L 635 215 L 202 215 Z M 492 9 L 485 9 L 484 8 L 470 7 L 469 6 L 458 6 L 457 5 L 415 4 L 414 5 L 393 5 L 392 6 L 372 7 L 371 8 L 359 9 L 358 10 L 353 10 L 352 11 L 347 11 L 346 12 L 332 14 L 331 15 L 308 20 L 301 23 L 298 23 L 280 29 L 277 31 L 272 32 L 252 41 L 250 41 L 216 58 L 209 63 L 199 68 L 177 83 L 148 106 L 114 139 L 88 170 L 64 205 L 54 224 L 52 226 L 40 250 L 40 252 L 32 269 L 19 308 L 19 311 L 14 328 L 11 347 L 10 348 L 8 368 L 7 369 L 7 377 L 6 378 L 6 388 L 5 389 L 5 405 L 4 406 L 4 432 L 5 433 L 4 435 L 5 436 L 5 453 L 6 454 L 7 475 L 8 476 L 8 482 L 9 483 L 9 489 L 10 490 L 12 505 L 14 510 L 16 522 L 20 533 L 20 536 L 27 557 L 36 577 L 36 579 L 48 603 L 75 646 L 99 677 L 127 707 L 155 732 L 197 762 L 235 783 L 237 783 L 246 788 L 248 788 L 255 792 L 257 792 L 270 798 L 304 809 L 311 810 L 323 814 L 342 817 L 343 818 L 355 819 L 362 821 L 377 822 L 339 791 L 320 773 L 262 712 L 241 701 L 213 682 L 189 662 L 162 634 L 139 605 L 118 571 L 99 529 L 96 518 L 94 515 L 94 512 L 92 508 L 92 505 L 90 501 L 90 498 L 86 485 L 84 470 L 83 469 L 83 464 L 82 463 L 81 446 L 80 445 L 80 432 L 79 431 L 80 390 L 81 389 L 81 381 L 82 380 L 83 367 L 84 366 L 86 352 L 88 347 L 88 343 L 90 339 L 91 332 L 100 304 L 108 287 L 108 285 L 122 257 L 136 234 L 151 213 L 165 196 L 194 167 L 226 142 L 257 123 L 299 104 L 313 100 L 316 98 L 319 98 L 326 95 L 329 95 L 333 93 L 336 93 L 349 89 L 364 87 L 365 86 L 370 86 L 371 85 L 376 85 L 377 84 L 394 83 L 395 82 L 435 81 L 436 82 L 453 82 L 454 83 L 463 83 L 464 84 L 478 85 L 479 86 L 484 86 L 485 87 L 489 87 L 490 88 L 494 88 L 495 89 L 499 89 L 500 90 L 515 93 L 543 102 L 546 104 L 563 110 L 605 132 L 616 140 L 622 143 L 642 158 L 657 171 L 682 196 L 694 210 L 714 238 L 723 253 L 726 260 L 728 262 L 736 278 L 736 280 L 740 287 L 740 289 L 746 302 L 747 307 L 749 310 L 749 313 L 758 340 L 758 343 L 762 356 L 762 360 L 794 350 L 797 348 L 800 348 L 824 339 L 830 338 L 836 335 L 835 334 L 835 330 L 834 329 L 831 314 L 827 303 L 827 300 L 817 271 L 808 251 L 808 249 L 788 210 L 778 195 L 777 192 L 774 189 L 773 186 L 751 157 L 738 142 L 711 115 L 695 101 L 669 81 L 640 62 L 600 41 L 598 41 L 576 31 L 568 29 L 565 27 L 553 23 L 550 23 L 546 21 L 543 21 L 539 19 L 536 19 L 523 15 L 519 15 L 518 14 L 514 14 L 513 13 L 509 13 L 503 11 L 498 11 Z";
 +export const MARK_ACCENT = "M 879 384 L 877 382 L 873 384 L 869 384 L 856 388 L 843 390 L 839 392 L 835 392 L 822 396 L 818 396 L 814 398 L 809 398 L 805 400 L 792 402 L 788 404 L 784 404 L 772 408 L 767 408 L 763 410 L 750 412 L 746 414 L 733 416 L 729 418 L 725 418 L 724 419 L 693 426 L 692 427 L 693 430 L 706 437 L 711 441 L 716 443 L 721 447 L 726 449 L 731 453 L 736 455 L 741 459 L 735 464 L 732 468 L 715 482 L 708 490 L 693 502 L 688 508 L 681 513 L 671 522 L 668 526 L 662 530 L 661 532 L 651 540 L 648 544 L 611 576 L 606 582 L 591 594 L 586 600 L 569 614 L 566 618 L 547 634 L 544 638 L 505 672 L 502 676 L 494 682 L 483 692 L 478 698 L 470 704 L 450 723 L 445 720 L 442 716 L 423 700 L 422 698 L 401 680 L 396 674 L 377 658 L 376 656 L 358 640 L 353 643 L 345 650 L 342 654 L 327 666 L 324 670 L 309 682 L 309 683 L 303 688 L 304 691 L 378 761 L 395 779 L 442 823 L 449 831 L 451 831 L 458 825 L 459 823 L 476 809 L 479 805 L 514 775 L 517 771 L 532 759 L 535 755 L 570 725 L 573 721 L 580 716 L 609 689 L 626 675 L 629 671 L 644 659 L 644 658 L 656 647 L 664 641 L 667 637 L 674 632 L 684 623 L 685 621 L 693 615 L 703 605 L 738 575 L 741 571 L 774 543 L 779 537 L 785 533 L 804 515 L 823 540 L 825 544 L 829 548 L 831 552 L 835 556 L 837 560 L 840 563 L 842 563 L 844 558 L 844 552 L 846 547 L 846 542 L 848 537 L 848 532 L 850 527 L 850 522 L 852 517 L 852 512 L 854 507 L 856 492 L 858 488 L 858 483 L 860 478 L 862 464 L 864 459 L 864 454 L 866 449 L 866 444 L 868 439 L 868 434 L 870 429 L 870 424 L 872 419 L 872 414 L 874 410 L 874 405 L 876 400 L 876 396 L 877 395 L 877 391 Z";

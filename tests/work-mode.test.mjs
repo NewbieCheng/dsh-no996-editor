@@ -107,10 +107,11 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
       getMode: (pid, conv) => service.getWorkMode(pid, conv),
       setMode: (pid, conv, next) => service.setWorkMode(pid, conv, next),
     });
-    const toolOut = await modeTool.execute({ mode: 'produce', phase: 'produce', reason: '用户已确认分镜' }, { agent: { session: { id: 'sess-1' } } });
-    assert.match(toolOut.text, /制片执行/);
-    assert.equal(service.getWorkMode(project.projectId, 'tab-a').mode, 'produce');
-    assert.match(modeContext.text(), /会话模式：制片执行/);
+    const exec = { agent: { session: { id: 'sess-1' } } };
+    await assert.rejects(() => modeTool.execute({ mode: 'produce', phase: 'produce' }, exec), /请由用户/);
+    await assert.rejects(() => modeTool.execute({ phase: 'produce' }, exec), /手动工作模式/);
+    assert.equal(service.getWorkMode(project.projectId, 'tab-a').mode, 'design');
+    assert.match(modeContext.text(), /会话模式：导演设计/);
     const auto = service.setWorkMode(project.projectId, 'tab-a', { mode: 'auto' });
     assert.deepEqual([auto.mode, auto.effective, auto.reason], ['auto', 'chat', '']);
     await service.send(project.projectId, { conversation: 'tab-a', turnId: 't3', text: '模拟自动切换' });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findSidebarFrame, focusSidebar, trackStudioReturn } from '../src/studio/focus-layout.mjs';
+import { findSidebarFrame, focusSidebar } from '../src/studio/focus-layout.mjs';
 
 function fixture(initial = false) {
   let collapsed = initial;
@@ -55,19 +55,4 @@ test('keeps a manual reopen or manual reopen-and-reclose after leaving', () => {
     assert.equal(f.collapsed, closeAgain);
     assert.equal(f.toggles, closeAgain ? 3 : 2);
   }
-});
-
-test('returns to the previous host panel without touching the session', () => {
-  let current = 'plugins';
-  let listener;
-  const layout = { panelInfo: { getSnapshot: () => ({ activePanelId: current }), subscribe(fn) { listener = fn; return () => { listener = null; }; } },
-    selectPanel(value) { current = value; listener?.(); } };
-  const navigation = trackStudioReturn(layout, 'studio');
-  layout.selectPanel('studio');
-  navigation.returnToDsh();
-  assert.equal(current, 'plugins');
-  layout.selectPanel(null); layout.selectPanel('studio'); navigation.returnToDsh();
-  assert.equal(current, null);
-  navigation.dispose();
-  assert.equal(listener, null);
 });

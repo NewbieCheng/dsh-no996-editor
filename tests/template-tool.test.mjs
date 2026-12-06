@@ -48,6 +48,17 @@ test('DSH receives a declared text output and the executing project agent', asyn
   assert.deepEqual(JSON.parse((await spec.execute({ op: 'list' })).text), { error: 'TEMPLATE_TOOL_PROJECT_ONLY' });
 });
 
+test('large slot collections page by scene without dropping late slots', async () => {
+  const large = { ...recipe, slots: Array.from({ length: 584 }, (_, i) => ({ id: `slot-${i}`, kind: 'text', label: `槽位 ${i}`, sceneId: i > 499 ? 'shot-01' : 'other' })) };
+  const spec = tool({ store: { list: async () => [], get: async () => large } });
+  const page = async query => JSON.parse((await spec.execute({ op: 'get', id: 'local-1', ...query }, { agent: {} })).text).template;
+  const first = await page({ scene: 'shot-01' });
+  assert.deepEqual(first.slotPage, { total: 84, offset: 0, limit: 32, next: 32 });
+  const last = await page({ scene: 'shot-01', offset: first.slotPage.next, limit: 64 });
+  assert.equal(last.slotPage.next, null);
+  assert.equal(last.slots.at(-1).id, 'slot-583');
+});
+
 test('the tool refuses what it is not meant to read', async () => {
   assert.deepEqual(JSON.parse((await createTemplateTool({ isProjectAgent: () => false, store: tool().store }).execute({ op: 'list' }, { agent: {} })).text), { error: 'TEMPLATE_TOOL_PROJECT_ONLY' });
   assert.deepEqual(JSON.parse((await tool().execute({ op: 'get', id: '../etc/passwd' }, { agent: {} })).text), { error: 'TEMPLATE_INPUT' });

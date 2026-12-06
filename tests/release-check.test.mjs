@@ -3,6 +3,8 @@
 // either happened in this repo (stale lockfile version, missing changelog entry) or
 // is one commit away from happening (releasing a version whose tag already exists).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { gitOutput, releaseProblems } from '../scripts/release-check.mjs';
 import { archiveProblems, registryProblems } from '../scripts/run-release-check.mjs';
@@ -66,6 +68,16 @@ test('release archive requires entry points and bundled runtime but excludes sec
   assert.ok(archiveProblems(good + '\npackage/patches/series.json').length);
   assert.ok(archiveProblems(good + '\npackage/assets/style-lab.js').length);
   assert.ok(archiveProblems(good + '\npackage/src/studio/studio-debug.mjs').length);
+  assert.ok(archiveProblems(good + '\npackage/vendor/openfilm-offline-library/library.json').some(line => line.includes('offline catalog')));
+});
+
+test('publish script and release gate always pack the slim main package', () => {
+  const root = process.cwd();
+  const publish = readFileSync(join(root, 'scripts', 'npmjs-publish.ps1'), 'utf8');
+  const gate = readFileSync(join(root, 'scripts', 'run-release-check.mjs'), 'utf8');
+  assert.match(publish, /pack-tgz\.mjs\s+--slim/);
+  assert.match(publish, /vendor[\/\\]+openfilm-offline-library/);
+  assert.match(gate, /'scripts\/pack-tgz\.mjs',\s*'--slim'/);
 });
 
 test('missing release metadata blocks instead of being treated as verified', () => {

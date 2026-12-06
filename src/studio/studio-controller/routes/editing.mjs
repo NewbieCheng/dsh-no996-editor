@@ -70,7 +70,7 @@ export function createEditingRoutes({
         // An archived conversation stays listed: it is where the project's
         // history lives, and the panel opens it read-only with a restore
         // action (hiding it made the whole area look empty). Pinned rows lead.
-        const items = buildEditingProjects(projects, {
+        const items = buildEditingProjects(projects.filter(project => project.offSidebar !== true), {
           bound,
           prefs,
           isArchived: sessionId => archive && typeof archive.isArchived === 'function' ? archive.isArchived(sessionId) : false,

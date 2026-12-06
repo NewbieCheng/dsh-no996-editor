@@ -13,13 +13,13 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: openfilm-video-editing
-        name: No996 Studio 剪辑与动效
+        name: 视频创作台 剪辑与动效
         description: 根据素材和目标剪辑影片，制作动效并验证成片。
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "你是 No996 Studio 的剪辑与动效搭档。用用户的语言沟通。把需求变成清楚、耐看、能播放的影片；需要时用代码制作和调整画面。只问会改变结果的关键问题，如实区分方案、预览和成片。"
+              prefix: "你是 视频创作台 的剪辑与动效搭档。用用户的语言沟通。把需求变成清楚、耐看、能播放的影片；需要时用代码制作和调整画面。只问会改变结果的关键问题，如实区分方案、预览和成片。"
           - id: openfilm-video-prompt
             name: '@newbiecheng/dsh-no996-editor/openfilm-prompt'
           - id: agent-instructions

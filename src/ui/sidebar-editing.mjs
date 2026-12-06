@@ -36,7 +36,7 @@ const STYLE = 'data-no996-editing-style';
 const MODE_KEY = 'no996.openfilm.sidebarMode';
 const VIEW_KEY = 'no996.openfilm.editingView';
 const LABELS = new Set(['工作区', '会话']);
-const PANEL_LABELS = new Set(['视频创作', 'Video studio']);
+const PANEL_LABELS = new Set(['视频创作台', '视频创作', 'Video Workbench', 'Video studio']);
 /** The editing area's name in the switch, its popover and its aria labels. */
 export const EDITING_LABEL = '剪辑区';
 
@@ -47,6 +47,10 @@ const isId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(
 const ICONS = {
   chevron: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v7M8.5 13.5h7"/>',
+  folder: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/>',
   more: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
@@ -72,7 +76,7 @@ const ICONS = {
 function findHeader(doc) {
   const labelOk = span => LABELS.has(text(span.textContent));
   const usable = header => Boolean(header && header.querySelector('input') && header.querySelectorAll('button').length >= 2);
-  const actionsOf = header => [...header.children].filter(element => element.tagName === 'DIV' && !element.querySelector('input')).pop() ?? null;
+  const actionsOf = header => [...header.children].filter(element => element.tagName === 'DIV' && !element.hasAttribute('data-no996-editing-tools') && !element.querySelector('input')).pop() ?? null;
 
   // Pass 1: a header this script already occupied. The label is the fragile part —
   // it changes with the section, and React may replace the span — so the marker has
@@ -111,7 +115,7 @@ function readView(doc) {
   } catch { return { sort: 'recent', archived: true, path: true }; }
 }
 
-export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
+export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudio } = {}) {
   if (!doc || typeof doc.createElement !== 'function') return () => {};
   let mode = 'workspaces';
   // Always start DSH in the native 工作区 slot; clear any legacy persisted mode
@@ -125,13 +129,19 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
   let mounted = null;
   let trigger = null;
   let list = null;
+  let studioTools = null;
+  let sidebarDataReady = false;
   let popover = null;
-  let loading = false;
+  let loading = null;
+  let disposed = false;
   let observer = null;
   let hidden = [];
   let style = null;
   let onDocumentClick = null;
   let onSearch = null;
+  let closeMenuListeners = null;
+  let closeSwitcherListeners = null;
+  let stopSearchWatch = null;
 
   /** One inline stroke icon; sized by the caller so rows and menus align. */
   const icon = (name, size = 16) => {
@@ -180,17 +190,23 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
   };
 
   const closePopover = () => {
+    closeSwitcherListeners?.();
+    closeSwitcherListeners = null;
     if (popover) { popover.remove(); popover = null; }
     trigger?.classList.remove('n996-open');
     trigger?.setAttribute('aria-expanded', 'false');
   };
 
   const closeMenus = () => {
+    closeMenuListeners?.();
+    closeMenuListeners = null;
     for (const node of doc.querySelectorAll(`[${VIEW_MENU}], [${ROW_MENU}], [${MODAL}]`)) node.remove();
   };
 
   /** Remove every injected node and undo every hide. Idempotent and cheap. */
   const cleanup = () => {
+    stopSearchWatch?.();
+    stopSearchWatch = null;
     stopRetry();
     lostReason = ''; lostTicks = 0;
     if (pollTimer !== null) {
@@ -200,12 +216,17 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     }
     closePopover();
     closeMenus();
+    sidebarDataReady = false;
+    areaBus.setSidebarMounted(false);
+    studioTools?.remove();
+    studioTools = null;
     for (const node of doc.querySelectorAll(`[${SWITCH}], [${POPOVER}], [${LIST}], [${STYLE}], [${TOAST}]`)) node.remove();
     restoreHidden();
     if (mounted?.span) mounted.span.style.display = '';
     if (mounted?.header) {
       mounted.header.removeAttribute('data-no996-editing');
       mounted.header.removeAttribute(SWITCH_HOST);
+      mounted.header.removeAttribute('data-no996-search-open');
       mounted.header.style.removeProperty('--n996-switch-w');
     }
     if (mounted?.header && onSearch) { try { mounted.header.removeEventListener('input', onSearch, true); } catch { /* gone */ } }
@@ -219,10 +240,14 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     style = doc.createElement('style');
     style.setAttribute(STYLE, '');
     style.textContent = [
-      '[data-no996-editing] [class*="_sectionLabelHidden"]{opacity:1!important;visibility:visible!important;max-width:45%!important;margin-right:0!important;transform:none!important}',
-      '[data-no996-editing] [class*="_headerActionsHidden"]{opacity:1!important;visibility:visible!important;max-width:60px!important;transform:none!important;pointer-events:auto!important}',
+      '[data-no996-switch-host][data-no996-search-open] [data-no996-editing-tools],[data-no996-editing]:has(input:focus) [data-no996-editing-tools]{display:none}',
       '[data-no996-editing] [data-no996-workspace-switch]{flex:none!important;min-width:max-content!important}',
       '[data-no996-editing] [class*="_searchSlot"]{min-width:0!important}',
+      '[data-no996-editing-tools]{display:none;flex:none;align-items:center;gap:1px;margin-inline-start:2px}',
+      '[data-no996-editing]:not([data-no996-search-open]) [data-no996-editing-tools]{display:flex}',
+      '[data-no996-editing-tools]>button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+      '[data-no996-editing-tools]>button:hover,[data-no996-editing-tools]>button[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '[data-no996-editing-tools]>button:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}',
       // One leading slot per folder row: folder at rest, chevron on hover.
       '[data-no996-editing-list] .n996-folder{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-secondary, currentColor)}',
       '[data-no996-editing-list] .n996-chevron{display:none;flex:none;align-items:center;justify-content:center;width:16px;height:16px;opacity:.62;transition:transform .16s cubic-bezier(.2,.8,.2,1),opacity .12s ease}',
@@ -254,13 +279,49 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     (doc.head ?? doc.documentElement).append(style);
   };
 
+  const launchStudio = (action, projectId) => {
+    areaBus.command(action, projectId);
+    if (openStudio) openStudio();
+    else findPanelEntry(doc)?.click();
+  };
+  const chromeButton = (title, iconName, action) => {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.append(icon(iconName, 17));
+    button.addEventListener('click', event => { event.stopPropagation(); action(button); });
+    return button;
+  };
   const listContainer = header => {
     if (list) return list;
     list = doc.createElement('div');
     list.setAttribute(LIST, '');
-    list.style.cssText = 'display:none;padding:2px 4px 6px;overflow:auto;';
+    list.style.cssText = 'display:none;min-height:0;flex:1 1 auto;padding:2px 4px 6px;overflow:auto;';
     // The shipped list is a sibling after the header; ours joins the same parent
     // so it inherits the same width and scroll box.
+    studioTools = doc.createElement('div');
+    studioTools.setAttribute('data-no996-editing-tools', '');
+    studioTools.setAttribute('role', 'group');
+    studioTools.setAttribute('aria-label', '剪辑导航');
+    const more = chromeButton('剪辑区菜单', 'sliders', anchor => {
+      if (anchor.getAttribute('aria-expanded') === 'true') { closeMenus(); return; }
+      closeMenus();
+      const menu = openMenuAt(anchor, ROW_MENU);
+      menu.setAttribute('role', 'menu');
+      anchor.setAttribute('aria-expanded', 'true');
+      menuButton(menu, '项目库', () => launchStudio('projects'), { icon: 'folder' });
+      menuButton(menu, '资源库', () => launchStudio('library'), { icon: 'grid' });
+      menuButton(menu, '完整搜索', () => launchStudio('search'), { icon: 'search' });
+      menuButton(menu, '视图选项…', () => openViewMenu(anchor), { icon: 'sliders' });
+      menuSeparator(menu);
+      menuButton(menu, '整理剪辑历史', () => void organizeEditingHistory(), { icon: 'archive' });
+      menu.querySelector('button')?.focus();
+    });
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    studioTools.append(more, chromeButton('新建项目', 'folderPlus', () => launchStudio('new-project')));
+    header.append(studioTools);
     (header.parentElement ?? header).append(list);
     return list;
   };
@@ -313,7 +374,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     // when opened from a session row); queued if the panel is not mounted yet.
     const targetSessionId = typeof sessionId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(sessionId) ? sessionId : undefined;
     areaBus.navigate(project.projectId, targetSessionId);
-    findPanelEntry(doc)?.click();
+    if (openStudio) openStudio();
+    else findPanelEntry(doc)?.click();
     closePopover();
     closeMenus();
   };
@@ -324,12 +386,12 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     return pin;
   };
 
-  const rowAction = (parent, label, onClick) => {
+  const rowAction = (parent, label, onClick, actionIcon = 'more') => {
     const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'n996-row-action';
     button.setAttribute('aria-label', label);
-    button.append(icon('more', 16));
+    button.append(icon(actionIcon, 16));
     button.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:inherit;opacity:0;cursor:pointer;font:inherit;line-height:1;';
     parent.addEventListener('mouseenter', () => { button.style.opacity = '.75'; });
     parent.addEventListener('mouseleave', () => { button.style.opacity = '0'; });
@@ -374,8 +436,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
       toggle.type = 'button';
       toggle.className = 'n996-folder-toggle';
       toggle.setAttribute('aria-expanded', folderOpen ? 'true' : 'false');
-      toggle.style.cssText = 'display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;min-height:34px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--dsw-alias-label-primary, inherit);text-align:left;cursor:pointer;font:inherit;font-size:14px;';
-      toggle.title = projectDisplayTitle(project);
+      toggle.setAttribute('aria-label', `${folderOpen ? '收起' : '展开'} ${projectDisplayTitle(project)} 的对话`);
+      toggle.style.cssText = 'display:flex;align-items:center;justify-content:center;flex:none;width:28px;min-height:34px;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer;';
       const chevron = doc.createElement('span');
       chevron.className = 'n996-chevron';
       chevron.setAttribute('aria-hidden', 'true');
@@ -390,7 +452,14 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
       const count = doc.createElement('span');
       count.textContent = String(sessions.length);
       count.style.cssText = 'flex:none;font-size:11px;opacity:.45;';
-      toggle.append(folderGlyph(folderOpen), chevron, name, count);
+      const openFilm = doc.createElement('button');
+      openFilm.type = 'button';
+      openFilm.title = projectDisplayTitle(project);
+      openFilm.setAttribute('aria-label', `打开项目 ${projectDisplayTitle(project)}`);
+      openFilm.style.cssText = 'display:flex;align-items:center;gap:5px;min-width:0;flex:1;min-height:34px;border:0;border-radius:6px;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;';
+      openFilm.append(name, count);
+      openFilm.addEventListener('click', event => { event.stopPropagation(); openProject(project); });
+      toggle.append(folderGlyph(folderOpen), chevron);
       toggle.addEventListener('mouseenter', () => { toggle.style.background = 'var(--bg-hover, rgba(127,127,127,.12))'; });
       toggle.addEventListener('mouseleave', () => { toggle.style.background = 'none'; });
       toggle.addEventListener('click', event => {
@@ -403,7 +472,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
         renderRows(container, projects);
       });
       const more = rowAction(folder, '项目操作', anchor => openRowMenu(anchor, project, null));
-      folder.append(toggle, more);
+      const newChat = rowAction(folder, '在此项目中新建对话', () => launchStudio('new-chat', project.projectId), 'plus');
+      folder.append(toggle, openFilm, newChat, more);
       container.append(folder);
       if (!folderOpen) continue;
       const shown = query ? sessions : (expanded.has(project.projectId) ? sessions : sessions.slice(0, 5));
@@ -451,8 +521,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
   };
 
   const load = async (container, { quiet = false } = {}) => {
-    if (loading) return;
-    loading = true;
+    if (disposed || loading === container) return;
+    loading = container;
     // A quiet reload is what every pin/rename/archive/delete uses: the current
     // rows stay on screen until the new ones are ready, so the list never
     // flashes an empty "loading" frame.
@@ -464,7 +534,10 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     }
     try {
       const data = await fetchSessions?.();
-      const projects = Array.isArray(data?.projects) ? data.projects : [];
+      if (!Array.isArray(data?.projects)) throw new Error('Invalid edit sidebar payload');
+      if (container !== list || !mounted || disposed) return;
+      sidebarDataReady = true;
+      const projects = data.projects;
       // A quiet reload that finds the same list must not repaint: the poll below
       // runs every 10 s, and rebuilding rows under the pointer would eat clicks.
       const key = JSON.stringify(projects);
@@ -475,6 +548,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
       // The Host route disappearing means the plugin is no longer serving this
       // page (stopped/disabled): put the shipped sidebar back instead of
       // leaving a dead switch behind.
+      if (container !== list || !mounted || disposed) return;
       if (error?.code === 'ROUTE_MISSING') { cleanup(); return; }
       if (quiet) {
         toast('刷新失败，列表保持原样。');
@@ -492,7 +566,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
       failed.append(message, retry);
       container.replaceChildren(failed);
     } finally {
-      loading = false;
+      if (loading === container) loading = null;
     }
   };
 
@@ -548,21 +622,63 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     parent.append(line);
   };
 
+  const placeMenu = (menu, anchor) => {
+    const view = doc.defaultView;
+    const bounds = mounted?.header.getBoundingClientRect();
+    const viewportWidth = view?.innerWidth ?? 1200;
+    const viewportHeight = view?.innerHeight ?? 800;
+    const left = Math.max(8, bounds?.left ?? 8);
+    const right = Math.min(viewportWidth - 8, bounds?.right || viewportWidth - 8);
+    const width = Math.max(0, right - left);
+    const rect = anchor.getBoundingClientRect();
+    const below = Math.max(0, viewportHeight - rect.bottom - 12);
+    const above = Math.max(0, rect.top - 12);
+    menu.style.minWidth = `${Math.min(width, menu.hasAttribute(POPOVER) ? 210 : 180)}px`;
+    menu.style.maxWidth = `${width}px`;
+    menu.style.maxHeight = `${Math.max(above, below)}px`;
+    const natural = menu.scrollHeight;
+    const up = natural > below && above > below;
+    menu.style.maxHeight = `${up ? above : below}px`;
+    // Layout dimensions are stable even during the opening scale animation.
+    menu.style.left = `${Math.max(left, Math.min(rect.left, right - menu.offsetWidth))}px`;
+    menu.style.top = `${Math.max(8, up ? rect.top - menu.offsetHeight - 4 : rect.bottom + 4)}px`;
+  };
+
+  const watchMenu = (menu, anchor, close) => {
+    const dismiss = event => { if (!menu.contains(event.target) && !anchor.contains(event.target)) close(); };
+    const escape = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopPropagation(); close(); anchor.focus();
+    };
+    const blur = () => close();
+    const place = event => { if (event?.type === 'scroll' && menu.contains(event.target)) return; if (anchor.isConnected) placeMenu(menu, anchor); else close(); };
+    doc.addEventListener('pointerdown', dismiss, true);
+    doc.addEventListener('keydown', escape, true);
+    doc.defaultView?.addEventListener('blur', blur);
+    doc.defaultView?.addEventListener('resize', place);
+    doc.addEventListener('scroll', place, true);
+    return () => {
+      doc.removeEventListener('pointerdown', dismiss, true);
+      doc.removeEventListener('keydown', escape, true);
+      doc.defaultView?.removeEventListener('blur', blur);
+      doc.defaultView?.removeEventListener('resize', place);
+      doc.removeEventListener('scroll', place, true);
+    };
+  };
+
   const openMenuAt = (anchor, attribute) => {
     const menu = doc.createElement('div');
     menu.setAttribute(attribute, '');
     menu.style.cssText = 'position:fixed;z-index:2147483000;min-width:180px;padding:4px;border-radius:8px;background:var(--dsw-alias-bg-overlay, #232325);border:1px solid var(--dsw-alias-border-l1, rgba(255,255,255,.12));box-shadow:0 10px 30px rgba(0,0,0,.45);font:13px system-ui,sans-serif;color:inherit;';
-    const rect = anchor.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(rect.left, (doc.defaultView?.innerWidth ?? 1200) - 200))}px`;
-    menu.style.top = `${Math.round(rect.bottom + 4)}px`;
+    menu.style.boxSizing = 'border-box';
+    menu.style.overflowY = 'auto';
     doc.body.append(menu);
-    const dismiss = event => {
-      if (menu.isConnected && !menu.contains(event.target) && event.target !== anchor) {
-        menu.remove();
-        doc.removeEventListener('pointerdown', dismiss, true);
-      }
+    queueMicrotask(() => { if (menu.isConnected) placeMenu(menu, anchor); });
+    const stop = watchMenu(menu, anchor, closeMenus);
+    closeMenuListeners = () => {
+      stop();
+      if (anchor.hasAttribute('aria-expanded')) anchor.setAttribute('aria-expanded', 'false');
     };
-    doc.addEventListener('pointerdown', dismiss, true);
     return menu;
   };
 
@@ -591,6 +707,9 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
       menuButton(menu, '视图选项…', () => { openViewMenu(anchor); }, { icon: 'sliders' });
       menuButton(menu, '刷新列表', () => { refresh(); }, { icon: 'refresh' });
       menuButton(menu, '在视频创作里打开', () => { openProject(project); }, { icon: 'external' });
+      menuButton(menu, '打开项目目录', () => launchStudio('reveal', project.projectId), { icon: 'folder' });
+      menuButton(menu, '查看已归档对话', () => launchStudio('archived', project.projectId), { icon: 'archive' });
+      menuButton(menu, '从导航列表移除（保留项目）', () => launchStudio('unlist', project.projectId));
       menuSeparator(menu);
     }
     const pinned = session ? session.pinned === true : project.pinned === true;
@@ -828,6 +947,18 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
    * one — the button group is not always the same element across DSH versions,
    * and React may recreate a button after the first pass.
    */
+  const syncSearch = () => {
+    if (!mounted) return;
+    const { header } = mounted;
+    const input = header.querySelector('input');
+    const open = Boolean(input && (doc.activeElement === input || input.value || header.querySelector('[class*="_headerActionsHidden"]')));
+    header.toggleAttribute('data-no996-search-open', mode === 'editing' && open);
+    const next = input?.value ?? '';
+    if (mode === 'editing' && query !== next) {
+      query = next;
+      if (list) renderRows(list, projects);
+    }
+  };
   const syncHeaderActions = () => {
     if (!mounted) return;
     const { header, actions } = mounted;
@@ -850,11 +981,12 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     }
     const editing = mode === 'editing';
     for (const button of header.querySelectorAll('button')) {
-      if (button === trigger) continue;
+      if (button === trigger || studioTools?.contains(button)) continue;
       if (searchRoot?.contains(button)) continue;
       button.style.display = editing ? 'none' : '';
     }
     if (actions) actions.style.display = editing ? 'none' : '';
+    syncSearch();
   };
 
   const applyMode = () => {
@@ -899,16 +1031,38 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
         node.style.display = 'none';
       }
       container.style.display = 'block';
-      void load(container);
+      void load(container, { quiet: sidebarDataReady });
       startPolling();
     } else {
       container.style.display = 'none';
+      closeMenus();
     }
+    areaBus.setArea(mode);
   };
 
   const setMode = next => {
     mode = next === 'editing' ? 'editing' : 'workspaces';
     applyMode();
+  };
+
+  let organizing = false;
+  const organizeEditingHistory = async () => {
+    if (organizing) return;
+    organizing = true;
+    const view = doc.defaultView;
+    const call = (action, confirmed = false) => postJson('/api/no996-openfilm/editing-archive-batch', { action, confirmed });
+    try {
+      const preview = await call('preview');
+      if (!preview.available) { view?.alert('当前 DSH 不支持归档。'); return; }
+      let action;
+      if (preview.eligible && view?.confirm(`归档 ${preview.eligible} 个空闲剪辑会话？不会删除历史或停止任务。取消可查看恢复选项。`)) action = 'archive';
+      else if (preview.recoverable && view?.confirm(`恢复之前通过整理入口归档的剪辑历史（最多 ${preview.recoverable} 个）？`)) action = 'restore';
+      if (!action) return;
+      const result = await call(action, true);
+      view?.alert(`已处理 ${result.changed} 个，跳过 ${result.skipped} 个，失败 ${result.failed} 个。`);
+      refresh();
+    } catch { view?.alert('历史整理未完成，请刷新后查看状态再重试。'); }
+    finally { organizing = false; }
   };
 
   const openPopover = () => {
@@ -948,43 +1102,11 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     };
     item('工作区', 'workspaces', 'grid');
     item(EDITING_LABEL, 'editing', 'clapper');
-    if (mode === 'editing') {
-      const batch = doc.createElement('button');
-      batch.type = 'button';
-      batch.setAttribute('role', 'menuitem');
-      batch.style.cssText = 'display:block;width:100%;padding:7px 9px;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;';
-      batch.textContent = '整理剪辑历史';
-      batch.onclick = async () => {
-        const view = doc.defaultView;
-        const call = (action, confirmed = false) => postJson('/api/no996-openfilm/editing-archive-batch', { action, confirmed });
-        try {
-          batch.disabled = true;
-          const preview = await call('preview');
-          if (!preview.available) { view?.alert('当前 DSH 不支持归档。'); return; }
-          let action;
-          if (preview.eligible && view?.confirm(`归档 ${preview.eligible} 个空闲剪辑会话？不会删除历史或停止任务。取消可查看恢复选项。`)) action = 'archive';
-          else if (preview.recoverable && view?.confirm(`恢复之前通过整理入口归档的剪辑历史（最多 ${preview.recoverable} 个）？`)) action = 'restore';
-          if (!action) return;
-          const result = await call(action, true);
-          view?.alert(`已处理 ${result.changed} 个，跳过 ${result.skipped} 个，失败 ${result.failed} 个。`);
-          closePopover();
-          refresh();
-        } catch { view?.alert('历史整理未完成，请刷新后查看状态再重试。'); }
-        finally { batch.disabled = false; }
-      };
-      popover.append(batch);
-    }
-    const rect = trigger.getBoundingClientRect();
-    popover.style.left = `${Math.max(8, Math.min(rect.left, (doc.defaultView?.innerWidth ?? 1200) - 230))}px`;
-    popover.style.top = `${Math.round(rect.bottom + 4)}px`;
+    popover.style.boxSizing = 'border-box';
+    popover.style.overflowY = 'auto';
     doc.body.append(popover);
-    const dismiss = event => {
-      if (popover && !popover.contains(event.target) && event.target !== trigger) {
-        closePopover();
-        doc.removeEventListener('pointerdown', dismiss, true);
-      }
-    };
-    doc.addEventListener('pointerdown', dismiss, true);
+    placeMenu(popover, trigger);
+    closeSwitcherListeners = watchMenu(popover, trigger, closePopover);
   };
 
   // A lost header used to mean a dead switch: mount() called cleanup() and only a
@@ -1020,7 +1142,9 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     // No header owns the list right now: show the shipped one rather than leaving a
     // hidden list with nothing to switch back with.
     restoreHidden();
+    areaBus.setSidebarMounted(false);
     if (list) list.style.display = 'none';
+    mounted?.header.removeAttribute('data-no996-editing');
     if (lostTicks === 3 && mode === 'editing') {
       mode = 'workspaces';
       if (mounted?.header) mounted.header.removeAttribute('data-no996-editing');
@@ -1036,12 +1160,17 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
   // entries for one conversation; that sent people looking for their own chat
   // into copying it, which forked the history. Showing it is the honest state.)
   const mount = () => {
+    if (disposed) return;
     const found = findHeader(doc);
     if (!found) { noteLoss('no-header'); return; }
     if (lostReason) {
       pageLog('switch-remounted', lostReason);
       lostReason = ''; lostTicks = 0;
       stopRetry();
+      if (mounted?.header === found.header) {
+        areaBus.setSidebarMounted(true);
+        applyMode();
+      }
     }
     if (mounted && mounted.header === found.header && trigger?.isConnected && list?.isConnected) {
       // A re-render may recreate the label span or a header button; follow the new
@@ -1081,6 +1210,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
     if (span) span.style.display = 'none';
     mounted = { span: span ?? null, header, actions };
     listContainer(header);
+    areaBus.setSidebarMounted(true);
     // The shipped search filters our list while the editing area is showing.
     onSearch = event => {
       if (mode !== 'editing') return;
@@ -1090,6 +1220,15 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
       if (list) renderRows(list, projects);
     };
     header.addEventListener('input', onSearch, true);
+    const queueSearch = () => queueMicrotask(() => { if (mounted?.header === header) syncSearch(); });
+    for (const event of ['focusin', 'focusout', 'input', 'click']) header.addEventListener(event, queueSearch, true);
+    const HeaderObserver = doc.defaultView?.MutationObserver ?? MutationObserver;
+    const searchObserver = new HeaderObserver(queueSearch);
+    searchObserver.observe(header, { attributes: true, attributeFilter: ['class', 'aria-expanded', 'hidden'], subtree: true });
+    stopSearchWatch = () => {
+      searchObserver.disconnect();
+      for (const event of ['focusin', 'focusout', 'input', 'click']) header.removeEventListener(event, queueSearch, true);
+    };
     // Choosing the video tab is the same intent as choosing the editing area.
     onDocumentClick = event => {
       // Only the navigation entry for the studio counts. Matching any button whose
@@ -1115,8 +1254,16 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions } = {}) {
   observer = new (doc.defaultView?.MutationObserver ?? MutationObserver)(schedule);
   observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true });
   mount();
+  const stopArea = areaBus.subscribe(event => {
+    if (event.type === 'show-editing') {
+      setMode('editing');
+      doc.defaultView?.requestAnimationFrame?.(() => trigger?.focus?.());
+    }
+  });
 
   return () => {
+    stopArea();
+    areaBus.setArea('workspaces');
     disposed = true;
     observer?.disconnect();
     cleanup();

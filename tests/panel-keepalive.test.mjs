@@ -41,5 +41,6 @@ test('the entry keeps the panel in a slot rendered for the whole frame', async (
   assert.doesNotMatch(entry, /name: 'main', key: PANEL[^\n]*\}, Panel\)/);
   assert.match(entry, /if \(!mounted\) return null/);
   assert.match(entry, /display: shown \? 'flex' : 'none'/);
-  assert.match(entry, /data-no996-return-to-dsh/);
+  assert.doesNotMatch(entry, /data-no996-return-to-dsh|panel-strip/);
+  assert.match(entry, /recover: focus \? recover : undefined/);
 });

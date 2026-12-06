@@ -1,0 +1,13 @@
+diff --git a/plugins/cut/src/components/ProjectView.tsx b/plugins/cut/src/components/ProjectView.tsx
+index 741c49b..6b9af09 100644
+--- a/plugins/cut/src/components/ProjectView.tsx
++++ b/plugins/cut/src/components/ProjectView.tsx
+@@ -5066,7 +5066,7 @@ export function ProjectView({ projectId, onProject }: {
+   const topBarTools = React.useMemo(() => (<>
+     {exportAway ? null : (<>
+     <Tooltip label={t('plugin.cut.projectMenu.export')} side="bottom" action="export">
+-      <button type="button" aria-label={t('plugin.cut.projectMenu.export')} aria-haspopup="dialog" aria-expanded={exportOpen} className={TOP_BTN}
++      <button type="button" data-tour-export="" aria-label={t('plugin.cut.projectMenu.export')} aria-haspopup="dialog" aria-expanded={exportOpen} className={TOP_BTN}
+         onClick={() => barDoes.askExport()}>
+         <Upload size={16} />
+       </button>

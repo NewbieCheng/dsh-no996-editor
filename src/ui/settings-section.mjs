@@ -4,9 +4,8 @@
 // dsh-codex-subscription do on this host.
 //
 // Same Host data as before (GET /api/no996-openfilm/environment,
-// /api/no996-openfilm/models, POST /api/no996-openfilm/auth), laid out like
-// the shipped settings pages: grouped cards, status badges, collapsible rows
-// (all collapsed by default) and a modal for sign-in.
+// /api/no996-openfilm/models, POST /api/no996-openfilm/auth), now laid out as
+// five tabs with an account bar on top and a credits chip docked bottom-right.
 //
 // Hard rules (each learned from a real outage on this host):
 // - never touch the `styles` service: the host throws on undeclared-service
@@ -18,14 +17,30 @@
 //   the bundle `icon` field.
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from '../studio/focus-layout.mjs';
 
+import { areaBus } from '../host/area-bus.mjs';
+import { createCapabilityControls } from './capability-controls.mjs';
+import { createCreationLibraryControls } from './creation-library-controls.mjs';
+import { NO996_SETTINGS_CSS } from './settings/css.mjs';
+import { createCreditChip, formatCachedAt, formatPoints } from './settings/credits.mjs';
+import { createSettingsKit } from './settings/kit.mjs';
+import { createLoginDialog } from './settings/login-dialog.mjs';
+import { createSelectControls } from './settings/select.mjs';
+
+export { NO996_SETTINGS_CSS };
+
 export function createNo996SettingsSection(React) {
   const h = React.createElement;
   const S = 'data-no996-settings';
-  const ICON_LABEL = {
-    fish: '鱼', cake: '蛋糕', egg: '蛋', milk: '牛奶', chili: '辣椒', potato: '土豆',
-    chocolate: '巧克力', garlic: '蒜', scallion: '葱', mint: '薄荷', snow_lotus: '雪莲',
-    sweet_potato: '红薯', bean: '豆子',
-  };
+  const kit = createSettingsKit(React);
+  const {
+    Card, Row, Badge, Btn, Switch, Tabs, Disclosure, Progress, EmptyState,
+    Avatar, Field, Input, Textarea, Icon, Notice, Segmented,
+  } = kit;
+  const { Select } = createSelectControls(React, { Icon });
+  const CreditChip = createCreditChip(React, { Icon });
+  const LoginDialog = createLoginDialog(React, kit);
+  const CapabilityControls = createCapabilityControls(React);
+  const CreationLibraryControls = createCreationLibraryControls(React);
 
   async function postAuth(payload) {
     const surface = `${window.location.protocol}//${window.location.host}`;
@@ -42,147 +57,20 @@ export function createNo996SettingsSection(React) {
     return data;
   }
 
-  function captchaHint(prompt, iconTarget) {
-    const icon = ICON_LABEL[iconTarget] || '图标';
-    if (prompt === 'click_largest') return `请点击最大的${icon}`;
-    if (prompt === 'click_smallest') return `请点击最小的${icon}`;
-    if (prompt === 'click_second_smallest') return `请点击第二小的${icon}`;
-    if (prompt === 'click_icon') return `请点击图中的${icon}`;
-    if (prompt === 'click_sequence') return '请按提示顺序点击';
-    if (prompt === 'click_size_asc') return `请按从小到大点击${icon}`;
-    if (prompt === 'click_size_desc') return `请按从大到小点击${icon}`;
-    return '请完成人机验证';
-  }
-
-  function Card({ title, hint, action, children }) {
-    return h('section', { [S]: 'card' },
-      h('div', { [S]: 'card-head' },
-        h('div', null,
-          h('h3', { [S]: 'card-title' }, title),
-          hint ? h('p', { [S]: 'card-hint' }, hint) : null,
-        ),
-        action || null,
-      ),
-      h('div', { [S]: 'card-body' }, children),
-    );
-  }
-
-  function Badge({ tone = 'idle', children }) {
-    return h('span', { [S]: 'badge', [`${S}-tone`]: tone }, children);
-  }
-
-  function Row({ label, detail, badge, children }) {
-    return h('div', { [S]: 'row' },
-      h('div', { [S]: 'row-main' },
-        h('div', { [S]: 'row-label' }, label, badge || null),
-        detail ? h('div', { [S]: 'row-detail' }, detail) : null,
-      ),
-      children ? h('div', { [S]: 'row-action' }, children) : null,
-    );
-  }
-
-  function Btn({ variant = 'ghost', children, ...rest }) {
-    return h('button', { [S]: 'btn', [`${S}-variant`]: variant, type: 'button', ...rest }, children);
-  }
-
-  function Chevron({ open }) {
-    return h('svg', {
-      [S]: 'chevron', [`${S}-open`]: open ? '1' : undefined,
-      width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none',
-      stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
-      'aria-hidden': true,
-    }, h('path', { d: 'm9 18 6-6-6-6' }));
-  }
-
-  function Disclosure({ title, summary, children }) {
-    const [open, setOpen] = React.useState(false);
-    return h('div', { [S]: 'disclosure' },
-      h('button', { [S]: 'disclosure-head', type: 'button', onClick: () => setOpen(v => !v), 'aria-expanded': open ? 'true' : 'false' },
-        h('span', null, title),
-        h('span', { [S]: 'disclosure-summary' }, summary || (open ? '收起' : '展开')),
-        h(Chevron, { open }),
-      ),
-      open ? h('div', { [S]: 'disclosure-body' }, children) : null,
-    );
-  }
-
-  function Modal({ title, onClose, children }) {
-    return h('div', { [S]: 'modal-backdrop', onClick: event => { if (event.target === event.currentTarget) onClose(); } },
-      h('div', { [S]: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-        h('div', { [S]: 'modal-head' },
-          h('h2', { [S]: 'modal-title' }, title),
-          h('button', { [S]: 'modal-x', type: 'button', onClick: onClose, 'aria-label': '关闭' }, '×'),
-        ),
-        h('div', { [S]: 'modal-body' }, children),
-      ),
-    );
-  }
-
-  function LoginDialog({ busy, message, onLogin, onClose }) {
-    const [account, setAccount] = React.useState('');
-    const [password, setPassword] = React.useState('');
-    const [cap, setCap] = React.useState(null);
-    const [clicks, setClicks] = React.useState([]);
-    const [localMsg, setLocalMsg] = React.useState('');
-
-    const openCaptcha = React.useCallback(async () => {
-      setLocalMsg('');
-      setClicks([]);
-      try {
-        setCap(await postAuth({ action: 'captcha', type: 'click' }));
-      } catch (fail) {
-        setCap(null);
-        setLocalMsg(String(fail?.message ?? fail));
-      }
-    }, []);
-
-    const submit = React.useCallback(async (captchaId, captchaCode) => {
-      const ok = await onLogin({ account, password, captchaId, captchaCode });
-      if (ok) onClose();
-      else { setClicks([]); if (captchaId) void openCaptcha(); }
-    }, [account, password, onLogin, onClose, openCaptcha]);
-
-    const clickCaptcha = React.useCallback(event => {
-      if (!cap?.id || busy) return;
-      const target = event.target?.closest?.('[data-captcha-id]');
-      const id = target?.getAttribute?.('data-captcha-id');
-      if (!id) return;
-      const prompt = cap.prompt || '';
-      const isSeq = prompt === 'click_sequence' || prompt === 'click_size_asc' || prompt === 'click_size_desc';
-      if (!isSeq) { void submit(cap.id, id); return; }
-      if (clicks.includes(id)) return;
-      const next = [...clicks, id];
-      setClicks(next);
-      const needed = prompt === 'click_sequence' ? (cap.sequence?.length || 1) : 4;
-      if (next.length >= needed) void submit(cap.id, next.join(','));
-    }, [cap, clicks, busy, submit]);
-
-    return h(Modal, { title: '登录不加班账号', onClose },
-      h('p', { [S]: 'modal-hint' }, '登录后即可使用不加班 Auto、生图、配音与联网。账号信息仅用于本机会话。'),
-      h('label', { [S]: 'field' },
-        h('span', { [S]: 'field-label' }, '邮箱或手机号'),
-        h('input', { [S]: 'input', type: 'text', value: account, placeholder: '请输入账号', autoComplete: 'username', onChange: e => setAccount(e.target.value) }),
-      ),
-      h('label', { [S]: 'field' },
-        h('span', { [S]: 'field-label' }, '密码'),
-        h('input', { [S]: 'input', type: 'password', value: password, placeholder: '至少 6 位', autoComplete: 'current-password', onChange: e => setPassword(e.target.value) }),
-      ),
-      h('div', { [S]: 'field-actions' },
-        h(Btn, { onClick: () => void openCaptcha(), disabled: busy }, cap ? '刷新人机验证' : '获取人机验证'),
-        cap?.id ? h('span', { [S]: 'captcha-hint' }, `${captchaHint(cap.prompt, cap.icon_target)}${clicks.length ? `（已点 ${clicks.length}）` : ''}`) : null,
-      ),
-      cap?.svg ? h('div', { [S]: 'captcha', onClick: clickCaptcha, dangerouslySetInnerHTML: { __html: cap.svg } }) : null,
-      (message || localMsg) ? h('p', { [S]: 'notice', [`${S}-tone`]: 'error' }, message || localMsg) : null,
-      h('div', { [S]: 'modal-actions' },
-        h(Btn, { onClick: onClose }, '取消'),
-        h(Btn, { variant: 'primary', onClick: () => void submit(cap?.id, ''), disabled: busy || !account.trim() || password.length < 6 || !cap?.id }, busy ? '登录中…' : '登录'),
-      ),
-    );
-  }
+  const TABS = [
+    { id: 'overview', label: '概览' },
+    { id: 'appearance', label: '外观' },
+    { id: 'tools', label: '技能与提示词' },
+    { id: 'models', label: '模型与组件' },
+    { id: 'advanced', label: '高级与诊断' },
+  ];
 
   return function No996SettingsSection() {
     const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+    // Keep `data` as the first useState call: the node test harness feeds the
+    // environment fixture through the first state slot.
     const [data, setData] = React.useState(null);
+    const [tab, setTab] = React.useState('overview');
     const [error, setError] = React.useState('');
     const [loading, setLoading] = React.useState(true);
     const [busy, setBusy] = React.useState(false);
@@ -270,6 +158,7 @@ export function createNo996SettingsSection(React) {
 
     const fmtMb = n => `${(Math.max(0, Number(n) || 0) / (1024 * 1024)).toFixed(1)} MB`;
     const auth = data?.workbenchAuth;
+    const wallet = data?.wallet || null;
     const formal = Boolean(auth?.loggedIn && !auth?.guest && !auth?.dev);
     const preset = data?.preset;
     const skills = Array.isArray(data?.skills?.isolated) ? data.skills.isolated : [];
@@ -282,79 +171,198 @@ export function createNo996SettingsSection(React) {
       'openfilm-motion': '不加班 · 动效制作',
       'openfilm-vibe-craft': '不加班 · Vibe 创作',
     };
-    const brandedCopy = (value = '') => String(value).replace(/\bOpenFilm\b/gi, '不加班剪辑台');
+    const brandedCopy = (value = '') => String(value).replace(/\bOpenFilm\b/gi, '视频创作台');
+    const accountName = formal ? (auth.displayName || auth.account || '正式账号') : auth?.guest ? '游客模式' : '未登录';
+    const accountDetail = formal ? (auth.account || '不加班 Auto 与平台能力已就绪') : '登录后使用不加班 Auto、生图、配音与联网';
+    const visionReady = Boolean(vision?.managed && vision?.runtime?.ready);
+    const panel = (id, children) => h('section', {
+      [S]: 'panel', role: 'tabpanel', 'aria-label': TABS.find(item => item.id === id)?.label,
+      ...(tab === id ? {} : { hidden: true }),
+    }, children);
 
-    return h('div', { [S]: '' },
-      h(Card, {
-        title: '不加班账号与模型',
-        hint: '不加班 Auto · 生图 · 配音 · 联网',
-        action: auth ? (formal
-          ? h(Btn, { onClick: () => void logout(), disabled: busy }, busy ? '退出中…' : '退出登录')
-          : h(Btn, { variant: 'primary', onClick: () => setLoginOpen(true) }, '登录')) : null,
-      },
-        !auth ? h('p', { [S]: 'muted' }, loading ? '正在读取账号状态…' : `读取失败：${error || '未知错误'}`) : null,
-        auth ? h(Row, {
-          label: h('span', null, formal ? (auth.displayName || auth.account || '正式账号') : (auth.guest ? '游客模式' : '未登录')),
-          badge: h(Badge, { tone: formal ? 'success' : 'idle' }, formal ? '已登录' : (auth.guest ? '游客' : '未登录')),
-          detail: formal ? '不加班 Auto 与平台能力已就绪' : '模型列表显示「不加班 Auto (需先登录)」，登录后自动启用',
-        }) : null,
+    const modeCard = (value, title, desc, icon) => h('button', {
+      key: value, [S]: 'mode-card', type: 'button',
+      'aria-pressed': presentation === value ? 'true' : 'false',
+      ...(presentation === value ? { [`${S}-active`]: '1' } : {}),
+      onClick: () => setStudioPresentation(value),
+    },
+      h('span', { [S]: 'mode-title' }, h(Icon, { name: icon, size: 14 }), title),
+      h('span', { [S]: 'mode-desc' }, desc),
+    );
+
+    return h('div', { [S]: 'root' },
+      h('header', { [S]: 'account-bar' },
+        h(Avatar, { name: formal ? accountName : '不' }),
+        h('div', { [S]: 'account-main' },
+          h('div', { [S]: 'account-name' }, accountName,
+            h(Badge, { tone: formal ? 'success' : 'idle' }, formal ? '已登录' : auth?.guest ? '游客' : '未登录')),
+          h('div', { [S]: 'account-sub' }, accountDetail),
+        ),
+        h('div', { [S]: 'account-actions' },
+          auth ? (formal
+            ? h(Btn, { icon: 'logout', onClick: () => void logout(), disabled: busy }, busy ? '退出中…' : '退出登录')
+            : h(Btn, { variant: 'primary', icon: 'login', onClick: () => setLoginOpen(true) }, '登录')) : null,
+        ),
       ),
 
-      h(Card, { title: '不加班模型与组件', hint: '按需安装，不后台静默下载' },
+      h(Tabs, { items: TABS, value: tab, onChange: setTab }),
+
+      panel('overview', h(React.Fragment, null,
+        h(Card, {
+          title: '创作账号', hint: '不加班 Auto · 生图 · 配音 · 联网',
+          action: auth ? (formal
+            ? h(Btn, { onClick: () => void logout(), disabled: busy }, busy ? '退出中…' : '退出登录')
+            : h(Btn, { variant: 'primary', onClick: () => setLoginOpen(true) }, '登录')) : null,
+        },
+          !auth ? h('p', { [S]: 'notice' }, loading ? '正在读取账号状态…' : `读取失败：${error || '未知错误'}`) : null,
+          auth ? h(Row, {
+            label: formal ? accountName : auth.guest ? '游客模式' : '未登录',
+            badge: h(Badge, { tone: formal ? 'success' : 'idle' }, formal ? '已登录' : auth.guest ? '游客' : '未登录'),
+            detail: formal ? '不加班 Auto 与平台能力已就绪' : '模型列表显示「不加班 Auto (需先登录)」，登录后自动启用',
+          }) : null,
+        ),
+        h(Card, {
+          title: '积分钱包', hint: '来自本机缓存的最近一次余额，不主动联网',
+          action: h(Btn, { icon: 'refresh', onClick: () => void load(), disabled: loading }, loading ? '读取中…' : '刷新'),
+        },
+          h('div', { [S]: 'wallet-hero' },
+            h('span', { [S]: 'wallet-label' }, '可用积分'),
+            h('strong', { [S]: 'wallet-value' }, formatPoints(wallet?.available_points)),
+          ),
+          h('div', { [S]: 'wallet-grid' },
+            [['永久积分', wallet?.points_balance], ['本周期积分', wallet?.period_points_balance], ['专家积分', wallet?.expert_points_balance]]
+              .map(([label, value]) => h('div', { key: label, [S]: 'wallet-cell' },
+                h('div', { [S]: 'wallet-cell-label' }, label),
+                h('div', { [S]: 'wallet-cell-value' }, formatPoints(value)),
+              )),
+          ),
+          h('div', { [S]: 'wallet-meta' }, wallet?.cached_at
+            ? `缓存于 ${formatCachedAt(wallet.cached_at)}${wallet?.period_expires_at ? ` · 周期积分到期 ${String(wallet.period_expires_at).slice(0, 10)}` : ''}`
+            : formal ? '还没有余额缓存；在视频创作台里使用一次账号能力后会写入。' : '登录后显示积分。'),
+        ),
+        h(Card, { title: '运行状态', hint: '剪辑预设、模型组件与工具目录' },
+          h(Row, {
+            label: '不加班剪辑预设',
+            badge: h(Badge, { tone: preset?.ok ? 'success' : 'error' }, preset?.ok ? '已加载' : '未加载'),
+            detail: !preset ? '读取中…' : preset.ok ? '剪辑对话使用此预设' : '剪辑预设未就绪，请检查插件状态',
+          }),
+          h(Row, {
+            label: '本地视觉组件',
+            badge: h(Badge, { tone: visionReady ? 'success' : 'idle' }, vision?.managed ? '已安装' : '未安装'),
+            detail: vision ? `${vision.managed ? '已安装' : '未安装'} · 运行时 ${vision.runtime?.ready ? '已就绪' : '缺失'}` : '组件状态读取中…',
+          }),
+          h(Row, { label: '剪辑工具', detail: `${tools.length} 个已注册工具 · ${skills.length} 个内置技能` }),
+          h('div', { [S]: 'toolbar' },
+            h(Btn, { onClick: () => setTab('tools') }, '管理技能'),
+            h(Btn, { onClick: () => setTab('models') }, '管理模型组件'),
+            h(Btn, { onClick: () => setTab('advanced') }, '诊断信息'),
+          ),
+        ),
+      )),
+
+      panel('appearance', h(Card, {
+        title: '显示模式', hint: '嵌入模式保留 DSH 导航；沉浸模式铺满创作区，不改变窗口大小。',
+      },
+        h('div', { [S]: 'mode-grid' },
+          modeCard('focus', '沉浸模式', '铺满创作区，适合专注剪辑', 'screen'),
+          modeCard('embedded', '嵌入模式', '保留 DSH 左侧导航与工作区', 'layers'),
+        ),
+        h(Row, {
+          label: '当前模式',
+          badge: h(Badge, { tone: 'brand' }, presentation === 'focus' ? '沉浸模式' : '嵌入模式'),
+          detail: '切换后立即生效，可在工作时随时改回。',
+        }),
+      )),
+
+      panel('tools', h(React.Fragment, null,
+        h(Card, { title: '创作能力', hint: '管理剪辑对话的技能和能力' },
+          h(CapabilityControls, { Row, Badge, Switch }),
+        ),
+        h(Card, { title: '技能与创作提示词', hint: '本地导入、按轮引用或设为项目默认' },
+          h(CreationLibraryControls, {
+            Row, Badge, Btn, Input, Textarea, Select, Field, Switch, Icon, EmptyState, Segmented,
+          }),
+        ),
+        h(Card, { title: '剪辑预设' },
+          h(Row, {
+            label: '不加班剪辑预设',
+            badge: h(Badge, { tone: preset?.ok ? 'success' : 'error' }, preset?.ok ? '已加载' : '未加载'),
+            detail: !preset ? '读取中…' : preset.ok ? '剪辑对话使用此预设' : '剪辑预设未就绪，请检查插件状态',
+          }),
+        ),
+      )),
+
+      panel('models', h(Card, { title: '模型与本地组件', hint: '按需安装，不后台静默下载' },
         vision ? h(Row, {
           label: '不加班本地视觉组件',
           badge: h(Badge, { tone: vision.managed ? 'success' : 'idle' }, vision.managed ? '已安装' : '未安装'),
           detail: `压缩包约 ${fmtMb(vision.downloadBytes || 15449643)} / 解压 ${fmtMb(vision.declaredBytes)} · 运行时 ${vision.runtime?.ready ? '已就绪' : '缺失'}`,
         },
-          h('div', { [S]: 'btn-group' },
-            !vision.managed && !vision.installing ? h(Btn, { onClick: () => void postModels({ action: 'install', id: 'no996-models-vision' }), disabled: busy }, '安装') : null,
+          h('div', { [S]: 'toolbar' },
+            !vision.managed && !vision.installing ? h(Btn, { variant: 'primary', onClick: () => void postModels({ action: 'install', id: 'no996-models-vision' }), disabled: busy }, '安装') : null,
             vision.managed && !confirmRemove ? h(Btn, { onClick: () => setConfirmRemove(true), disabled: busy }, `卸载（释放 ${fmtMb(vision.reclaimableBytes)}）`) : null,
             vision.managed && confirmRemove ? h(Btn, { variant: 'danger', onClick: () => { setConfirmRemove(false); void postModels({ action: 'remove', id: 'no996-models-vision' }); }, disabled: busy }, '确认卸载') : null,
             confirmRemove ? h(Btn, { onClick: () => setConfirmRemove(false) }, '取消') : null,
           ),
-        ) : h('p', { [S]: 'muted' }, '组件状态读取中…'),
-        vision?.installing ? h('div', { [S]: 'progress' },
-          h('div', { [S]: 'progress-fill', style: { width: `${Math.min(100, Math.round(((Number(vision.install?.seen) || 0) / (Number(vision.install?.total) || 1)) * 100))}%` } }),
-        ) : null,
-        h(Row, {
-          label: '离线导入视觉组件',
-          detail: '离线机器可用；导入会校验 SHA-256',
-        },
-          h(Btn, { onClick: () => setShowImport(v => !v) }, showImport ? '收起' : '选择压缩包'),
+        ) : h('p', { [S]: 'notice' }, '组件状态读取中…'),
+        vision?.installing ? h(Progress, {
+          label: '视觉组件安装进度',
+          value: Math.min(100, Math.round(((Number(vision.install?.seen) || 0) / (Number(vision.install?.total) || 1)) * 100)),
+        }) : null,
+        h(Row, { label: '离线导入视觉组件', detail: '离线机器可用；导入会校验 SHA-256' },
+          h(Btn, { icon: showImport ? 'close' : 'upload', onClick: () => setShowImport(value => !value) }, showImport ? '收起' : '选择压缩包'),
         ),
         showImport ? h('div', { [S]: 'import' },
-          h('input', { [S]: 'input', type: 'text', value: tarPath, placeholder: '本地 .tgz 的绝对路径', onChange: e => setTarPath(e.target.value) }),
+          h(Input, {
+            type: 'text', value: tarPath, placeholder: '本地 .tgz 的绝对路径',
+            'aria-label': '本地压缩包路径',
+            onChange: event => setTarPath(event.target.value),
+          }),
           h(Btn, { variant: 'primary', disabled: busy || !tarPath.trim(), onClick: () => void postModels({ action: 'import-local', id: 'no996-models-vision', path: tarPath.trim() }) }, '导入'),
         ) : null,
-        message ? h('p', { [S]: 'notice' }, message) : null,
+        message ? h(Notice, { tone: 'error' }, message) : null,
+      )),
+
+      panel('advanced', h(React.Fragment, null,
+        h(Card, {
+          title: '技能与工具目录',
+          hint: '仅列出剪辑台内置技能，不包含 DSH 全局技能',
+        },
+          h(Disclosure, {
+            title: `内置技能（${skills.length}）`,
+            summary: '只读；由剪辑预设同源提供',
+          }, skills.length ? skills.map((skill, index) => h('div', { key: index, [S]: 'skill' },
+            h('div', { [S]: 'skill-name' }, (Object.hasOwn(skillLabels, skill.id) && skillLabels[skill.id]) || (Object.hasOwn(skillLabels, skill.name) && skillLabels[skill.name]) || brandedCopy(skill.name || skill.id || '未命名')),
+            h('div', { [S]: 'skill-desc' }, brandedCopy(skill.description)),
+          )) : h('p', { [S]: 'notice' }, '暂无内置技能。')),
+          h(Disclosure, {
+            title: `工具目录（${tools.length}）`,
+            summary: '是否可调用以上方能力开关和当前会话为准',
+          }, tools.length ? tools.map((tool, index) => h('div', { key: index, [S]: 'skill' },
+            h('div', { [S]: 'skill-name' }, brandedCopy(tool.name?.replace(/^openfilm_/i, 'no996_'))),
+            h('div', { [S]: 'skill-desc' }, brandedCopy(tool.description)),
+          )) : h('p', { [S]: 'notice' }, '暂无剪辑工具。')),
+        ),
+        h(Card, { title: '诊断与维护' },
+          h(Row, { label: '项目导航', detail: 'DSH 左侧剪辑区不可用时，可恢复创作台内建的项目导航。' },
+            h('div', { [S]: 'toolbar' },
+              h(Btn, { onClick: () => areaBus.setStudioSidebar(true) }, '恢复 Studio 导航'),
+              h(Btn, { onClick: () => areaBus.setStudioSidebar(false) }, '使用 DSH 左侧导航'),
+            )),
+          h(Row, { label: '环境信息', detail: `Web 服务：${data?.web?.available ? '可用' : '不可用'} · 剪辑预设：${preset ? (preset.ok ? '已加载' : '异常') : '未知'}` },
+            h(Btn, { icon: 'refresh', onClick: () => void load(), disabled: loading }, loading ? '读取中…' : '重新读取')),
+          error ? h(Notice, { tone: 'error' }, `环境读取失败：${error}`) : null,
+        ),
+      )),
+
+      h('div', { [S]: 'dock' },
+        h(CreditChip, { wallet, loggedIn: formal, onReload: () => void load(), busy: loading }),
       ),
 
-      h(Card, { title: '不加班剪辑台', hint: '设置剪辑区显示方式，并查看预设、技能与工具' },
-        h(Row, { label: '进入剪辑区时', detail: '整窗专注会覆盖 DSH 工作区；不改变窗口大小。' },
-          h('select', { [S]: 'btn', 'aria-label': '进入剪辑区时', value: presentation, onChange: event => setStudioPresentation(event.target.value) },
-            h('option', { value: 'focus' }, '沉浸模式（默认）'), h('option', { value: 'embedded' }, '嵌入模式'))),
-        h(Row, {
-          label: '不加班剪辑预设',
-          badge: h(Badge, { tone: preset?.ok ? 'success' : 'error' }, preset?.ok ? '已加载' : '未加载'),
-          detail: !preset ? '读取中…' : preset.ok ? '剪辑对话使用此预设' : '剪辑预设未就绪，请检查插件状态',
-        }),
-        h(Disclosure, {
-          title: `不加班内置技能（${skills.length}）`,
-          summary: '仅列出剪辑台内置技能，不包含 DSH 全局技能',
-        }, skills.length ? skills.map(skill => h('div', { [S]: 'skill' },
-          h('div', { [S]: 'skill-name' }, (Object.hasOwn(skillLabels, skill.id) && skillLabels[skill.id]) || (Object.hasOwn(skillLabels, skill.name) && skillLabels[skill.name]) || brandedCopy(skill.name || skill.id || '未命名')),
-          h('div', { [S]: 'skill-desc' }, brandedCopy(skill.description)),
-        )) : h('p', { [S]: 'muted' }, '暂无内置技能。')),
-        h(Disclosure, {
-          title: `不加班剪辑工具（${tools.length}）`,
-          summary: '查看剪辑对话可用的文件、图像和影片处理工具',
-        }, tools.length ? tools.map(tool => h('div', { [S]: 'skill' },
-          h('div', { [S]: 'skill-name' }, brandedCopy(tool.name?.replace(/^openfilm_/i, 'no996_'))),
-          h('div', { [S]: 'skill-desc' }, brandedCopy(tool.description)),
-        )) : h('p', { [S]: 'muted' }, '暂无剪辑工具。')),
-      ),
-
-      loginOpen ? h(LoginDialog, { busy, message, onLogin: login, onClose: () => { setLoginOpen(false); setMessage(''); } }) : null,
+      loginOpen ? h(LoginDialog, {
+        busy, message, postAuth, onLogin: login,
+        onClose: () => { setLoginOpen(false); setMessage(''); },
+      }) : null,
     );
   };
 }
@@ -375,67 +383,3 @@ export function injectSettingsCss() {
   }
   return () => {};
 }
-
-/** CSS text for the settings page. Token-only, scoped to [data-no996-settings]. */
-export const NO996_SETTINGS_CSS = `
-[data-no996-settings] { color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.6; }
-[data-no996-settings] * { box-sizing: border-box; }
-[data-no996-settings="card"] { background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
-[data-no996-settings="card-head"] { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-[data-no996-settings="card-title"] { font-size: 14px; font-weight: 650; margin: 0; }
-[data-no996-settings="card-hint"] { font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 2px 0 0; }
-[data-no996-settings="card-body"] { display: flex; flex-direction: column; gap: 10px; }
-[data-no996-settings="row"] { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--dsw-alias-border-l1); }
-[data-no996-settings="row"]:first-child { border-top: none; }
-[data-no996-settings="row-main"] { min-width: 0; flex: 1; }
-[data-no996-settings="row-label"] { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-[data-no996-settings="row-detail"] { font-size: 12px; color: var(--dsw-alias-label-secondary); margin-top: 2px; word-break: break-word; }
-[data-no996-settings="row-action"] { flex-shrink: 0; }
-[data-no996-settings="badge"] { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--dsw-alias-border-l2); }
-[data-no996-settings-tone="success"] { color: var(--dsw-alias-state-success-primary); border-color: var(--dsw-alias-state-success-primary); }
-[data-no996-settings-tone="error"] { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
-[data-no996-settings-tone="warn"] { color: var(--dsw-alias-state-warn-primary); border-color: var(--dsw-alias-state-warn-primary); }
-[data-no996-settings="btn"] { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; background: transparent; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-primary); }
-[data-no996-settings="btn"]:disabled { opacity: .5; cursor: default; }
-[data-no996-settings-variant="primary"] { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); border-color: var(--dsw-alias-brand-primary); }
-[data-no996-settings-variant="danger"] { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
-[data-no996-settings="btn-group"] { display: flex; flex-wrap: wrap; gap: 8px; }
-[data-no996-settings="progress"] { height: 6px; background: var(--dsw-alias-bg-layer-2); border-radius: 999px; overflow: hidden; }
-[data-no996-settings="progress-fill"] { height: 100%; background: var(--dsw-alias-brand-primary); transition: width .2s ease; }
-[data-no996-settings="import"] { display: flex; gap: 8px; align-items: center; }
-[data-no996-settings="input"] { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12px; }
-[data-no996-settings="muted"] { color: var(--dsw-alias-label-secondary); margin: 4px 0; }
-[data-no996-settings="notice"] { color: var(--dsw-alias-label-secondary); margin: 6px 0 0; font-size: 12px; }
-[data-no996-settings="disclosure"] { border-top: 1px solid var(--dsw-alias-border-l1); }
-[data-no996-settings="disclosure-head"] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 0; background: none; border: none; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; }
-[data-no996-settings="disclosure-summary"] { flex: 1; font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary); }
-[data-no996-settings="chevron"] { flex: none; color: var(--dsw-alias-label-secondary); transition: transform .15s ease; }
-[data-no996-settings-open="1"] { transform: rotate(90deg); }
-[data-no996-settings="btn"]:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary); }
-[data-no996-settings-variant="primary"]:hover:not(:disabled) { filter: brightness(1.08); }
-[data-no996-settings="btn"]:focus-visible,
-[data-no996-settings="disclosure-head"]:focus-visible,
-[data-no996-settings="modal-x"]:focus-visible,
-[data-no996-settings="captcha"]:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-[data-no996-settings="input"]:focus { border-color: var(--dsw-alias-brand-primary); outline: none; }
-@media (prefers-reduced-motion: reduce) {
-  [data-no996-settings="chevron"], [data-no996-settings="progress-fill"] { transition: none; }
-}
-[data-no996-settings="disclosure-body"] { padding: 0 0 8px; display: flex; flex-direction: column; gap: 8px; }
-[data-no996-settings="skill"] { padding: 6px 8px; background: var(--dsw-alias-bg-layer-2); border-radius: 8px; }
-[data-no996-settings="skill-name"] { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 600; }
-[data-no996-settings="skill-desc"] { font-size: 12px; color: var(--dsw-alias-label-secondary); word-break: break-word; }
-[data-no996-settings="modal-backdrop"] { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
-[data-no996-settings="modal"] { width: min(440px, 100%); max-height: 90vh; overflow: auto; background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; box-shadow: 0 18px 48px rgba(0,0,0,.35); }
-[data-no996-settings="modal-head"] { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-[data-no996-settings="modal-title"] { font-size: 15px; font-weight: 650; margin: 0; }
-[data-no996-settings="modal-x"] { background: none; border: none; color: var(--dsw-alias-label-secondary); font-size: 20px; cursor: pointer; line-height: 1; }
-[data-no996-settings="modal-body"] { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
-[data-no996-settings="modal-hint"] { font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 0; }
-[data-no996-settings="field"] { display: flex; flex-direction: column; gap: 4px; }
-[data-no996-settings="field-label"] { font-size: 12px; font-weight: 600; }
-[data-no996-settings="field-actions"] { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-[data-no996-settings="captcha-hint"] { font-size: 12px; color: var(--dsw-alias-label-secondary); }
-[data-no996-settings="captcha"] { border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; overflow: hidden; cursor: pointer; background: var(--dsw-alias-bg-base); max-width: 360px; }
-[data-no996-settings="modal-actions"] { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-`;

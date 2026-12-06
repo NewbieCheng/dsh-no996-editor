@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { NO996_SETTINGS_CSS, createNo996SettingsSection, injectSettingsCss } from '../src/ui/settings-section.mjs';
+import { formatPoints } from '../src/ui/settings/credits.mjs';
+import { createSelectControls } from '../src/ui/settings/select.mjs';
 
 // The workbench's Settings page (`settings.section` list slot), verified against
 // the working references on this host (dsh-agy-link, dsh-codex-subscription):
@@ -54,8 +56,10 @@ test('the settings section factory builds a component without a browser', () => 
   assert.equal(typeof Component, 'function');
   const tree = Component();
   assert.ok(tree && typeof tree === 'object');
-  assert.match(JSON.stringify(tree), /沉浸模式（默认）/);
+  assert.match(JSON.stringify(tree), /沉浸模式/);
   assert.match(JSON.stringify(tree), /嵌入模式/);
+  assert.match(JSON.stringify(tree), /概览/);
+  assert.match(JSON.stringify(tree), /技能与提示词/);
   assert.equal(typeof injectSettingsCss, 'function');
 });
 
@@ -79,9 +83,9 @@ test('settings show No996 branding instead of exposing legacy identifiers', () =
   };
   const view = JSON.stringify(createNo996SettingsSection(React)());
   assert.match(view, /不加班剪辑预设/);
-  assert.match(view, /不加班内置技能（1）/);
+  assert.match(view, /内置技能（1）/);
   assert.match(view, /不加班 · 剪辑导演/);
-  assert.match(view, /不加班剪辑工具（1）/);
+  assert.match(view, /工具目录（1）/);
   assert.match(view, /no996_frame/);
   assert.doesNotMatch(view, /openfilm/i);
   assert.equal(data.preset.id, 'openfilm-video-editing');
@@ -102,7 +106,8 @@ test('the settings page is an additive slot with the official brand icon', () =>
   // exactly like the working dsh-codex-subscription on this host. Still no
   // replace anywhere: no priority on either registration.
   assert.match(entry, /inject\('settings\.section\.icon'/);
-  assert.match(entry, /brandSvgMarkup/);
+  assert.match(entry, /NAV_ICON_SVG = appIconSvg/);
+  assert.doesNotMatch(entry, /installSidebarBrand|sidebar\.brand\.(mark|name)/);
   assert.doesNotMatch(entry, /register\(\{[^}]*name: 'settings\.section[^}]*priority:/);
   assert.doesNotMatch(entry, /register\(\{[^}]*name: 'settings\.section\.icon[^}]*priority:/);
 });
@@ -141,4 +146,61 @@ test('the old detail wall is gone; the detail seat reuses the new component', ()
   const entry = codeOf('src/studio/studio-entry.js');
   assert.doesNotMatch(entry, /EnvSection|env-section|LegacyEnvCard/);
   assert.match(entry, /plugins\.bundle\.config[\s\S]{0,400}SettingsSection/);
+});
+
+test('the settings page is split into tabs with a componentized kit', () => {
+  const section = codeOf('src/ui/settings-section.mjs');
+  for (const label of ['概览', '外观', '技能与提示词', '模型与组件', '高级与诊断']) {
+    assert.match(section, new RegExp(label), `missing tab ${label}`);
+  }
+  assert.match(section, /h\(Tabs, \{/);
+  assert.match(NO996_SETTINGS_CSS, /\[data-no996-settings="tabs"\]/);
+  assert.match(NO996_SETTINGS_CSS, /\[data-no996-settings="switch"\]/);
+  assert.match(NO996_SETTINGS_CSS, /\[data-no996-settings="segmented"\]/);
+  assert.match(NO996_SETTINGS_CSS, /\[data-no996-settings="credit-chip"\]/);
+});
+
+test('the creation library replaces the native project select with the combobox', () => {
+  const library = codeOf('src/ui/creation-library-controls.mjs');
+  assert.doesNotMatch(library, /h\('select'/);
+  assert.match(library, /h\(Select, \{/);
+  assert.match(library, /searchable: true/);
+  const capabilities = codeOf('src/ui/capability-controls.mjs');
+  assert.match(capabilities, /h\(Switch, \{/);
+  assert.match(capabilities, /role: 'switch'|Switch/);
+});
+
+test('wallet formatting never turns unknown values into zero', () => {
+  assert.equal(formatPoints(null), '—');
+  assert.equal(formatPoints(undefined), '—');
+  assert.equal(formatPoints('nope'), '—');
+  assert.equal(formatPoints(0), '0');
+  assert.equal(formatPoints(1234), '1,234');
+});
+
+test('the environment route carries the cached wallet', () => {
+  const route = codeOf('src/studio/studio-controller/routes/environment.mjs');
+  assert.match(route, /wallet = null/);
+  assert.match(route, /walletView/);
+  assert.match(codeOf('src/studio/studio-controller.mjs'), /wallet: async \(\) => balanceFromPrefs/);
+});
+
+test('the select control exposes a listbox trigger without a native select', () => {
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [initial, () => {}],
+    useEffect: () => {},
+    useCallback: fn => fn,
+  };
+  const Icon = () => null;
+  const { Select } = createSelectControls(React, { Icon });
+  const tree = Select({
+    value: 'a', ariaLabel: '作用范围', searchable: true,
+    options: [{ value: 'a', label: '个人' }, { value: 'b', label: '项目 B', group: '项目' }],
+    onChange: () => {},
+  });
+  const view = JSON.stringify(tree);
+  assert.match(view, /aria-haspopup":"listbox/);
+  assert.match(view, /个人/);
+  assert.doesNotMatch(view, /<select/);
 });

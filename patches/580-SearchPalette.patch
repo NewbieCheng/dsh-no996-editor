@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
-index c15e1e5..b6dc6df 100644
+index c15e1e5..fcf0178 100644
 --- a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
 +++ b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
 @@ -37,7 +37,7 @@ export function SearchPalette({ open, projectId, onClose, onOpenProject, onOpenC
@@ -11,7 +11,7 @@ index c15e1e5..b6dc6df 100644
    onNewProject: () => void;
    onPage: (page: SidePage) => void;
  }) {
-@@ -106,7 +106,7 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
+@@ -106,10 +106,10 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
      run: () => close(() => onOpenProject(p.id)),
    }));
    const actionLines: Line[] = ([
@@ -19,4 +19,8 @@ index c15e1e5..b6dc6df 100644
 +    ...(onNewChat ? [{ key: 'new-chat', kind: 'actions' as const, icon: <Plus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) }] : []),
      { key: 'new-project', kind: 'actions', icon: <FolderPlus size={16} strokeWidth={1.7} />, label: t('searchPalette.newProject'), run: () => close(onNewProject) },
      { key: 'page-projects', kind: 'actions', icon: <Folders size={16} strokeWidth={1.7} />, label: t('projects.sideProjects'), run: () => close(() => onPage('projects')) },
-     { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
+-    { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
++    ...(!studioHost?.no996 ? [{ key: 'page-community', kind: 'actions' as const, icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) }] : []),
+     { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },
+   ] satisfies Line[]).filter(line => matches(line.label));
+   const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;

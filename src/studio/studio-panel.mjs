@@ -14,9 +14,9 @@
 import { areaBus } from '../host/area-bus.mjs';
 import { studioFailureSummary } from './panel-failure.mjs';
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from './focus-layout.mjs';
-import { brandSvgMarkup } from '../ui/sidebar-brand.mjs';
 import { STUDIO_FRAME_ALLOW } from './mic-delegation.mjs';
 import { createFrameCaptureHost } from './frame-capture.mjs';
+import { createSidebarHandoff } from './sidebar-handoff.mjs';
 
 /** Shared project-URL guard. The injected template picker and the standalone
  * templates page both build `/projects/<id>`, so the rule lives in one place. */
@@ -27,7 +27,7 @@ export function templateProjectUrl(editorOrigin, projectId) {
 
 export function createStudioPanel(React) {
   const h = React.createElement;
-  return function StudioPanel({ t, startStudio }) {
+  return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon }) {
     const HOST_HTTP = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol);
     const [state, setState] = React.useState({ status: 'idle' });
     const [attempt, setAttempt] = React.useState(0);
@@ -174,10 +174,37 @@ export function createStudioPanel(React) {
           else localStorage.removeItem('no996.openfilm.lastProject');
         } catch { /* private mode */ }
       };
-      const postPresentation = () => iframeRef.current?.contentWindow?.postMessage({
-        type: 'no996-openfilm:presentation-state', version: 1, mode: getStudioPresentation(),
-      }, editorOrigin);
-      const stopPresentation = subscribeStudioPresentation(postPresentation);
+      const root = globalThis.document?.documentElement;
+      const mediaTheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+      const postPresentation = () => {
+        const mode = getStudioPresentation();
+        const attribute = root?.getAttribute('data-theme');
+        const scheme = root && window.getComputedStyle?.(root).colorScheme;
+        const theme = attribute === 'dark' || attribute === 'light' ? attribute : scheme === 'dark' || scheme === 'light' ? scheme : mediaTheme?.matches ? 'dark' : 'light';
+        iframeRef.current?.contentWindow?.postMessage({ type: 'no996-openfilm:presentation-state', version: 1, mode, theme: mode === 'embedded' ? theme : null }, editorOrigin);
+      };
+      const themeObserver = root && typeof MutationObserver === 'function' ? new MutationObserver(postPresentation) : null;
+      themeObserver?.observe(root, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+      mediaTheme?.addEventListener?.('change', postPresentation);
+      let chromeReady = false;
+      const postChrome = message => iframeRef.current?.contentWindow?.postMessage({ version: 1, ...message }, editorOrigin);
+      const sidebarHandoff = createSidebarHandoff(external => postChrome({ type: 'no996-openfilm:sidebar-state', external }));
+      const syncSidebar = () => {
+        if (!chromeReady) return;
+        sidebarHandoff.update({ ...areaBus.sidebar(), embedded: getStudioPresentation() === 'embedded' });
+      };
+      const deliverCommand = () => {
+        const command = areaBus.pendingCommand();
+        if (!chromeReady || !command || !iframeRef.current?.contentWindow) return;
+        const { action, projectId } = command;
+        postChrome({ type: 'no996-openfilm:chrome-command', action, ...(projectId ? { projectId } : {}) });
+        areaBus.clearCommand(command);
+      };
+      const stopPresentation = subscribeStudioPresentation(() => { postPresentation(); syncSidebar(); });
+      const stopChrome = areaBus.subscribe(event => {
+        if (event.type === 'sidebar') syncSidebar();
+        if (event.type === 'command') deliverCommand();
+      });
       const receive = event => {
         if (event.origin !== editorOrigin || event.source !== iframeRef.current?.contentWindow) return;
         const data = event.data;
@@ -185,6 +212,23 @@ export function createStudioPanel(React) {
           if (data.mode === 'focus' || data.mode === 'embedded') setStudioPresentation(data.mode);
           else if (data.mode === undefined) postPresentation();
           return;
+        }
+        if (data?.version === 1) {
+          if (data.type === 'no996-openfilm:chrome-ready') {
+            chromeReady = true;
+            postPresentation();
+            syncSidebar();
+            deliverCommand();
+            return;
+          }
+          if (data.type === 'no996-openfilm:show-editing-area' && getStudioPresentation() === 'embedded') {
+            areaBus.requestEditing();
+            return;
+          }
+          if (data.type === 'no996-openfilm:workbench-summary') {
+            areaBus.setPoints(data.points);
+            return;
+          }
         }
         // Dictation capture: the main frame is the only caller DSH's microphone
         // policy grants, so the panel records on the shell frame's behalf. The
@@ -240,6 +284,11 @@ export function createStudioPanel(React) {
         watchNavigationRef.current = null;
         window.removeEventListener('message', receive);
         stopPresentation();
+        themeObserver?.disconnect();
+        mediaTheme?.removeEventListener?.('change', postPresentation);
+        stopChrome();
+        sidebarHandoff.dispose();
+        areaBus.setPoints(null);
         // A replaced frame must not leave the microphone open behind it.
         captureRef.current?.stopAll();
         captureRef.current = null;
@@ -403,68 +452,88 @@ export function createStudioPanel(React) {
     };
 
     const [copyStatus, setCopyStatus] = React.useState('');
+    const [showLog, setShowLog] = React.useState(false);
     const failureCard = (code, httpStatus, traceId) => {
       const summary = studioFailureSummary({ code, httpStatus, traceId, attempt });
-      return h('section', { style: { margin: 'clamp(24px, 8vh, 80px) auto', padding: 'clamp(24px, 4vw, 36px)', maxWidth: 600, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-base)', border: '1px solid var(--dsw-alias-separator)', borderRadius: 20, boxShadow: '0 16px 48px rgba(20,20,40,0.10), 0 2px 8px rgba(20,20,40,0.06)' } },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 14, marginBottom: 4 } },
-          h('span', { 'aria-hidden': true, style: { flex: '0 0 auto', width: 44, height: 44, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #ff9f43 0%, #ff6b6b 100%)', boxShadow: '0 6px 16px rgba(255,107,107,0.35)' } },
-            h('svg', { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
-              h('path', { d: 'M12 3.5 2.8 19.5h18.4L12 3.5Z', stroke: '#fff', strokeWidth: 2, strokeLinejoin: 'round' }),
-              h('path', { d: 'M12 9.5v4.5', stroke: '#fff', strokeWidth: 2, strokeLinecap: 'round' }),
-              h('circle', { cx: 12, cy: 16.8, r: 1.3, fill: '#fff' }))),
-          h('h2', { role: 'alert', style: { margin: 0, fontSize: 20, lineHeight: 1.35, fontWeight: 700 } }, t('studioFailed'))),
-        h('p', { style: { margin: '10px 0 0', fontSize: 14, lineHeight: 1.7, color: 'var(--dsw-alias-label-secondary, #636366)' } }, t(code === 'IFRAME_SILENT_TIMEOUT' ? 'studioSilentHint' : code === 'OFFICIAL_SHELL_UNAVAILABLE' ? 'studioShellMismatch' : code === 'RESTART_REQUIRED' ? 'studioUpdateHint' : 'studioFailureHint')),
-        code === 'RESTART_REQUIRED' ? h('p', { style: { margin: '10px 0 0', fontSize: 13, lineHeight: 1.7, color: 'var(--dsw-alias-label-primary)', background: 'color-mix(in srgb, var(--dsw-alias-label-primary, #111) 8%, transparent)', border: '1px solid var(--dsw-alias-separator)', borderRadius: 10, padding: '10px 12px' } }, t('studioRestartHint')) : null,
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 20 } },
-          h('button', { type: 'button', onClick: () => { setCopyStatus(''); retry(); }, style: { appearance: 'none', border: 'none', cursor: 'pointer', padding: '10px 22px', borderRadius: 12, fontSize: 14, fontWeight: 700, color: '#fff', background: 'linear-gradient(135deg, #3a3a3c 0%, #1c1c1e 100%)', boxShadow: '0 6px 16px rgba(0,0,0,0.22)' } }, t('studioRetry')),
-          h('button', { type: 'button', onClick: async () => {
-            try { await navigator.clipboard.writeText(summary); setCopyStatus('studioCopied'); }
-            catch { setCopyStatus('studioCopyFallback'); }
-          }, style: { appearance: 'none', cursor: 'pointer', padding: '10px 18px', borderRadius: 12, fontSize: 14, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', background: 'transparent', border: '1px solid var(--dsw-alias-separator)' } }, t('studioCopyDiagnostic'))),
-        copyStatus ? h('p', { role: 'status', style: { margin: '12px 0 0', fontSize: 13, color: '#2f9e44', fontWeight: 600 } }, t(copyStatus)) : null,
-        h('details', { open: copyStatus === 'studioCopyFallback' || undefined, style: { marginTop: 16, border: '1px solid var(--dsw-alias-separator)', borderRadius: 14, background: 'color-mix(in srgb, var(--dsw-alias-label-primary, #111) 4%, transparent)' } },
-          h('summary', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '11px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 700, listStyle: 'none', color: 'var(--dsw-alias-label-primary)' } },
-            h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
-              h('path', { d: 'm6 4 4 4-4 4', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' })),
+      const descKey = code === 'IFRAME_SILENT_TIMEOUT' ? 'studioSilentHint'
+        : code === 'OFFICIAL_SHELL_UNAVAILABLE' ? 'studioShellMismatch'
+          : code === 'RESTART_REQUIRED' ? 'studioRestartHint' : 'studioErrorDesc';
+      const buttonBase = {
+        appearance: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center',
+        justifyContent: 'center', gap: 6, padding: '8px 16px', borderRadius: 6,
+        fontSize: 14, fontWeight: 500, border: '1px solid transparent',
+      };
+      const ghost = { ...buttonBase, color: 'var(--dsw-alias-label-secondary)', background: 'transparent' };
+      const glyph = (...children) => h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, ...children);
+      const copySummary = async () => {
+        try { await navigator.clipboard.writeText(summary); setCopyStatus('studioCopied'); }
+        catch { setCopyStatus('studioCopyFallback'); }
+      };
+      return h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: '100%', padding: 'clamp(16px, 4vh, 40px)', boxSizing: 'border-box' } },
+        h('section', {
+          style: {
+            width: '100%', maxWidth: 480, margin: '0 auto', padding: 24, boxSizing: 'border-box',
+            background: 'var(--dsw-alias-bg-base)', border: '1px solid var(--dsw-alias-border-l1)',
+            borderRadius: 8, color: 'var(--dsw-alias-label-primary)',
+            boxShadow: '0 4px 6px -1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent), 0 2px 4px -1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent)',
+          },
+        },
+        h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 16 } },
+          h('span', { 'aria-hidden': true, style: { width: 40, height: 40, flexShrink: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--dsw-alias-bg-base))', color: 'var(--dsw-alias-state-warn-primary)' } },
+            h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+              h('circle', { cx: 12, cy: 12, r: 10 }),
+              h('line', { x1: 12, y1: 8, x2: 12, y2: 12 }),
+              h('line', { x1: 12, y1: 16, x2: 12.01, y2: 16 }))),
+          h('div', { style: { flexGrow: 1, minWidth: 0 } },
+            h('span', { style: { display: 'block', marginBottom: 4, fontSize: 12, fontWeight: 600, letterSpacing: '.5px', color: 'var(--dsw-alias-state-warn-primary)' } }, `${t('studioStatusFailed')}${Number.isInteger(httpStatus) ? ` · HTTP ${httpStatus}` : ''}`),
+            h('h2', { role: 'alert', style: { margin: '0 0 8px', fontSize: 18, lineHeight: 1.4, fontWeight: 600 } }, t('studioErrorTitle')),
+            h('p', { style: { margin: 0, fontSize: 14, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } }, t(descKey)))),
+        h('ol', { style: { margin: '16px 0', paddingLeft: 20, fontSize: 14, lineHeight: 1.6, color: 'var(--dsw-alias-label-primary)' } },
+          h('li', { style: { marginBottom: 4 } }, t('studioStep1')),
+          h('li', { style: { marginBottom: 4 } }, t('studioStep2')),
+          h('li', { style: { marginBottom: 0 } }, t('studioStep3'))),
+        h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 20 } },
+          h('button', { type: 'button', onClick: () => { setCopyStatus(''); retry(); }, style: { ...buttonBase, color: 'var(--dsw-alias-label-primary)', background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)', border: '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent)' } },
+            glyph(h('path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }), h('path', { d: 'M3 3v5h5' })), t('studioRetry')),
+          h('button', { type: 'button', onClick: () => void copySummary(), style: ghost },
+            glyph(h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })), t('studioCopyDiagnostic')),
+          h('a', { href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer', style: { ...ghost, textDecoration: 'none' } },
+            glyph(h('path', { d: 'M14 3h7v7' }), h('path', { d: 'M10 14 21 3' }), h('path', { d: 'M21 14v7H3V3h7' })), t('studioContact'))),
+        recover ? h('button', { type: 'button', onClick: recover, style: { ...ghost, marginTop: 12, border: '1px dashed var(--dsw-alias-border-l2)' } }, recoverLabel) : null,
+        h('div', { role: 'status', 'aria-live': 'polite', style: { minHeight: 17, marginTop: 8, fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' } }, copyStatus ? t(copyStatus) : ''),
+        h('div', { style: { marginTop: 12, borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: 8 } },
+          h('button', { type: 'button', onClick: () => setShowLog(value => !value), style: { display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 0, background: 'transparent', cursor: 'pointer', fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } },
+            h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { transform: showLog ? 'rotate(90deg)' : 'none', transition: 'transform .2s ease' } },
+              h('polyline', { points: '9 18 15 12 9 6' })),
             t('studioFailureDetails')),
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, padding: '0 12px 12px' } },
-            h('pre', { style: { margin: 0, padding: 14, fontSize: 12, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', userSelect: 'text', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', background: '#111114', color: '#f4f4f5', border: '1px solid #3a3a3f', borderRadius: 10, maxHeight: 220, overflow: 'auto' } }, summary),
-            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '2px 2px 0' } },
-              h('span', { style: { fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary, #8e8e93)' } }, t('studioContactHint')),
-              h('a', { href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer', style: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700, textDecoration: 'none', color: '#fff', background: 'linear-gradient(135deg, #ff9f43 0%, #ff7200 100%)', boxShadow: '0 4px 12px rgba(255,114,0,.35)' } },
-                t('studioContact'),
-                h('svg', { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', 'aria-hidden': true },
-                  h('path', { d: 'M3.5 8.5 8.5 3.5M4.5 3.5h4v4', stroke: '#fff', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' })))))));
+          h('div', { style: { display: showLog ? 'block' : 'none' } },
+            h('pre', { style: { margin: '16px 0 0', padding: 16, borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-secondary)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: 12, whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' } }, summary),
+            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 10 } },
+              h('span', { style: { fontSize: 10, color: 'var(--dsw-alias-label-secondary)' } }, t('studioContactHint')),
+              h('button', { type: 'button', onClick: () => void copySummary(), style: { ...ghost, padding: '4px 0', fontSize: 11, fontWeight: 650 } },
+                glyph(h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })), t('studioCopyDiagnostic'))))),
+        h('div', { style: { marginTop: 10, textAlign: 'center', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, t('studioFooter'))));
     };
     let studio;
     const archived = archive?.available !== false && archive?.archived === true;
     if (state.status === 'loading' || state.status === 'idle') {
-      // Centered branded splash: the real 不加班 mark on a navy tile, halo
-      // glow, orbiting ring, sweep bar and dots. Keyframes ride in a scoped
+      // Centered splash: breathing mark, title, one-line description, an
+      // indeterminate bar and a connection hint. Keyframes ride in a scoped
       // <style> so the Host page needs no new CSS.
-      const splashDark = typeof document !== 'undefined'
-        ? document.documentElement?.getAttribute('data-theme') !== 'light'
-        : true;
-      const splashCss = '@keyframes no996SplashSpin{to{transform:rotate(360deg)}}'
-        + '@keyframes no996SplashBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}'
-        + '@keyframes no996SplashGlow{0%,100%{opacity:.55}50%{opacity:1}}'
-        + '@keyframes no996SplashSweep{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}'
-        + '@keyframes no996SplashDot{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}';
-      const dot = delay => h('span', { style: { width: 6, height: 6, borderRadius: '50%', background: 'var(--dsw-alias-label-secondary, #8e8e93)', animation: `no996SplashDot 1.2s ease-in-out ${delay}s infinite` } });
+      const splashCss = '@keyframes no996SplashBreathe{0%,100%{transform:scale(.94);opacity:.86}50%{transform:scale(1.06);opacity:1}}'
+        + '@keyframes no996SplashIndeterminate{0%{transform:translateX(-120%)}100%{transform:translateX(420%)}}';
       studio = h('div', { role: 'status', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', minHeight: 320, background: 'var(--dsw-alias-bg-base)' } },
         h('style', {}, splashCss),
-        h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center', padding: 24 } },
-          h('div', { style: { position: 'relative', width: 120, height: 120, display: 'flex', alignItems: 'center', justifyContent: 'center' } },
-            h('div', { 'aria-hidden': true, style: { position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,114,0,.28) 0%, rgba(255,114,0,0) 65%)', animation: 'no996SplashGlow 2.2s ease-in-out infinite' } }),
-            h('div', { 'aria-hidden': true, style: { position: 'absolute', inset: 6, borderRadius: '50%', border: '3px solid transparent', borderTopColor: '#ff7200', borderRightColor: 'rgba(255,114,0,.4)', animation: 'no996SplashSpin 1.1s linear infinite' } }),
-            h('div', { style: { position: 'relative', width: 84, height: 84, borderRadius: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #0e2c5c 0%, #060d1f 100%)', border: '1px solid rgba(255,255,255,.12)', boxShadow: '0 12px 32px rgba(0,0,0,.45)', animation: 'no996SplashBreathe 2.2s ease-in-out infinite' } },
-              h('span', { style: { display: 'inline-flex', width: 54, height: 54, alignItems: 'center', justifyContent: 'center' }, dangerouslySetInnerHTML: { __html: brandSvgMarkup({ dark: splashDark, size: 54 }) } }))),
-          h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 } },
-            h('div', { style: { fontSize: 16, fontWeight: 700, letterSpacing: '.01em', color: 'var(--dsw-alias-label-primary)' } }, t('studioLoading')),
-            h('div', { 'aria-hidden': true, style: { width: 184, height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--dsw-alias-label-primary, #fff) 12%, transparent)' } },
-              h('div', { style: { width: '32%', height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #ff9f43, #ff7200)', animation: 'no996SplashSweep 1.4s ease-in-out infinite' } })),
-            h('div', { 'aria-hidden': true, style: { display: 'flex', gap: 6 } }, dot(0), dot(0.15), dot(0.3))),
-          preset && !preset.ok ? h('p', { style: { margin: 0, fontSize: 12, maxWidth: 420, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary, #8e8e93)' } }, `${t('presetMissing')} ${String(preset.detail || '').slice(0, 120)}`) : null));
+        h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: 24, maxWidth: 420 } },
+          h('div', { style: { width: 88, height: 88, marginBottom: 27, borderRadius: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, #f18427 12%, var(--dsw-alias-bg-base))', border: '1px solid color-mix(in srgb, #f18427 28%, transparent)', boxShadow: '0 8px 22px color-mix(in srgb, #f18427 16%, transparent)', animation: 'no996SplashBreathe 2.6s ease-in-out infinite', transformOrigin: 'center' } },
+            brandIcon ?? null),
+          h('div', { style: { fontSize: 21, letterSpacing: '-.035em', fontWeight: 720, color: 'var(--dsw-alias-label-primary)' } }, t('studioLoading')),
+          h('div', { style: { marginTop: 9, fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } }, t('studioLoadingDesc')),
+          h('div', { 'aria-hidden': true, style: { height: 3, width: 220, maxWidth: '70vw', margin: '26px auto 0', borderRadius: 99, overflow: 'hidden', background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent)' } },
+            h('div', { style: { display: 'block', height: '100%', width: '34%', borderRadius: 99, background: '#f18427', animation: 'no996SplashIndeterminate 2.2s ease-in-out infinite' } })),
+          h('div', { style: { marginTop: 12, fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, t('studioLoadingHint')),
+          recover ? h('button', { type: 'button', onClick: recover, style: { marginTop: 16, appearance: 'none', cursor: 'pointer', padding: '8px 16px', borderRadius: 10, fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', background: 'transparent', border: '1px dashed var(--dsw-alias-border-l2)' } }, recoverLabel) : null,
+          preset && !preset.ok ? h('p', { style: { margin: '12px 0 0', maxWidth: 420, fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } }, `${t('presetMissing')} ${String(preset.detail || '').slice(0, 120)}`) : null));
     } else if (state.status === 'error') {
       studio = failureCard(state.code || 'PANEL_BOOTSTRAP_FAILED', state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]), state.traceId);
     } else {

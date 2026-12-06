@@ -16,7 +16,10 @@ test('the editing area is called 剪辑区 wherever the user can see it', () => 
 });
 
 test('a folder row uses one leading slot: folder at rest, chevron on hover', () => {
-  assert.ok(source.includes('toggle.append(folderGlyph(folderOpen), chevron, name, count)'));
+  assert.ok(source.includes('toggle.append(folderGlyph(folderOpen), chevron)'));
+  assert.ok(source.includes('openFilm.append(name, count)'));
+  assert.ok(source.includes('openProject(project);'));
+  assert.ok(source.includes("launchStudio('new-chat', project.projectId)"));
   assert.ok(source.includes('.n996-folder-toggle:hover .n996-folder{display:none}'));
   assert.ok(source.includes('.n996-folder-toggle:hover .n996-chevron{display:inline-flex}'));
   assert.ok(source.includes('.n996-chevron{display:none'));
@@ -63,7 +66,8 @@ test('row glyphs are SVG icons, not text characters', () => {
     assert.equal(source.includes(glyph), false, `the raw "${glyph}" glyph must not be rendered`);
   }
   assert.ok(source.includes("chevron.append(icon('chevron', 14))"));
-  assert.ok(source.includes("button.append(icon('more', 16))"));
+  assert.ok(source.includes("chromeButton('剪辑区菜单', 'sliders'"));
+  assert.ok(source.includes('button.append(icon(actionIcon, 16))'));
   assert.ok(source.includes("const dot = icon('dot', 10)"));
   assert.ok(source.includes("triggerCaret.classList.add('n996-trigger-chevron')"));
 });

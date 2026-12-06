@@ -1,8 +1,8 @@
 <!-- doc
 id: architecture
 reader: 开发者、智能体
-fact-source: index.js、cordis.patch.yml、src/native/dsh-native-agent-service.mjs、src/film/template-prompts.mjs
-checked: 0.25.0
+fact-source: index.js、cordis.patch.yml、src/native/dsh-native-agent-service.mjs、src/film/template-reference.mjs、src/tools/export-policy.mjs
+checked: 0.25.6
 rot-if: 进程模型、对话边界、预设/模板注入方式变化
 -->
 
@@ -44,14 +44,15 @@ rot-if: 进程模型、对话边界、预设/模板注入方式变化
 1. **预设与 Skill 隔离**（[cordis.patch.yml](../cordis.patch.yml)）：
    - `preset-openfilm-video-editing` 内置 `@deepseek-ai/dsh-persona`（剪辑与动效搭档人设）、`@newbiecheng/dsh-no996-editor/openfilm-prompt`、`@newbiecheng/dsh-no996-editor/openfilm-skills`（注册包内 [`skills/`](../skills/) 下的技能，包括导演、剪辑、动效、Vibe Craft），并设 `skill-filesystem.includeDefaultRoots: false`，不继承 DSH 全局技能根。
    - `agent-instructions` 配置 `projectRootMarkers: ['.git', '.film', 'film.html']`，保证影片文件夹自身就是指令根，仓库/单仓上层的 `AGENTS.md` 不进入影片对话。
-2. **模板是可选资源**（[目录](../src/film/template-catalog.mjs)）：搜索只读清单，按比例、用途和槽位缩小范围，最多返回 5 项。用户点名时才按 ID 读说明；外部包仅作为参考数据。模板创建和本片参考记录只写 `.film/templates.json`，不再给项目指令添加或刷新模板块。既有文件不迁移。
+2. **模板是可选资源**（[目录](../src/film/template-catalog.mjs)）：搜索只读清单，按比例、用途和槽位缩小范围，最多返回 5 项。用户点名时才按 ID 读说明；外部包仅作为参考数据。内置模板建片记录 `.film/templates.json`；新配方建片记录 `.film/template-reference.json`，只有经过校验的画幅、场景和槽位计数作为数据提供给当前剪辑会话。模板正文不进入系统指令，不再给项目指令添加或刷新模板块。既有文件不迁移。
 
 ### 2.3 聊天桥、实时模式和显式技能
 
 - **请求链**：OpenFilm 聊天组件 → [iframe facade](../src/official/official-facade.mjs) → [Studio Host RPC](../src/studio/studio-controller.mjs) → [原生 Agent 驱动](../src/native/dsh-native-agent-service.mjs) → DSH `sessionController`。浏览器路径/会话 ID 不是授权依据；Host 验证项目并根据 `(projectId, conversation)` 绑定会话。流式状态经 SSE 返回。
 - **模式与模型**：发送前确保当前剪辑 Agent 已注册一个必需的 `systemPrompt.context`；每次装配/刷新读取本会话的模式、实际阶段和自动导出，不拼到用户正文。当前模型留在菜单和请求元数据，不重复注入。项目指令、运行环境、技能目录仍由 DSH 分别提供，剪辑界面不把它们渲染成用户消息，工作模式继续用一个控件。手动模式优先；切回 Auto 清理旧阶段，模型根据新请求调用 `no996_mode` 更新阶段，Host 发 `mode_update` 刷新界面。这不是输入框层面的自动分类器。与 DSH `/plan` 一样，已发出的模型请求不被倒改；`/plan` 在轮中把选择排到下一个接受的步骤，剪辑模式则即时保存选择并在下一次提示装配/刷新时读取，不调用 `/plan`、不改变沙箱权限。切模型时以会话确认的模型和档位为准，「默认」不提交自造档位。
-- **两路技能**：[技能目录](../src/native/film-skill-selection.mjs) 合并剪辑预设同源内置技能与 OpenFilm 已启用的个人/项目技能。`skills:list` 不开模型回合，不读 DSH 全局目录。选中只添加引用，发送携带来源区分的 ID，Host 重新校验并将所选内容放入当前回合的独立上下文。这里是上下文桥，不是 DSH 原生 slash command，也不负责安装、不授予额外权限。
-- **已知边界**：预设组目前是内置注册同源目录，不是实际 Agent 的 `skills.snapshot`，因此不能宣称覆盖预设的运行时增删或所有调用限制。OpenFilm 安装仍走上游入口；嵌入面板只发现和引用已安装技能。
+- **三种本机来源**：[技能目录](../src/native/film-skill-selection.mjs) 合并剪辑预设内置技能、OpenFilm 已启用的个人/项目技能，以及 DSH 设置中的[创作库](../src/host/creation-library.mjs)。导入 Markdown 不导入脚本和附件；启用后可在 `/` 菜单选用。提示词可独立保存；一个项目最多有一条明确启用的默认提示词。历史会话和 DSH 全局技能目录不受影响。
+- **引用与执行分离**：`skills:list` 不开模型回合，只返回目录和 ID。发送时 Host 按项目、启用状态和引用版本复核内容，才进入本轮上下文；不修改历史用户正文，不授予工具权限。联网 Skill 来源、附带资源和凭据管理未启用。
+- **Host 授权**：[创作能力分组](../src/host/creation-capabilities.mjs)用于工具可见性、分组设置和派发检查；混合用途工具读取参数做检查，DSH 网络工具在剪辑预设内单独限制。这些是产品入口策略，不是操作系统沙箱。[导出策略](../src/tools/export-policy.mjs)要求生产阶段、可编辑交付检查与用户启用自动导出，或使用活跃剪辑回合的单次 UI 确认；同一回合相同参数不重复排队。人工导出保持独立。
 
 ### 2.4 流式、工具展示、上下文占用与自动压缩
 - **流式与思考收口**：`follow({ assistantStream: true })` 实时下发 `text-delta` / `reasoning-delta`（`end` 帧带 `seal: true` 防重复拼接），并在 `assistant/message` 下发权威 `agent_message_chunk`，由前端 `claimAttempt` 接管并将「正在思考」收口为「思考了 Xs」。

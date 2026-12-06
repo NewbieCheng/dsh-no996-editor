@@ -14,6 +14,11 @@ export function createAreaBus() {
   let pending = null;
   let projectId = null;
   let sequence = 0;
+  let sidebarMounted = false;
+  let area = 'workspaces';
+  let useStudioSidebar = false;
+  let command = null;
+  let points = null;
   function emit(event) {
     for (const listener of [...listeners]) {
       try { listener(event); } catch { /* one broken listener must not starve the other */ }
@@ -37,6 +42,40 @@ export function createAreaBus() {
       emit({ type: 'navigate', ...pending });
       return true;
     },
+    setSidebarMounted(mounted) {
+      if (sidebarMounted === mounted) return;
+      sidebarMounted = mounted;
+      emit({ type: 'sidebar' });
+    },
+    setArea(next) {
+      if (area === next) return;
+      area = next;
+      emit({ type: 'sidebar' });
+    },
+    requestEditing() { emit({ type: 'show-editing' }); },
+    setStudioSidebar(value) {
+      if (useStudioSidebar === value) return;
+      useStudioSidebar = value;
+      emit({ type: 'sidebar' });
+    },
+    sidebar: () => ({ mounted: sidebarMounted, area, useStudioSidebar }),
+    setPoints(value) {
+      const next = typeof value === 'number' && Number.isFinite(value) ? value : null;
+      if (points === next) return;
+      points = next;
+      emit({ type: 'workbench', points });
+    },
+    points: () => points,
+    command(action, projectId) {
+      const scoped = ['new-chat', 'archived', 'reveal', 'unlist'].includes(action);
+      if (scoped ? !normalizeProjectId(projectId) : projectId !== undefined ||
+        !['projects', 'library', 'search', 'new-project', 'account', 'diagnostics', 'reload', 'settings'].includes(action)) return false;
+      command = { type: 'command', action, ...(scoped ? { projectId } : {}) };
+      emit(command);
+      return true;
+    },
+    pendingCommand: () => command,
+    clearCommand(delivered) { if (command === delivered) command = null; },
     pendingTarget: () => pending,
     acknowledge({ requestId, projectId: project, sessionId, status } = {}) {
       if (!pending?.sessionId || pending.requestId !== requestId || pending.projectId !== project || pending.sessionId !== sessionId ||

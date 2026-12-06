@@ -3,11 +3,11 @@ import { startDesktopStudio } from './panel-failure.mjs';
 import { createNo996SettingsSection, injectSettingsCss } from '../ui/settings-section.mjs';
 import appIconSvg from '../../icon.svg';
 import { createActivationStore } from './panel-keepalive.mjs';
-import { findSidebarFrame, focusSidebar, getStudioPresentation, setStudioPresentation, subscribeStudioPresentation, trackStudioReturn } from './focus-layout.mjs';
+import { findSidebarFrame, focusSidebar, getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from './focus-layout.mjs';
 import { installWorkspaceSwitch } from '../ui/sidebar-editing.mjs';
+import { createEditingFooter, installEditingFooterStyle } from '../ui/editing-footer.mjs';
 import { createWorkspaceEditingAction } from '../ui/workspace-editing-action.mjs';
 import { areaBus } from '../host/area-bus.mjs';
-import { brandSvgMarkup, installSidebarBrand } from '../ui/sidebar-brand.mjs';
 import { installHostPathBridge } from '../host/host-paths.mjs';
 import { installDragProbe } from './drag-probe.mjs';
 import { installDropCatcher } from './drop-catcher.mjs';
@@ -20,19 +20,29 @@ window.__ModuleLoader__.load({
     const NS = 'no996Openfilm';
     const PANEL = 'no996-openfilm';
     const en = {
-      panel: 'Video studio', returnToDsh: 'Return to DSH', presentation: 'Display mode', focusMode: 'Immersive', embeddedMode: 'Embedded',
+      panel: 'Video Workbench', recoverEmbedded: 'Switch to embedded mode to regain DSH controls',
       envTitle: 'Editing environment',
       editingTargetOpen: 'Continue in Video studio', editingTargetRetry: 'Retry editing conversation',
       editingTargetOpening: 'Locating conversation…', editingTargetArchived: 'Restore this conversation before editing',
       studioLoading: 'Starting No996 Studio…',
+      studioLoadingDesc: 'Preparing your creative workspace. Please wait…',
+      studioLoadingHint: 'Connecting to your workspace',
+      studioErrorTitle: 'The creative engine is not responding',
+      studioErrorDesc: 'The creative engine is not responding, or the running process no longer matches the installed files.',
+      studioStep1: 'Save your current work.',
+      studioStep2: 'Fully quit the app (including the tray icon).',
+      studioStep3: 'Open it again; if it still fails, copy the diagnostic and contact the developer.',
+      studioStatusFailed: 'Startup failed',
+      studioFooter: 'NO996 STUDIO',
       studioFailed: 'No996 Studio could not start',
-      studioFailureHint: 'The editing workspace did not start or could not be reached. Try again first.',
+      studioFailureHint: 'The editing workspace did not start or could not be reached. Try again; if it still fails, fully quit and restart DeepSeek Harness, then contact the developer.',
+      studioServiceHint: 'Please fully quit and restart DeepSeek Harness (including the tray), then open it again. If it still fails, copy the diagnostic below and contact the developer.',
       studioShellMismatch: 'The installed studio interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.',
       studioSilentHint: 'The studio did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.',
       studioUpdateHint: 'The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.',
       studioRestartHint: 'The workbench files were replaced while DSH was running. Save your work, then completely quit DSH (including the tray) and open it again.',
-      studioCopyDiagnostic: 'Copy diagnostic', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'Details', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
-      studioRetry: 'Try again', studioStopped: 'Video workspace stopped', studioStoppedHint: 'The editing service is not running. Restart it to continue; projects and media are untouched.', studioRestart: 'Restart workspace',
+      studioCopyDiagnostic: 'Copy diagnostic log', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'View diagnostic log', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
+      studioRetry: 'Reconnect', studioStopped: 'Video workspace stopped', studioStoppedHint: 'The editing service is not running. Restart it to continue; projects and media are untouched.', studioRestart: 'Restart workspace',
       studioTitle: 'No996 Studio',
       settingsLabel: 'Video Workbench',
       presetReady: 'Video editing mode: loaded', presetMissing: 'Video editing mode: not loaded —',
@@ -40,21 +50,31 @@ window.__ModuleLoader__.load({
       authChecking: 'Checking sign-in…', loginTitle: 'Sign in', loggedIn: 'Signed in', logout: 'Sign out',
     };
     const zh = {
-      panel: '视频创作', returnToDsh: '返回 DSH', presentation: '显示模式', focusMode: '沉浸模式', embeddedMode: '嵌入模式',
+      panel: '视频创作台', recoverEmbedded: '切到嵌入模式以恢复 DSH 操作',
       envTitle: '剪辑环境',
       editingTargetOpen: '在剪辑区续聊', editingTargetRetry: '重试定位剪辑会话',
       editingTargetOpening: '正在定位会话…', editingTargetArchived: '恢复会话后可在剪辑区续聊',
-      studioLoading: '正在启动不加班剪辑台…',
-      studioFailed: '不加班剪辑台暂时没能启动',
-      studioFailureHint: '剪辑工作台未能启动或连接，请先重试。',
+      studioLoading: '正在启动视频创作台…',
+      studioLoadingDesc: '正在准备创作环境，请稍候…',
+      studioLoadingHint: '正在连接工作空间',
+      studioErrorTitle: '创作引擎暂时没有响应',
+      studioErrorDesc: '创作引擎没有响应，或当前运行的进程与已安装的组件不一致，无法继续加载。',
+      studioStep1: '保存当前工作内容。',
+      studioStep2: '完全退出应用（包括系统托盘图标）。',
+      studioStep3: '重新打开；仍然失败就复制诊断信息联系开发者。',
+      studioStatusFailed: '启动失败',
+      studioFooter: 'NO996 STUDIO',
+      studioFailed: '视频创作台暂时没能启动',
+      studioFailureHint: '剪辑工作台未能启动或连接。请先重试；仍然失败时完全退出并重启 DeepSeek Harness，再联系开发者。',
+      studioServiceHint: '请完全退出 DeepSeek Harness（含托盘）后重新打开，再次进入视频创作台。如果仍然无效，请复制下面的诊断信息联系开发者。',
       studioShellMismatch: '安装的剪辑台界面与运行组件不匹配，请检查插件安装，或复制诊断发给开发者。',
       studioSilentHint: '剪辑台在 20 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。',
       studioUpdateHint: '工作台在 DSH 运行期间被更新，当前进程里的组件与新文件已经不一致，无法从这里启动。',
       studioRestartHint: '工作台文件已更新，但 DSH 还在用更新前的版本。请保存工作，完全退出 DSH（含托盘）后重新打开。',
-      studioCopyDiagnostic: '复制诊断', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看详情', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',
-      studioRetry: '重试', studioStopped: '工作台已停止运行', studioStoppedHint: '视频编辑服务已断开。重新启动即可继续，项目和素材不受影响。', studioRestart: '重新启动工作台',
-      studioTitle: '不加班剪辑台',
-      settingsLabel: '不加班工作台',
+      studioCopyDiagnostic: '复制诊断日志', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看诊断日志', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',
+      studioRetry: '重新连接', studioStopped: '工作台已停止运行', studioStoppedHint: '视频编辑服务已断开。重新启动即可继续，项目和素材不受影响。', studioRestart: '重新启动工作台',
+      studioTitle: '视频创作台',
+      settingsLabel: '视频创作台',
       presetReady: '视频剪辑模式：已加载', presetMissing: '视频剪辑模式：未加载 —',
       archiveBanner: '这个项目的会话已归档，恢复前不显示历史消息。', archiveRestore: '恢复会话', archiveRebind: '新建会话',
       authChecking: '正在确认登录状态…', loginTitle: '登录', loggedIn: '已登录', logout: '退出',
@@ -75,20 +95,22 @@ window.__ModuleLoader__.load({
     function PanelKeepAlive(props) {
       const [shown, setShown] = React.useState(activation.isActive());
       const [mounted, setMounted] = React.useState(activation.isActive());
+      React.useEffect(() => areaBus.subscribe(event => {
+        if (event.type === 'show-editing' && activation.isActive() && getStudioPresentation() === 'embedded') {
+          const frame = findSidebarFrame(activation.seat());
+          if (frame?.hasAttribute('data-sidebar-collapsed')) props.layout?.toggleSidebar?.();
+        }
+      }), [props.layout]);
       const box = React.useRef(null);
       React.useEffect(() => activation.subscribe(active => { setShown(active); if (active) setMounted(true); }), []);
-      const { layout, navigation, returnLabel, modeLabel, focusLabel, embeddedLabel } = props;
+      const { layout } = props;
       const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
       const focus = mode === 'focus';
       // Keep the entire Windows titlebar outside the plugin overlay. Electron
       // owns its menus, drag region, and caption controls; the iframe starts below it.
       const desktopCaption = focus && (DESKTOP_PROTOCOL || navigator.windowControlsOverlay?.visible === true) && /^Win/i.test(navigator.platform);
       const captionOffset = desktopCaption ? 'max(40px, env(titlebar-area-height, 40px))' : '0px';
-      const titleControl = {
-        color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: 6, minHeight: 27, maxWidth: '100%', padding: '2px 8px', font: 'inherit', fontSize: 12,
-        cursor: 'pointer', whiteSpace: 'nowrap', WebkitAppRegion: 'no-drag',
-      };
+      const recover = () => setStudioPresentation('embedded');
       React.useLayoutEffect(() => {
         if (!shown || !focus || typeof layout?.toggleSidebar !== 'function') return;
         return focusSidebar({ frame: findSidebarFrame(activation.seat()), toggle: () => layout.toggleSidebar() });
@@ -128,7 +150,7 @@ window.__ModuleLoader__.load({
       if (!mounted) return null;
       return h('dialog', {
         ref: box, 'data-no996-presentation': focus ? 'focus' : 'embedded', 'data-no996-below-caption': desktopCaption ? '' : undefined,
-        'aria-label': returnLabel ? 'No996 Studio' : undefined,
+        'aria-label': props.panelLabel,
         onCancel: event => event.preventDefault(),
         style: {
           position: 'fixed', boxSizing: 'border-box', ...(focus ? { left: 0, top: captionOffset, bottom: 'auto', width: '100vw', height: `calc(100dvh - ${captionOffset})` } : {}),
@@ -136,17 +158,7 @@ window.__ModuleLoader__.load({
           margin: 0, padding: 0, border: 0, maxWidth: 'none', maxHeight: 'none', color: 'var(--dsw-alias-label-primary)',
           background: 'var(--dsw-alias-bg-base, #fff)', borderLeft: focus ? 0 : '1px solid var(--dsw-alias-separator, #0000)',
         },
-      }, navigation && h('header', { 'data-no996-studio-chrome': 'panel-strip', style: {
-        boxSizing: 'border-box', flex: '0 0 auto', display: 'flex', alignItems: 'center', background: 'var(--dsw-alias-bg-layer-1)',
-        borderBottom: '1px solid var(--dsw-alias-separator)',
-        minHeight: 34,
-      } }, h('div', { style: {
-        boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px', minWidth: 0,
-
-      } }, h('button', { type: 'button', onClick: navigation.returnToDsh, 'data-no996-return-to-dsh': '', style: titleControl }, h('span', { 'aria-hidden': true }, '← '), returnLabel),
-      h('select', { 'aria-label': modeLabel, 'data-no996-presentation-select': '', value: mode, onChange: event => setStudioPresentation(event.target.value), style: titleControl },
-        h('option', { value: 'focus' }, focusLabel), h('option', { value: 'embedded' }, embeddedLabel)))), 
-      h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, props)));
+      }, h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, recover: focus ? recover : undefined, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
     }
     // The desktop window loads the UI from `dsh-app://app`, where a relative
     // `/api/...` goes to the app protocol handler (which answers 404) instead of
@@ -186,45 +198,29 @@ window.__ModuleLoader__.load({
     const startStudio = signal => DESKTOP_PROTOCOL
       ? startDesktopStudio(bootstrapStudio, consoleStudio, signal)
       : bootstrapStudio(signal);
-    function PanelIcon({ size }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
-        h('rect', { x: 3, y: 5, width: 18, height: 14, rx: 3, stroke: 'currentColor', strokeWidth: 1.7 }),
-        h('path', { d: 'm10 9 5 3-5 3V9Z', fill: 'currentColor' }));
-    }
-    // Settings-nav icon: the official app icon verbatim (navy rounded square +
-    // white glyph + orange arrow). It carries its own opaque background, so the
-    // row mark reads identically in light and dark themes with no theme
-    // sniffing — the bare ring glyph it replaces went invisible whenever the
-    // theme guess was wrong and was too thin at 16px regardless.
+    // The 今天不加班 video mark: one orange glyph shared by the sidebar row,
+    // the settings row and the plugin detail header. Orange on transparent is
+    // theme-neutral, so there is no per-theme variant to guess.
     const NAV_ICON_SVG = appIconSvg
       .replace(/<title>.*?<\/title>|<desc>.*?<\/desc>/g, '')
-      .replace('aria-labelledby="title desc"', 'aria-hidden="true"');
-    function SettingsNavIcon({ size = 16 }) {
+      .replace(/\srole="img"/, '')
+      .replace(/\saria-label="[^"]*"/, '')
+      .replace('aria-labelledby="title desc"', '')
+      .trim();
+    function IconMark({ size = 16 }) {
       const sized = NAV_ICON_SVG.replace('<svg ', `<svg width="${size}" height="${size}" `);
       return h('span', {
-        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, overflow: 'hidden', borderRadius: Math.max(3, Math.round(size / 5)) },
+        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, overflow: 'hidden', lineHeight: 0 },
         dangerouslySetInnerHTML: { __html: sized },
       });
     }
-    function BrandSlotMark({ size = 22 }) {
-      const dark = typeof document !== 'undefined'
-        ? document.documentElement?.getAttribute('data-theme') !== 'light'
-        : true;
-      return h('span', {
-        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size },
-        dangerouslySetInnerHTML: { __html: brandSvgMarkup({ dark, size }) },
-      });
-    }
-    function BrandSlotName() {
-      return h('span', { style: { fontWeight: 600, letterSpacing: '-0.01em' } }, '今天不加班');
-    }
+    function PanelIcon({ size }) { return h(IconMark, { size: size || 16 }); }
+    function SettingsNavIcon({ size = 16 }) { return h(IconMark, { size }); }
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'openfilm: dictionaries');
         const t = ctx.locale.bind(NS);
-        // Panel entry first. Optional brand slots are single-seat and can throw
-        // when DSH already owns them — that must never wipe 视频创作.
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS }, PanelSeat));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 21, locale: NS, label: () => t('panel') }, PanelIcon));
         const layout = ctx.get('layout');
@@ -255,26 +251,32 @@ window.__ModuleLoader__.load({
         // it hosts survives page switches instead of reloading Studio each time.
         ctx.slots.inject('shell.overlay', () => {
           const liveLayout = ctx.get('layout');
-          const navigation = typeof liveLayout?.selectPanel === 'function' ? trackStudioReturn(liveLayout, PANEL) : null;
-          const unregister = ctx.slots.register({
+          return ctx.slots.register({
             name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS,
-            inject: () => ({ startStudio, layout: liveLayout, navigation, returnLabel: t('returnToDsh'),
-              modeLabel: t('presentation'), focusLabel: t('focusMode'), embeddedLabel: t('embeddedMode') }),
+            inject: () => ({ startStudio, layout: liveLayout, panelLabel: t('studioTitle'), recoverLabel: t('recoverEmbedded') }),
           }, PanelKeepAlive);
-          return () => { navigation?.dispose(); unregister(); };
         });
-        // Brand seats are optional. Single-seat brand slots throw when DSH
-        // already owns them; keep failures local so the panel entry stays up.
-        try {
-          ctx.slots.inject('sidebar.brand.mark', () => {
-            try { return ctx.slots.register({ name: 'sidebar.brand.mark', priority: 10 }, BrandSlotMark); }
-            catch { return undefined; }
+        // Only the embedded editing area borrows the account seat. The default
+        // DSH launcher remains registered and is uncovered when we dispose ours.
+        if (typeof document !== 'undefined') {
+          ctx.effect(() => installEditingFooterStyle(document), 'openfilm: editing footer styles');
+          ctx.slots.inject('settings.launcher', () => {
+            const Footer = createEditingFooter(React, () => ctx.get('layout')?.selectPanel?.(PANEL));
+            let unregister;
+            const sync = () => {
+              const { area, mounted, useStudioSidebar } = areaBus.sidebar();
+              const enabled = mounted && area === 'editing' && !useStudioSidebar && getStudioPresentation() === 'embedded';
+              if (enabled && !unregister) {
+                try { unregister = ctx.slots.register({ name: 'settings.launcher', priority: -10 }, Footer); }
+                catch { /* The native launcher is still registered. */ }
+              } else if (!enabled && unregister) { unregister(); unregister = undefined; }
+            };
+            const stopArea = areaBus.subscribe(event => { if (event.type === 'sidebar') sync(); });
+            const stopPresentation = subscribeStudioPresentation(sync);
+            sync();
+            return () => { stopArea(); stopPresentation(); unregister?.(); };
           });
-          ctx.slots.inject('sidebar.brand.name', () => {
-            try { return ctx.slots.register({ name: 'sidebar.brand.name', priority: 10 }, BrandSlotName); }
-            catch { return undefined; }
-          });
-        } catch { /* optional seats missing on this DSH build */ }
+        }
         // The Workspace header becomes a two-way switch (工作区 / 剪辑区).
         // It is installed outside React on purpose: the sidebar belongs to DSH,
         // and this is a narrow, reversible append that only hides one label.
@@ -294,6 +296,7 @@ window.__ModuleLoader__.load({
             try {
               return installWorkspaceSwitch({
                 document,
+                openStudio: () => ctx.get('layout')?.selectPanel?.(PANEL),
                 fetchSessions: async () => {
                   // A refresh can land while the Host is still starting; without
                   // a deadline the row stayed on "正在读取" forever.
@@ -309,7 +312,7 @@ window.__ModuleLoader__.load({
                       throw error;
                     }
                     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    return response.json();
+                    return await response.json();
                   } finally { clearTimeout(timer); }
                 },
               });
@@ -320,11 +323,6 @@ window.__ModuleLoader__.load({
           if (typeof ctx.effect === 'function') ctx.effect(install, 'openfilm: sidebar switch');
           else install();
 
-          const installBrand = () => {
-            try { return installSidebarBrand({ document }); } catch { return undefined; }
-          };
-          if (typeof ctx.effect === 'function') ctx.effect(installBrand, 'openfilm: sidebar brand');
-          else installBrand();
         }
       },
     };

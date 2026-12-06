@@ -47,6 +47,7 @@ export function createEnvironmentRoute({
   projectPathOf = null,
   activeTemplatesOf = null,
   authStatus = null,
+  wallet = null,
 }) {
   const unregister = track(register({
     kind: 'exact', path: '/api/no996-openfilm/environment',
@@ -124,10 +125,17 @@ export function createEnvironmentRoute({
           return null;
         }
       })();
+      // Cached wallet only: the settings page must not hit the network just to
+      // render. A live refresh stays an explicit action in the studio.
+      const walletView = await (async () => {
+        if (typeof wallet !== 'function') return null;
+        try { return await wallet(); } catch { return null; }
+      })();
       const body = JSON.stringify({
         preset,
         web,
         ...(workbenchAuth ? { workbenchAuth } : {}),
+        ...(walletView ? { wallet: walletView } : {}),
         // What the ACP child boots with: identity, instruction boundary, skill gate,
         // and the preset's prompt module reused verbatim (never a copy).
         child: {

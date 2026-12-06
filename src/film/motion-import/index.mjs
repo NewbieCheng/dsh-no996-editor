@@ -1,6 +1,6 @@
-import { readMotionManifest, readMotionPackageEntries, readZipEntries } from '../motion-package.mjs';
-import { motionToRecipe } from '../motion-recipe.mjs';
+import { readMotionManifest, readZipEntries } from '../motion-package.mjs';
 import { fromMotionGit, isProtectedMotionGit } from './motiongit.mjs';
+import { fromNo996Motion } from './no996.mjs';
 
 export const LOCAL_MOTION_BYTES = 24 * 1024 * 1024;
 export const MOTION_UPLOAD_TYPE = 'application/vnd.no996.motion';
@@ -44,16 +44,13 @@ async function authorizedPackage(bytes, authorizeMotionGit, timeoutMs) {
   } finally { clearTimeout(timer); }
 }
 
-/** Shared local/market entry. Reads once per archive and never writes to disk. */
+/** Dispatch one decoded package. Adapters return normalized recipes; this layer never writes to disk. */
 export async function importMotion(bytes, { title, authorizeMotionGit, authTimeoutMs = 20_000 } = {}) {
   let opened = openPackage(bytes);
   const { manifest, entries } = opened;
-  if (manifest.format === MOTIONGIT) {
-    if (isProtectedMotionGit(manifest, entries)) opened = await authorizedPackage(bytes, authorizeMotionGit, authTimeoutMs);
-    const converted = fromMotionGit({ ...opened, title });
-    return { ...converted, license: converted.recipe.source?.license ?? { code: '', assets: '' } };
-  }
-  const pkg = readMotionPackageEntries(entries, opened);
-  const recipe = motionToRecipe(pkg, new Map(pkg.assets.map(asset => [asset.path, entries.get(asset.path)])), { title });
-  return { recipe, sourceId: pkg.id, adapter: 'no996', license: pkg.license };
+  if (manifest.format !== MOTIONGIT) return fromNo996Motion(opened, { title });
+  if (isProtectedMotionGit(manifest, entries)) opened = await authorizedPackage(bytes, authorizeMotionGit, authTimeoutMs);
+  const converted = fromMotionGit({ ...opened, title });
+  return { ...converted, license: converted.recipe.source?.license ?? { code: '', assets: '' } };
 }
+

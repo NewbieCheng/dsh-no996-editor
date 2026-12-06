@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { writeZip } from '../src/film/recipe-zip.mjs';
-import { motionFidelity, normalizeManifest, readMotionPackage, readZipEntries } from '../src/film/motion-package.mjs';
+import { motionFidelity, normalizeManifest, readMotionPackage, readMotionPackageEntries, readZipEntries } from '../src/film/motion-package.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9ioAAAAASUVORK5CYII=', 'base64');
 const manifest = (extra = {}) => Buffer.from(JSON.stringify({
@@ -29,6 +29,21 @@ test('a package becomes manifest facts, hashed assets and a derived badge', () =
   assert.equal(read.assets[0].sha256.length, 64, 'assets are identified by content, never by the name alone');
   assert.deepEqual(read.license, { code: 'MIT', assets: 'CC-BY-4.0' });
   assert.equal(read.fidelity, 'L2');
+});
+
+test('large manifests retain 2048 parameters and declared assets beyond the previous cap', () => {
+  const params = Array.from({ length: 2049 }, (_, index) => ({ id: `title-${index}`, type: 'text' }));
+  const read = readMotionPackage(pkg({ params }));
+  assert.equal(read.params.length, 2048);
+  assert.equal(read.params.at(-1).id, 'title-2047');
+  // This reader receives already unpacked entries; the recipe ZIP writer has its own cap.
+  const files = new Map(Array.from({ length: 510 }, (_, index) => [`assets/image-${index}.png`, png]));
+  files.set('assets/hero.png', png);
+  const assets = ['assets/image-0.png', ...files.keys()]; // First path is deliberately repeated.
+  files.set('motion.json', manifest({ assets }));
+  const indexed = readMotionPackageEntries(files);
+  assert.equal(indexed.assets.length, 511);
+  assert.equal(indexed.assets.at(-1).path, 'assets/hero.png');
 });
 
 test('the badge follows what can actually be rebuilt', () => {

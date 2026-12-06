@@ -1,0 +1,59 @@
+diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
+index bc2002b..51eb237 100644
+--- a/apps/desktop/chat/src/i18n/locales/ko.ts
++++ b/apps/desktop/chat/src/i18n/locales/ko.ts
+@@ -54,6 +54,7 @@ export const ko: Words = {
+     chat: {
+       ask: '질문하는 중',
+     },
++    tool: { call: '도구 호출 중' },
+     command: {
+       run: '명령 실행 중',
+     },
+@@ -100,6 +101,7 @@ export const ko: Words = {
+     chat: {
+       ask: '질문함',
+     },
++    tool: { call: '도구 호출' },
+     command: {
+       run: '명령 실행함',
+     },
+@@ -326,12 +328,36 @@ export const ko: Words = {
+     unarchive: '보관 해제',
+     unpin: '고정 해제',
+   },
++  workMode: {
++    tooltip: 'AI 작업 모드 전환',
++    heading: '작업 모드',
++    shortAuto: '자동',
++    shortDesign: '설계',
++    shortProduce: '제작',
++    short_auto: '자동',
++    short_chat: '대화',
++    short_design: '설계',
++    short_produce: '제작',
++    label_auto: '스마트 자동',
++    label_chat: '빠른 대화',
++    label_design: '디렉터 설계',
++    label_produce: '전체 제작',
++    desc_auto: '작업 복잡도에 따라 설계 또는 제작 단계를 자동 전환합니다',
++    desc_chat: '간단한 질문이나 부분 수정만 처리합니다',
++    desc_design: '소재 점검 후 비주얼·모션 스토리보드를 설계하고 확인을 받습니다',
++    desc_produce: '연속 성장 모션과 100점 자체 점검을 거쳐 미리보기로 전달합니다',
++    shortExport: '내보내기',
++    autoExportLabel: '완료 후 자동 내보내기',
++    autoExportDesc: '기본 꺼짐: 미리보기 상태에서 멈추며 확인 후 직접 내보낼 수 있습니다',
++  },
+   starter: {
+-    subtitle: '원하는 영상을 말하면 에이전트가 만듭니다. 소재부터 시작해도 됩니다.',
++    pickTemplate: "템플릿 선택",
++    listLabel: '이렇게 시작해 보세요',
++    subtitle: '토크 영상이 있으면 먼저 넣기\n원고만 있어도 시작할 수 있어요',
+     communityName: '커뮤니티',
+     communityNote: '플러그인, 스킬, 소재 추가',
+     libraryNote: '소재 가져오기, 템플릿·음악·효과 찾기',
+-    title: '무엇을 만들고 싶으세요?',
++    title: '말로 시키고, AI가 완성',
+   },
+   turnAsk: {
+     collapse: '접기',

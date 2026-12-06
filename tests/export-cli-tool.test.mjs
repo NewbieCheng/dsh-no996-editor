@@ -39,7 +39,8 @@ test('a queued export names its job and its folder, and never claims a file', as
     'GET /api/projects/film123/exports': { can: { h264: true }, folder: 'C:/out', exports: [] },
     'POST /api/projects/film123/exports': { export: { id: 'job1', kind: 'video', status: 'waiting' } },
   });
-  const tool = createExportTool({ ...link, http });
+  const turn = { projectId: bound.projectId, conversation: '', token: {} };
+  const tool = createExportTool({ ...link, http, activeTurn: () => turn, confirm: () => 'allowed-once' });
   const value = await tool.execute({ kind: 'video', codec: 'h264', frame: '9:16' }, { agent });
   assert.deepEqual(calls[1].options.body, { kind: 'video', codec: 'h264', frame: '9:16' });
   assert.match(value.text, /job1/);

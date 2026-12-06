@@ -2,7 +2,7 @@
 // one asks for. Never the scene HTML, never the asset bytes, never a path on
 // disk — the agent fills slots through the existing template channels, it does
 // not edit a template by hand.
-export function createTemplateTool({ isProjectAgent, store, market } = {}) {
+export function createTemplateTool({ isProjectAgent, store } = {}) {
   // A template library grows past a screenful quickly, so the agent can search
   // it by the words a person would use rather than matching ids by hand.
   const list = async (query = '') => {
@@ -13,8 +13,11 @@ export function createTemplateTool({ isProjectAgent, store, market } = {}) {
       .slice(0, 50)
       .map(item => ({ id: item.id, title: item.title, canvas: item.canvas, scenes: item.scenes, slots: item.slots ?? 0, hasBgm: item.hasBgm, source: item.source ?? 'local' }));
   };
-  const detail = async id => {
+  const detail = async (id, { scene, offset = 0, limit = 32 } = {}) => {
     const recipe = await store.get(id);
+    if (scene && !recipe.scenes.some(item => item.id === scene)) throw Object.assign(new Error('Unknown scene'), { code: 'TEMPLATE_INPUT' });
+    const selected = (recipe.slots ?? []).filter(slot => !scene || slot.sceneId === scene);
+    const page = selected.slice(offset, offset + limit);
     return {
       id: recipe.id,
       title: recipe.title,
@@ -22,7 +25,8 @@ export function createTemplateTool({ isProjectAgent, store, market } = {}) {
       canvas: recipe.canvas,
       scenes: recipe.scenes.map(scene => ({ id: scene.id, title: scene.title, duration: scene.duration })),
       assets: recipe.assets.map(asset => ({ kind: asset.kind, bytes: asset.bytes })),
-      slots: (recipe.slots ?? []).map(slot => ({ id: slot.id, kind: slot.kind, label: slot.label, required: slot.required === true, ...(slot.sceneId ? { sceneId: slot.sceneId } : {}) })),
+      slots: page.map(slot => ({ id: slot.id, kind: slot.kind, label: slot.label, required: slot.required === true, ...(slot.sceneId ? { sceneId: slot.sceneId } : {}) })),
+      slotPage: { total: selected.length, offset, limit, next: offset + page.length < selected.length ? offset + page.length : null },
       hasBgm: Boolean(recipe.bgm),
     };
   };
@@ -35,6 +39,9 @@ export function createTemplateTool({ isProjectAgent, store, market } = {}) {
         op: { type: 'string', enum: ['list', 'get'], description: 'list 列出模板（可用 q 按名称或说明搜索）；get 看一个模板的槽位。' },
         q: { type: 'string', description: 'op=list：按标题或说明筛选，最多 50 条。' },
         id: { type: 'string', description: 'op=get：模板 id。' },
+        scene: { type: 'string', description: '可选：只看这个场景的槽位。' },
+        offset: { type: 'integer', minimum: 0, maximum: 2048, description: '槽位页起点，默认 0；可用上页的 slotPage.next。' },
+        limit: { type: 'integer', minimum: 1, maximum: 64, description: '每页槽位数，默认 32。' },
       },
     },
     output: {
@@ -48,7 +55,13 @@ export function createTemplateTool({ isProjectAgent, store, market } = {}) {
       if (args?.op === 'list') return { text: JSON.stringify({ templates: await list(args.q) }) };
       if (args?.op === 'get') {
         if (typeof args.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,80}$/i.test(args.id)) return { text: JSON.stringify({ error: 'TEMPLATE_INPUT' }) };
-        try { return { text: JSON.stringify({ template: await detail(args.id) }) }; } catch (error) { return { text: JSON.stringify({ error: error?.code === 'ENOENT' ? 'TEMPLATE_NOT_FOUND' : 'TEMPLATE_UNAVAILABLE' }) }; }
+        const { scene, offset = 0, limit = 32 } = args;
+        if ((scene !== undefined && (typeof scene !== 'string' || !scene || scene.length > 128)) ||
+          !Number.isSafeInteger(offset) || offset < 0 || offset > 2048 || !Number.isSafeInteger(limit) || limit < 1 || limit > 64) {
+          return { text: JSON.stringify({ error: 'TEMPLATE_INPUT' }) };
+        }
+        try { return { text: JSON.stringify({ template: await detail(args.id, { scene, offset, limit }) }) }; }
+        catch (error) { return { text: JSON.stringify({ error: error?.code === 'ENOENT' ? 'TEMPLATE_NOT_FOUND' : error?.code === 'TEMPLATE_INPUT' ? 'TEMPLATE_INPUT' : 'TEMPLATE_UNAVAILABLE' }) }; }
       }
       return { text: JSON.stringify({ error: 'TEMPLATE_INPUT' }) };
     },

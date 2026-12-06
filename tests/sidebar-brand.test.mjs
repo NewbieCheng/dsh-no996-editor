@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { brandSvgMarkup, installSidebarBrand } from '../src/ui/sidebar-brand.mjs';
 
-test('brandSvgMarkup renders light and dark No996 marks', () => {
-  const dark = brandSvgMarkup({ dark: true, size: 22 });
-  const light = brandSvgMarkup({ dark: false, size: 22 });
-  assert.ok(dark.includes('#FFFFFF') && dark.includes('#FF7200'));
-  assert.ok(light.includes('#051D43') && light.includes('#FF6400'));
-});
-
-test('installSidebarBrand is safe and returns a cleanup function on minimal documents', () => {
-  const dispose = installSidebarBrand({ document: null });
-  assert.equal(typeof dispose, 'function');
-  dispose();
+test('product icon stays in the Studio-owned splash and settings slot', () => {
+  const entry = readFileSync(new URL('../src/studio/studio-entry.js', import.meta.url), 'utf8');
+  assert.match(entry, /brandIcon: h\(SettingsNavIcon/);
+  assert.match(entry, /settings\.section\.icon/);
+  assert.doesNotMatch(entry, /installSidebarBrand|sidebar\.brand\.(mark|name)/);
 });
 
 test('theme tokens no longer carry workbench palette presets', () => {

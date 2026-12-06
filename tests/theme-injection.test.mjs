@@ -71,7 +71,7 @@ test('the shell route gets the shell theme, project routes get the editor theme'
   const shell = await (await get(studio.origin, '/')).text();
   assert.match(shell, /data-no996-theme="shell"/);
   assert.match(shell, /--n996-accent/);
-  assert.match(shell, /<title>不加班工作台<\/title>/);
+  assert.match(shell, /<title>视频创作台<\/title>/);
   assert.doesNotMatch(shell, /data-no996-theme="studio"/);
 
   const editor = await (await get(studio.origin, '/projects/abc123')).text();

@@ -82,6 +82,9 @@ export function createDshNativeAgentService({
   store,
   emit,
   prepareProject,
+  approvals,
+  creationReferences,
+  templateReference,
   beforeSend,
   defaultSelection = () => undefined,
   agentPreset = DEFAULT_PRESET,
@@ -161,7 +164,7 @@ export function createDshNativeAgentService({
         const bound = sessionById(id);
         if (!bound) return '';
         const mode = promptPrefixForWorkMode(readWorkMode(bound.projectState.projectId, bound.session));
-        return [mode, bound.session.inflight?.skillContext].filter(Boolean).join('\n\n');
+        return [mode, bound.session.inflight?.templateContext, bound.session.inflight?.skillContext].filter(Boolean).join('\n\n');
       },
     });
     workModeContexts.set(agent, dispose);
@@ -1118,7 +1121,13 @@ export function createDshNativeAgentService({
       }
       const projectState = projectStateOf(projectId);
       const session = await ensure(projectId, conversation);
-      const skillContext = await selectedSkillContext(projectState.projectPath, skillIds);
+      let local = [];
+      try { local = await creationReferences?.(projectId) ?? []; }
+      catch { void log?.('creation-references-unavailable', { projectId }); }
+      const skillContext = await selectedSkillContext(projectState.projectPath, skillIds, undefined, local);
+      let templateContext = '';
+      try { templateContext = await templateReference?.(projectState.projectPath) ?? ''; }
+      catch { void log?.('template-reference-unavailable', { projectId }); }
       // Creation/resume notifications are opportunistic (not all scopes expose them
       // to the Host listener). Ensure registration for ordinary prompts as well.
       let live = ctx.agents?.get?.(session.sessionId);
@@ -1162,7 +1171,7 @@ export function createDshNativeAgentService({
       const turnDone = new Promise((resolve, reject) => {
         // The key and the page's turn meta ride with the turn: a page reloaded
         // mid-turn asks for it back and must get the same key its events carry.
-        session.inflight = { turnId, cancelled: false, resolve, reject, skillContext, key: session.key ?? null, meta: turnMeta(meta, session, projectId, turnId), startedAt: Date.now() };
+        session.inflight = { turnId, cancelled: false, resolve, reject, skillContext, templateContext, key: session.key ?? null, meta: turnMeta(meta, session, projectId, turnId), startedAt: Date.now() };
       });
 
       try {
@@ -1526,8 +1535,20 @@ export function createDshNativeAgentService({
       return updated;
     },
 
-    answerPermission() {
-      return { ok: false };
+    activeToolTurn(agent) {
+      const sid = agent?.session?.id;
+      if (closed || !sessionProjects.has(sid) || ctx.agents?.get?.(sid) !== agent) return undefined;
+      const hit = sessionById(sid);
+      const turn = hit?.session.inflight;
+      if (!turn || turn.cancelled || !text(turn.key)) return undefined;
+      return { token: turn, projectId: hit.projectState.projectId, conversation: hit.session.conversation, key: turn.key, agentId: sid };
+    },
+
+    answerPermission(projectId, { key, requestId, optionId } = {}) {
+      const project = projects.get(projectId);
+      const session = project && [...project.sessions.values()].find(value => value.inflight?.key === key && !value.inflight.cancelled);
+      if (closed || !session?.sessionId) return { ok: false };
+      return { ok: approvals?.answer({ projectId, key, agentId: session.sessionId, requestId, optionId }) === true };
     },
 
     /**

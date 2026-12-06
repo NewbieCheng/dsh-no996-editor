@@ -13,6 +13,7 @@ function frame(path = '/', state = null) {
   win.parent = { postMessage: (reply, to) => { assert.equal(to, origin); replies.push(reply); } };
   win.location = { pathname: path, assign: next => { win.location.pathname = next; } };
   win.CustomEvent = CustomEvent;
+  win.Event = Event;
   win.PopStateEvent = Event;
   win.history = {
     state,
@@ -28,6 +29,64 @@ function frame(path = '/', state = null) {
   const shown = detail => win.dispatchEvent(new CustomEvent('no996-openfilm:editing-shown', { detail }));
   return { win, replies, reports, send, shown };
 }
+
+test('sidebar ownership and allowed actions are isolated from exact session navigation', () => {
+  const bus = createAreaBus();
+  bus.navigate(target.projectId, target.sessionId);
+  bus.setSidebarMounted(true);
+  bus.setArea('editing');
+  bus.setStudioSidebar(true);
+  assert.deepEqual(bus.sidebar(), { mounted: true, area: 'editing', useStudioSidebar: true });
+  assert.equal(bus.command('new-chat', '../invalid'), false);
+  assert.equal(bus.command('reload', 'project1'), false);
+  assert.equal(bus.command('network-request'), false);
+  assert.equal(bus.command('new-chat', 'project1'), true);
+  const older = bus.pendingCommand();
+  assert.equal(bus.command('library'), true);
+  bus.clearCommand(older);
+  assert.deepEqual(bus.pendingCommand(), { type: 'command', action: 'library' });
+  bus.clearCommand(bus.pendingCommand());
+  assert.equal(bus.pendingCommand(), null);
+  assert.deepEqual(bus.pendingTarget(), target);
+});
+
+test('only the verified parent can change sidebar ownership or invoke a bounded UI action', () => {
+  const studio = frame();
+  const actions = [];
+  studio.win.addEventListener('no996:chrome-command', event => actions.push(event.detail));
+  const sidebar = { type: 'no996-openfilm:sidebar-state', version: 1, external: true };
+  assert.equal(studio.win.__no996ExternalNavigation, true, 'embedded frame hides native navigation before handshake');
+  studio.send({ ...sidebar, external: false }, {});
+  studio.send({ ...sidebar, external: false }, studio.win.parent, 'https://other.invalid');
+  assert.equal(studio.win.__no996ExternalNavigation, true);
+  studio.send(sidebar);
+  assert.equal(studio.win.__no996ExternalNavigation, true);
+  studio.send({ ...sidebar, external: false });
+  assert.equal(studio.win.__no996ExternalNavigation, false);
+  const command = { type: 'no996-openfilm:chrome-command', version: 1 };
+  studio.send({ ...command, action: 'reload', projectId: 'project1' });
+  studio.send({ ...command, action: 'unlist', projectId: '../wrong' });
+  studio.send({ ...command, action: 'library' }, {});
+  studio.send({ ...command, action: 'new-chat', projectId: 'project1' });
+  assert.deepEqual(actions, [{ action: 'new-chat', projectId: 'project1' }]);
+  studio.win.dispatchEvent(new Event('no996:studio-chrome-ready'));
+  studio.win.dispatchEvent(new CustomEvent('no996:workbench-summary', { detail: { points: 0, token: 'never forwarded' } }));
+  assert.deepEqual(studio.replies, [{ type: 'no996-openfilm:chrome-ready', version: 1 }, { type: 'no996-openfilm:workbench-summary', version: 1, points: 0 }]);
+});
+
+test('embedded theme is accepted only from the verified parent and cleared on immersive mode', () => {
+  const studio = frame();
+  const themes = [];
+  studio.win.addEventListener('no996:host-theme', () => themes.push(studio.win.__no996HostTheme));
+  const state = { type: 'no996-openfilm:presentation-state', version: 1, mode: 'embedded', theme: 'dark' };
+  studio.send(state, {});
+  studio.send(state, studio.win.parent, 'https://foreign.invalid');
+  studio.send(state);
+  studio.send(state);
+  studio.send({ ...state, theme: 'light' });
+  studio.send({ ...state, mode: 'focus' });
+  assert.deepEqual(themes, ['dark', 'light', null]);
+});
 
 test('a stale project report or ACK cannot overtake the current exact target', () => {
   const bus = createAreaBus();

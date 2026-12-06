@@ -84,10 +84,14 @@ export function normalizeManifest(manifest) {
   if (!title) throw bad('MOTION_MANIFEST_INVALID');
   const rawParams = Array.isArray(manifest.params) ? manifest.params : manifest.params && typeof manifest.params === 'object' ? Object.entries(manifest.params).map(([key, value]) => ({ id: key, ...(value && typeof value === 'object' ? value : { type: typeof value }) })) : [];
   const params = [];
-  for (const item of rawParams.slice(0, 64)) {
+  for (const item of rawParams.slice(0, 2048)) {
     const type = typeof item?.type === 'string' ? item.type.toLowerCase() : '';
     if (!PARAM_TYPES.has(type) || typeof item?.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(item.id)) continue;
-    params.push({ id: item.id, type, kind: KIND_OF[type], label: typeof item.label === 'string' ? item.label.slice(0, 40) : '', required: item.required === true });
+    const kind = KIND_OF[type];
+    const param = { id: item.id, type, kind, label: typeof item.label === 'string' ? item.label.slice(0, 40) : '', required: item.required === true };
+    if (kind === 'text' && typeof item.defaultText === 'string') param.defaultText = item.defaultText.slice(0, 120);
+    if (kind !== 'text' && typeof item.assetPath === 'string') param.assetPath = item.assetPath;
+    params.push(param);
   }
   const license = typeof manifest.license === 'string'
     ? { code: manifest.license.slice(0, 80), assets: '' }
@@ -104,7 +108,7 @@ export function normalizeManifest(manifest) {
     structure: typeof manifest.structure === 'string' ? manifest.structure.slice(0, 40) : '' };
 }
 
-const EXT_KIND = [['png', 'image'], ['jpg', 'image'], ['jpeg', 'image'], ['webp', 'image'], ['gif', 'image'], ['mp4', 'video'], ['mov', 'video'], ['webm', 'video'], ['mp3', 'audio'], ['wav', 'audio'], ['flac', 'audio'], ['ogg', 'audio']];
+const EXT_KIND = [['png', 'image'], ['jpg', 'image'], ['jpeg', 'image'], ['webp', 'image'], ['gif', 'image'], ['mp4', 'video'], ['mov', 'video'], ['webm', 'video'], ['m4v', 'video'], ['mp3', 'audio'], ['wav', 'audio'], ['flac', 'audio'], ['ogg', 'audio'], ['m4a', 'audio']];
 const kindOfFile = name => { const ext = name.split('.').pop().toLowerCase(); return EXT_KIND.find(([suffix]) => suffix === ext)?.[1] ?? 'file'; };
 
 /** How much of this package can actually become an editable template. The
@@ -135,7 +139,7 @@ export function readMotionManifest(entries) {
 
 export function readMotionPackageEntries(entries, { name, manifest } = readMotionManifest(entries)) {
   const meta = normalizeManifest(manifest);
-  const declared = Array.isArray(manifest.assets) ? manifest.assets.slice(0, 128) : [];
+  const declared = Array.isArray(manifest.assets) ? manifest.assets.slice(0, 512) : [];
   const paths = [];
   for (const item of declared) {
     const path = typeof item === 'string' ? item : typeof item?.path === 'string' ? item.path : '';

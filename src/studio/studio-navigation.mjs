@@ -17,6 +17,9 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
   let target = validTarget(restored) && restored.projectId === routeProject() ? restored : undefined;
   let shown = false;
   win.__no996PendingSession = target;
+  // Bootstrap runs before the Studio root renders. Never paint the native
+  // project drawer in an undecided embedded frame while awaiting the Host.
+  if (win.parent !== win) win.__no996ExternalNavigation = true;
 
   function publishSelection() {
     win.dispatchEvent(new win.CustomEvent('no996-openfilm:select-session', { detail: win.__no996PendingSession }));
@@ -56,10 +59,40 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
       clearHistory();
     }
   });
+  const sendChrome = (type, detail = {}) => {
+    if (win.parent !== win) win.parent.postMessage({ type: `no996-openfilm:${type}`, version: 1, ...detail }, targetOrigin);
+  };
+  win.addEventListener('no996:studio-chrome-ready', () => sendChrome('chrome-ready'));
+  win.addEventListener('no996:show-editing-area', () => sendChrome('show-editing-area'));
+  win.addEventListener('no996:workbench-summary', event => {
+    const points = event.detail?.points;
+    sendChrome('workbench-summary', { points: typeof points === 'number' && Number.isFinite(points) ? points : null });
+  });
   win.addEventListener('message', event => {
     if (win.parent === win || event.source !== win.parent ||
         !(event.origin === parentOrigin || (desktop && event.origin === 'null'))) return;
     const data = event.data;
+    if (data?.version === 1 && data.type === 'no996-openfilm:presentation-state') {
+      const theme = data.mode === 'embedded' && (data.theme === 'light' || data.theme === 'dark') ? data.theme : null;
+      if (win.__no996HostTheme !== theme) {
+        win.__no996HostTheme = theme;
+        win.dispatchEvent(new win.Event('no996:host-theme'));
+      }
+      return;
+    }
+    if (data?.version === 1 && data.type === 'no996-openfilm:sidebar-state' && typeof data.external === 'boolean') {
+      win.__no996ExternalNavigation = data.external;
+      win.dispatchEvent(new win.Event('no996:sidebar-state'));
+      return;
+    }
+    if (data?.version === 1 && data.type === 'no996-openfilm:chrome-command') {
+      const { action, projectId } = data;
+      const scoped = ['new-chat', 'archived', 'reveal', 'unlist'].includes(action);
+      if (scoped ? typeof projectId !== 'string' || !projectPattern.test(projectId) : projectId !== undefined ||
+        !['projects', 'library', 'search', 'new-project', 'account', 'diagnostics', 'reload', 'settings'].includes(action)) return;
+      win.dispatchEvent(new win.CustomEvent('no996:chrome-command', { detail: { action, projectId } }));
+      return;
+    }
     if (data?.type !== 'no996-openfilm:navigate' || data.version !== 1 || typeof data.projectId !== 'string' || !projectPattern.test(data.projectId)) return;
     if (data.sessionId !== undefined && !validTarget(data)) return;
     const { projectId, sessionId, requestId } = data;

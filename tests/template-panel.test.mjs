@@ -121,9 +121,9 @@ test('a failed start offers exactly one retry that re-runs bootstrap', async () 
     const alert = find(tree, 'h2').find(node => node.props.role === 'alert');
     assert.doesNotMatch(text(tree), /studioRestartHint/);
     assert.match(text(tree), /studioCopyDiagnostic/);
-    assert.match(text(alert), /studioFailed/);
+    assert.match(text(alert), /studioErrorTitle/);
     const retry = find(tree, 'button')[0];
-    assert.equal(text(retry), 'studioRetry');
+    assert.match(text(retry), /studioRetry/);
     retry.props.onClick();
     await new Promise(resolve => setImmediate(resolve));
     tree = panel.render();

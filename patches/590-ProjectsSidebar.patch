@@ -1,0 +1,38 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx b/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
+index ca59f44..b5aa165 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx
+@@ -18,6 +18,7 @@ import { useOpenFilmAccount } from '@/lib/providers';
+ import { showWhatsNew } from '@/lib/whats-new';
+ import { Avatar } from './settings/AccountGroup';
+ import { BRAND_FILL, DesktopDialog } from './DesktopDialog';
++import { WorkbenchAccountSummary } from './WorkbenchAccount';
+ import styles from './ProjectsSidebar.module.css';
+ 
+ const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
+@@ -45,7 +46,9 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
+   );
+   return (
+     <nav className={styles.side} aria-label={t('projects.sideProjects')}>
+-      {showAccount && <AccountCard />}
++      {showAccount && (studioHost?.no996
++        ? <div className={styles.account}><WorkbenchAccountSummary surface="projects" /></div>
++        : <AccountCard />)}
+       <div className={styles.group}>
+         {row(<House {...ICON} />, t('projects.sideProjects'))}
+       </div>
+@@ -59,8 +62,12 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
+       </div>
+       <div className={styles.foot}>
+         {studioHost ? null : <DesktopCard />}
+-        <NewsCard />
+-        <VersionCard />
++        {studioHost?.no996 ? (
++          <button type="button" className={styles.versionButton} onClick={showWhatsNew}>
++            <strong>{language.startsWith('zh') ? '不加班工作台' : 'No996 Studio'}</strong>
++            <small>{t('projects.versionNotes')}</small>
++          </button>
++        ) : <><NewsCard /><VersionCard /></>}
+       </div>
+     </nav>
+   );

@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createExportTool } from '../src/tools/export-tool.mjs';
 
-function makeAgentEnv({ autoExport = false } = {}) {
+function makeAgentEnv({ autoExport = false, phase = 'produce', confirm, verified = true, noTurn = false } = {}) {
   const posts = [];
+  const token = {};
   const tool = createExportTool({
     isProjectAgent: () => true,
     projectOf: () => ({ projectId: 'proj1234', conversation: 'tab-a' }),
-    getWorkMode: async () => ({ mode: 'produce', effective: 'produce', autoExport }),
+    activeTurn: () => noTurn ? undefined : ({ token, projectId: 'proj1234', conversation: 'tab-a' }),
+    getWorkMode: () => ({ effective: phase, autoExport }),
+    verifyAutomatic: () => verified,
+    confirm,
     http: () => ({
       async get() {
         return {
@@ -30,18 +34,40 @@ test('export tool blocks automatic final renders when autoExport is off', async 
   const { tool, posts } = makeAgentEnv({ autoExport: false });
   const res = await tool.execute({ action: 'start', kind: 'video' }, { agent: {} });
   assert.equal(posts.length, 0, 'must not queue Studio video export when autoExport is off');
-  assert.match(res.text, /完成后自动导出.*关闭/);
+  assert.match(res.text, /未获得本轮导出确认/);
 });
 
-test('export tool still allows inspection stills and explicit user export requests when autoExport is off', async () => {
-  const { tool, posts } = makeAgentEnv({ autoExport: false });
+test('inspection stills need no approval; model self-report cannot authorize a final export', async () => {
+  const { tool, posts } = makeAgentEnv({ confirm: () => 'rejected' });
   const stills = await tool.execute({ action: 'start', kind: 'stills', at: [1, 2] }, { agent: {} });
   assert.equal(posts.length, 1);
   assert.match(stills.text, /stills 导出/);
-
   const explicit = await tool.execute({ action: 'start', kind: 'video', explicitUserRequest: true }, { agent: {} });
-  assert.equal(posts.length, 2);
-  assert.match(explicit.text, /video 导出/);
+  assert.equal(posts.length, 1);
+  assert.match(explicit.text, /未获得本轮导出确认/);
+});
+
+test('one panel approval queues at most one identical export per turn', async () => {
+  let asked = 0;
+  const { tool, posts } = makeAgentEnv({ confirm: ({ turn, ask }) => {
+    assert.equal(turn.conversation, 'tab-a');
+    assert.deepEqual(ask, { kind: 'video', fps: 30 });
+    asked++;
+    return 'allowed-once';
+  } });
+  const execute = () => tool.execute({ kind: 'video', fps: 30 }, { agent: {} });
+  const messages = (await Promise.all([execute(), execute()])).map(result => result.text);
+  assert.equal(asked, 1);
+  assert.equal(posts.length, 1);
+  assert.ok(messages.some(text => text.includes('不重复提交')));
+});
+
+test('unverified production, other phases and lost turns do not auto-export', async () => {
+  for (const opts of [{ phase: 'design' }, { verified: false }, { noTurn: true }]) {
+    const { tool, posts } = makeAgentEnv({ autoExport: true, ...opts });
+    await tool.execute({ kind: 'video' }, { agent: {} });
+    assert.equal(posts.length, 0);
+  }
 });
 
 test('export tool runs final video export automatically when autoExport is enabled', async () => {

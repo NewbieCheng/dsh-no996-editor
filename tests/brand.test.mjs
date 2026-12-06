@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { brandCssVars, getBrand, replaceTitle, validateBrand } from '../src/ui/brand.mjs';
 
 const RAW = Object.freeze({
-  name: '不加班工作台',
+  name: '视频创作台',
   nameEn: 'No996 Editor',
   slug: 'no996-studio',
   vendor: '不加班',
@@ -15,7 +15,7 @@ const RAW = Object.freeze({
 
 test('the repository brand file is valid and frozen', () => {
   const brand = getBrand();
-  assert.equal(brand.name, '不加班工作台');
+  assert.equal(brand.name, '视频创作台');
   assert.equal(brand.nameEn, 'No996 Editor');
   assert.equal(brand.upstream.name, 'OpenFilm');
   assert.ok(Object.isFrozen(brand));
@@ -50,7 +50,7 @@ test('every brand colour becomes a custom property', () => {
 });
 
 test('the upstream document title is replaced, not appended', () => {
-  assert.equal(replaceTitle('<html><head><title>OpenFilm</title></head></html>', getBrand()), '<html><head><title>不加班工作台</title></head></html>');
+  assert.equal(replaceTitle('<html><head><title>OpenFilm</title></head></html>', getBrand()), '<html><head><title>视频创作台</title></head></html>');
   assert.equal(replaceTitle('<html><head></head></html>', getBrand()), '<html><head></head></html>');
   const escaped = replaceTitle('<title>x</title>', validateBrand({ ...structuredClone(RAW), name: 'A<B' }));
   assert.match(escaped, /<title>A&lt;B<\/title>/);

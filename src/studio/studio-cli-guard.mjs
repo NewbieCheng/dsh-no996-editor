@@ -100,7 +100,7 @@ export function createStudioCliGuard({
     if (request.url === '/' || request.url?.startsWith('/?')) {
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return response.end('<!doctype html><meta charset="utf-8"><title>No996 Studio</title>'
-        + '<p>这个项目已经在 DSH 的不加班工作台里打开了：请回到侧栏「视频创作」。</p>'
+        + '<p>这个项目已经在 DSH 的视频创作台里打开了：请回到侧栏「视频创作」。</p>'
         + '<p>命令行不需要再开一个 Studio；取画面请在对话里用 no996_frame。</p>');
     }
     response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });

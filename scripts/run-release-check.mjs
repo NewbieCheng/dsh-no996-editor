@@ -44,6 +44,9 @@ export function archiveProblems(output) {
         name === 'package/node_modules/openfilm/models/vision/person.tflite') {
       problems.push(`package contains prohibited entry ${name}`);
     }
+    if (name.startsWith('package/vendor/openfilm-offline-library/')) {
+      problems.push('main package must not bundle the offline catalog; publish @newbiecheng/no996-assets-offline separately');
+    }
   }
   return problems;
 }
@@ -96,7 +99,7 @@ async function main() {
     const built = join(temp, 'client.js');
     run(process.execPath, ['scripts/build.mjs', '--outfile', built]);
     if (!readFileSync(built).equals(readFileSync(join(ROOT, 'client.js')))) throw new Error('client.js differs from a fresh build; build and commit it before release');
-    run(process.execPath, ['scripts/pack-tgz.mjs', '--out-dir', temp]);
+    run(process.execPath, ['scripts/pack-tgz.mjs', '--slim', '--out-dir', temp]);
     const archive = join(temp, `newbiecheng-dsh-no996-editor-${state.version}.tgz`);
     const tar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'tar';
     const listing = execFileSync(tar, ['-tzf', archive], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });

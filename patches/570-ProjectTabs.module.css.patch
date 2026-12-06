@@ -1,0 +1,14 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css b/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css
+index 6e42b37..fb63c6c 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css
++++ b/packages/openfilm/studio/ui/src/components/ProjectTabs.module.css
+@@ -53,6 +53,9 @@
+ /* the steps back and on (components/SidePage SideSteps): right of the sidebar's button, or at the docked sidebar's top
+    right (placed where they are drawn) */
+ .steps { position: absolute; inset-block: 0; left: calc(var(--corner-inset) + 28px); display: flex; align-items: center; gap: 2px; }
++/* The DSH sidebar owns project navigation: reclaim precisely the absent button's seat. */
++.header[data-external-navigation]:not([data-sidebar-docked]) { --corner-width: calc(var(--corner-inset) + 54px); }
++.header[data-external-navigation] .steps { left: var(--corner-inset); }
+ /* as the corner's hole, over the docked sidebar's steps: the sidebar's top drags the window, they do not */
+ .stepsHole { position: absolute; inset-block: 0; width: 54px; pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
+ .sidebarDrag { position: absolute; inset: 0 0 auto; pointer-events: none; -webkit-app-region: drag; app-region: drag; }

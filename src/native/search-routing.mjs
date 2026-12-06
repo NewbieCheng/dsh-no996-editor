@@ -37,6 +37,7 @@ export function createWorkbenchSearchRouter({
   searchProvider,
   workbenchAuth,
   isProjectAgent,
+  networkEnabled = () => true,
   logger = null,
 } = {}) {
   let currentSource = 'dsh';
@@ -67,7 +68,8 @@ export function createWorkbenchSearchRouter({
     if (!isEditingPreset) return;
 
     clearAgentRestriction(agent.id);
-    if (currentSource !== 'no996') return;
+    const allowNetwork = networkEnabled();
+    if (allowNetwork && currentSource !== 'no996') return;
 
     const toolsSvc = agent.ctx?.get?.('tools');
     if (!toolsSvc) return;
@@ -77,8 +79,10 @@ export function createWorkbenchSearchRouter({
         // Only deny `web_search` if it exists in this scope's restrictable tools;
         // `web_fetch` remains untouched and independent.
         const view = toolsSvc.view?.(agent);
-        if (!view || view.restrictableNames?.has?.('web_search')) {
-          cleanups.push(toolsSvc.restrict({ deny: ['web_search'] }));
+        for (const name of allowNetwork ? ['web_search'] : ['web_search', 'web_fetch']) {
+          if (!view || view.restrictableNames?.has?.(name)) {
+            try { cleanups.push(toolsSvc.restrict({ deny: [name] })); } catch { /* capability not installed */ }
+          }
         }
       } catch (error) {
         logger?.warn?.('no996-search-restrict', { message: String(error?.message || error).slice(0, 120) });
@@ -87,7 +91,9 @@ export function createWorkbenchSearchRouter({
     if (typeof toolsSvc.guard === 'function') {
       try {
         cleanups.push(toolsSvc.guard((exec) => {
-          if (currentSource === 'no996' && exec?.tool?.name === 'web_search') {
+          const name = exec?.name ?? exec?.tool?.name;
+          if (!networkEnabled() && (name === 'web_search' || name === 'web_fetch')) return '视频创作台的联网能力已关闭。';
+          if (currentSource === 'no996' && name === 'web_search') {
             return '工作台已选择「不加班联网搜索」，请改用 no996_web_search（不绕道 DSH 默认搜索）。';
           }
           return undefined;
@@ -219,6 +225,7 @@ export function createWorkbenchSearchRouter({
         throw new Error('此工具仅对已绑定影片项目的对话开放。');
       }
       await ensureLoaded();
+      if (!networkEnabled()) throw new Error('视频创作台的联网能力已关闭。');
       if (currentSource !== 'no996') {
         throw Object.assign(new Error('当前搜索来源为「跟随 DSH」，请使用原生 web_search。'), { code: 'SEARCH_SOURCE_MISMATCH' });
       }
@@ -244,7 +251,7 @@ export function createWorkbenchSearchRouter({
     const offCreated = ctx?.on?.('agent/created', ({ agent }) => syncAgentScope(agent));
     const offDisposed = ctx?.on?.('agent/disposed', ({ agent }) => { if (agent?.id) clearAgentRestriction(agent.id); });
     const offTool = ctx?.tools?.register?.(searchTool, {
-      when: ({ agent }) => isProjectAgent?.(agent) === true && currentSource === 'no996',
+      when: ({ agent }) => isProjectAgent?.(agent) === true && networkEnabled() && currentSource === 'no996',
     });
     return () => {
       offCreated?.();
@@ -260,6 +267,7 @@ export function createWorkbenchSearchRouter({
     setSource,
     getSource: () => currentSource,
     syncAgentScope,
+    syncAllLiveAgents,
     searchTool,
   };
 }

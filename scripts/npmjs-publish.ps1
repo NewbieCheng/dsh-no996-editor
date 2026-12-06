@@ -53,8 +53,9 @@ try {
     npm run build
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
-    Write-Host "Packing…"
-    node scripts/pack-tgz.mjs
+    # The main package is always slim: offline assets ship in their own package.
+    Write-Host "Packing slim main package…"
+    node scripts/pack-tgz.mjs --slim
     if ($LASTEXITCODE -ne 0) { throw 'pack failed' }
 
     $tgz = Join-Path $Root "dist\$($Name -replace '^@','' -replace '/','-')-$Version.tgz"
@@ -65,6 +66,7 @@ try {
     $unpacked = Join-Path $stage 'package'
     & tar -xzf $tgz -C $stage
     if ($LASTEXITCODE -ne 0) { throw 'tar extract failed' }
+    if (Test-Path -LiteralPath (Join-Path $unpacked 'vendor\openfilm-offline-library')) { throw 'refusing to publish a main package with the offline catalog; publish @newbiecheng/no996-assets-offline separately' }
     $manifestPath = Join-Path $unpacked 'package.json'
     node -e "const fs=require('fs');const p=process.argv[1];const m=JSON.parse(fs.readFileSync(p,'utf8'));m.publishConfig={access:'public',registry:'https://registry.npmjs.org/'};fs.writeFileSync(p,JSON.stringify(m,null,2)+'\n')" $manifestPath
     if ($LASTEXITCODE -ne 0) { throw 'manifest repack failed' }

@@ -1,3 +1,4 @@
+import { projectTemplateContext } from '../film/template-reference.mjs';
 import { filmSkillCatalog, skillListing } from '../native/film-skill-selection.mjs';
 import { createElevationProbe } from '../host/elevation.mjs';
 import { OPENFILM_VERSION, createStudioRuntime } from './studio-runtime.mjs';
@@ -110,6 +111,11 @@ import { createProjectFiles } from '../project/project-files.mjs';
 import { readJsonBody } from './studio-controller/http-body.mjs';
 import { createRouter } from './studio-controller/router.mjs';
 import { createAssetRoutes } from './studio-controller/routes/assets.mjs';
+import { createCreationLibrary } from '../host/creation-library.mjs';
+import { registerCreationLibraryRoute } from './studio-controller/routes/creation-library.mjs';
+import { createCapabilitySettings } from '../host/capability-settings.mjs';
+import { createCapabilityPolicy } from '../host/creation-capabilities.mjs';
+import { registerCapabilityRoute } from './studio-controller/routes/capabilities.mjs';
 import { createBootstrapRoute } from './studio-controller/routes/bootstrap.mjs';
 import { createDiagnoseRoute } from './studio-controller/routes/diagnose.mjs';
 import { createDiagLogsController } from './studio-controller/routes/diag-logs.mjs';
@@ -377,6 +383,17 @@ export function createStudioController(ctx, createProxy, {
   const visionAuthStore = createVisionAuthStore();
   const asrChoice = createAsrChoiceResolver({ preferences, transcribeService });
   const modelCatalog = createModelCatalogService({ visionPack, transcribeService });
+  const pluginHome = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'no996-openfilm');
+  const capabilitySettings = createCapabilitySettings(join(pluginHome, 'creation-capabilities.json'));
+  const creationLibrary = createCreationLibrary(join(pluginHome, 'creation-library.json'));
+  const platformReady = async () => {
+    const account = await workbenchAuth.status();
+    return account?.loggedIn && !account.guest && !account.dev ? 'enabled' : 'not-configured';
+  };
+  const capabilities = createCapabilityPolicy({ preferences: capabilitySettings, readiness: {
+    generation: platformReady,
+    vision: async () => (await modelCatalog.snapshot()).vision?.runtime?.ready ? 'enabled' : 'missing-component',
+  } });
   let isProjectAgentRef = () => false;
   const searchRouter = createWorkbenchSearchRouter({
     ctx,
@@ -384,6 +401,7 @@ export function createStudioController(ctx, createProxy, {
     searchProvider,
     workbenchAuth,
     isProjectAgent: agent => isProjectAgentRef(agent),
+    networkEnabled: () => capabilitySettings.current()?.network === true,
     logger: log,
   });
   const projectParentDir = async (proxy) => {
@@ -430,7 +448,8 @@ export function createStudioController(ctx, createProxy, {
     if (channel === 'skills:list') {
       if (!agentService) throw new Error('Agent bridge unavailable');
       const project = await verifyOfficialProject(payload?.projectId);
-      return skillListing(await filmSkillCatalog(project.path));
+      const local = await creationLibrary.forProject(project.projectId).catch(() => []);
+      return skillListing(await filmSkillCatalog(project.path), local);
     }
     if (channel === 'agent:prompt') {
       if (!agentService) throw new Error('Agent bridge unavailable');
@@ -1173,7 +1192,7 @@ export function createStudioController(ctx, createProxy, {
     chatTrace.record(projectId, event);
     return delivered;
   };
-  const approvals = createOfficialApprovals({ deliver: deliverToPanel });
+  const approvals = createOfficialApprovals({ deliver: (projectId, event) => eventHub.publish(projectId, event, { replay: false }) });
   // The panel's conversation is an ACP child. The agent owns the Session, so the
   // panel and the sidebar share one conversation and the shell's own ACP surface
   // (thinking, tools, resume, model menu) is exactly what the page draws.
@@ -1192,6 +1211,9 @@ export function createStudioController(ctx, createProxy, {
     store: nativeSessions,
     emit: async (projectId, event) => deliverToPanel(projectId, event),
     prepareProject: prepareProjectInstructions,
+    approvals,
+    creationReferences: creationLibrary.forProject,
+    templateReference: path => projectTemplateContext(path, async () => (await listTemplates(templatesRoot)).map(item => item.id)),
     defaultSelection: async () => {
       try {
         const status = await workbenchAuth.status().catch(() => null);
@@ -1213,6 +1235,10 @@ export function createStudioController(ctx, createProxy, {
   });
   const agentService = officialShell ? nativeAgentService : null;
   const disposeSearchRouter = searchRouter.mount();
+  void capabilitySettings.get().then(searchRouter.syncAllLiveAgents).catch(() => {});
+  const registerProjectTool = tool => ctx.tools.register(capabilities.wrap(tool, isProjectAgent), {
+    when: async ({ agent }) => isProjectAgent(agent) && await capabilities.visible(tool.name).catch(() => false),
+  });
   const guideTool = createGuideTool(isProjectAgent);
   const unregisterGuide = ctx.tools.register(guideTool, { when: ({ agent }) => isProjectAgent(agent) });
   // One Studio client for every project tool: it resolves the live upstream, adds
@@ -1271,10 +1297,6 @@ export function createStudioController(ctx, createProxy, {
       templateDetail: id => id.startsWith('external:')
         ? templateDetails(externalTemplateRoot(), id.slice('external:'.length), { source: 'external' })
         : templateDetails(templatesRoot, id),
-      activateTemplate: async (projectPath, id) => {
-        const active = readActiveTemplates(projectPath);
-        return { active: writeActiveTemplates(projectPath, active.includes(id) ? active : [id, ...active]) };
-      },
     }),
     // Plan before cutting: the storyboard is the contract the timeline follows, and
     // "from-script" turns a transcript into shots on sentence boundaries.
@@ -1290,10 +1312,19 @@ export function createStudioController(ctx, createProxy, {
       projectOf: projectOfAgent,
       http: studioHttp,
       getWorkMode: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
+      activeTurn: agent => nativeAgentService?.activeToolTurn(agent),
+      verifyAutomatic: project => {
+        try { const report = checkEditableDeliverable(project.path); return report.ok && report.clips.length > 0; }
+        catch { return false; }
+      },
+      confirm: ({ turn: { projectId, key, agentId }, ask, callId, signal }) => approvals.request({
+        projectId, key, agentId, toolName: 'no996_export', callId, signal,
+        displayTitle: `导出成片 · ${Object.entries(ask).map(([k, v]) => `${k}: ${String(v)}`).join(' · ').replace(/[\u0000-\u001f\u007f]/g, ' ')}`,
+      }),
     }),
     createCliTool({ isProjectAgent, projectOf: projectOfAgent }),
   ];
-  const unregisterFilmTools = filmTools.map(tool => ctx.tools.register(tool, { when: ({ agent }) => isProjectAgent(agent) }));
+  const unregisterFilmTools = filmTools.map(registerProjectTool);
   // Hydration is intentionally lazy: nothing claims a persisted Session on
   // startup. Opening a project in the video panel resolves or creates its
   // conversation, so a missing hint can never block the UI.
@@ -1319,7 +1350,7 @@ export function createStudioController(ctx, createProxy, {
     resolveChoice: ({ purpose }) => asrChoice.resolve({ purpose }),
     refine: ({ segments, signal }) => refineTranscript({ ask: askAgent, segments, signal }),
   });
-  const unregisterTranscribe = ctx.tools.register(transcribeTool, { when: ({ agent }) => isProjectAgent(agent) });
+  const unregisterTranscribe = registerProjectTool(transcribeTool);
   // The install path the panel can use without a chat turn: a fresh machine needs
   // 228 MB of weights, and the person should be able to start that from the UI.
   // The film tools, for the ACP child. No cookie admission: the caller is the
@@ -1328,6 +1359,8 @@ export function createStudioController(ctx, createProxy, {
   const registerRoute = router.register;
   const trackRoute = router.track;
   const rollbackRoutes = router.rollback;
+  trackRoute(registerCapabilityRoute({ ctx, register: registerRoute, settings: capabilitySettings, policy: capabilities, onChange: searchRouter.syncAllLiveAgents }));
+  trackRoute(registerCreationLibraryRoute({ ctx, register: registerRoute, library: creationLibrary, verifyProject: verifyOfficialProject }));
 
   // System capability (installed tools, downloads, ASR weights): one snapshot
   // shared by the Host RPC and the panel routes, defined in its own module.
@@ -1606,6 +1639,7 @@ export function createStudioController(ctx, createProxy, {
     projectPathOf,
     activeTemplatesOf: async path => readActiveTemplates(path),
     authStatus: () => workbenchAuth.status(),
+    wallet: async () => balanceFromPrefs(await preferences.get()),
   });
   const [unregisterEnvironment] = environment.disposers;
 
@@ -1821,3 +1855,5 @@ export function createStudioController(ctx, createProxy, {
     await Promise.all([log.flush().catch(() => {}), diagLog.flush().catch(() => {})]);
   };
 }
+
+

@@ -38,7 +38,7 @@ export function createOfficialApprovals({ deliver, timeoutMs = DEFAULT_TIMEOUT_M
   }
 
   return Object.freeze({
-    request({ projectId, key, agentId, toolName, callId, signal, onRequest } = {}) {
+    request({ projectId, key, agentId, toolName, displayTitle, callId, signal, onRequest } = {}) {
       if (signal?.aborted) return Promise.resolve('cancelled');
       if (closed || !binding({ projectId, key, agentId }) || typeof toolName !== 'string' || !TOOL_NAME.test(toolName) ||
           (callId !== undefined && !identity(callId)) || pending.size >= maxPending ||
@@ -62,7 +62,7 @@ export function createOfficialApprovals({ deliver, timeoutMs = DEFAULT_TIMEOUT_M
         const event = {
           key, kind: 'permission', requestId,
           params: {
-            toolCall: { title: toolName },
+            toolCall: { title: typeof displayTitle === 'string' && displayTitle ? displayTitle.slice(0, 240) : toolName },
             options: [
               { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
               { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' },

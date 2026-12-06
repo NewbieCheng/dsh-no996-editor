@@ -53,23 +53,3 @@ export function focusSidebar({ frame, toggle, Observer = globalThis.MutationObse
     restore = false;
   };
 }
-
-// Selecting a global panel doesn't change DSH's current session. Keep the last
-// non-Studio selection so opening from another panel returns there as well.
-export function trackStudioReturn(layout, studioPanel) {
-  const selection = layout?.panelInfo;
-  let previous = null;
-  const remember = () => {
-    const current = selection?.getSnapshot?.()?.activePanelId ?? null;
-    if (current !== studioPanel) previous = current;
-  };
-  remember();
-  const stop = selection?.subscribe?.(remember);
-  return {
-    dispose: typeof stop === 'function' ? stop : () => {},
-    returnToDsh() {
-      try { layout?.selectPanel(previous); }
-      catch { layout?.selectPanel(null); }
-    },
-  };
-}

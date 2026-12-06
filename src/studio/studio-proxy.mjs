@@ -1485,7 +1485,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
       const reply = await studioCall('GET', '/api/projects');
       const items = Array.isArray(reply.value) ? reply.value : reply.value?.projects;
       if (reply.status !== 200 || !Array.isArray(items)) throw Object.assign(new Error('Studio project list unavailable'), { upstreamStatus: reply.status });
-      return items.map(project => ({ id: String(project.id), path: String(project.path), ...(projectTitles ? { name: titled(project).name } : {}) }));
+      return items.map(project => ({ id: String(project.id), path: String(project.path), ...(projectTitles ? { name: titled(project).name } : {}), ...(project.offSidebar === true ? { offSidebar: true } : {}) }));
     },
     async createProject(projectPath) {
       if (typeof projectPath !== 'string' || !projectPath) throw new Error('A project path is required');

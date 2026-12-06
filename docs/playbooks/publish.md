@@ -115,7 +115,9 @@ dsh plugin --profile desktop add @newbiecheng/dsh-no996-editor
 npm run shell:bake
 npm run build
 # 检查生成物并按授权提交；正式发版要求工作区干净
-npm run release:check   # 完整检查、registry、临时构建/打包；不发布
+# release:check 与 npmjs-publish.ps1 都只验证/发布 --slim 精简主程序；
+# 离线素材不属于主程序，必须由独立素材包发布，全量试包只作验证基线。
+npm run release:check   # 完整检查、registry、临时构建/精简打包；不发布
 # 全新 npm 包名首次发布时，允许公开查询返回 E404：
 # npm run release:check -- --first-publish
 ```
@@ -124,7 +126,7 @@ npm run release:check   # 完整检查、registry、临时构建/打包；不发
 
 #### 0.24.0 与后续双包：维护者人工执行
 
-1. 先完成本地两个工件：主程序与离线素材包。主程序当前可用构建链是 `npm run build` → `node scripts/pack-tgz.mjs --out-dir .dev/release-ready`。离线素材工件本地打包：`node scripts/pack-offline-assets.mjs <素材版本> .dev/asset-packs`。拆包安装器与正式瘦身主包就绪前，**不能**拿 `--dev --without-offline-assets` 测试包代替可发布主包。视觉模型没变不重发。各包都记录精确版本、压缩大小、SHA-256、兼容范围；素材包必须保留许可且不含安装脚本。
+1. 先完成本地两个工件：主程序与离线素材包。**主程序发版默认且只允许精简包**：`npm run build` → `node scripts/pack-tgz.mjs --slim --out-dir .dev/release-ready`；不得把不带 `--slim` 的全量验证包（约 104 MB）当作 npm 产物。离线素材工件本地打包：`node scripts/pack-offline-assets.mjs <素材版本> .dev/asset-packs`。拆包安装器与正式瘦身主包就绪前，**不能**拿 `--dev --without-offline-assets` 测试包代替可发布主包。视觉模型没变不重发。各包都记录精确版本、压缩大小、SHA-256、兼容范围；素材包必须保留许可且不含安装脚本。`scripts/npmjs-publish.ps1` 已固定使用 `--slim`，并在解包后拒绝含 `vendor/openfilm-offline-library` 的产物；`npm run release:check` 同样只验精简包。
 2. 本机已按授权装测试包时，停在「请用户完整重启 DSH 并在插件里验收」。用户在临时项目验证启动、无上游推广或外部页面、素材下载与重启后离线可用、封面与模板、播放及导出；有问题返回修复，不提交不上传。源码推送也由维护者另行确认。
 3. 以下是**人工命令模板**，路径和版本只填实际验收的工件。运行前核对官方 npm 登录、仓库状态与版本可用性。先发素材、在 npmjs.org 核对它，再发主插件；不要同时提交两个请求。
 
