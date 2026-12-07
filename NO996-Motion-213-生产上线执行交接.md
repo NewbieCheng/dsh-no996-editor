@@ -167,3 +167,48 @@ node scripts/build-motion-market-packages.mjs 'F:/Dev/motion文件解析/模板�
 - 插件 npm 发布与 GitHub 推送：维护者要求在本地前端样式改完后执行，已排定 23:56 的定时任务复查再推。
 - 列表视图：当前插件市场只有卡片视图；封面字段已就绪（`cover_url`），前端渲染尚未改。
 - 桌面 GUI 真机验收：需要维护者重启 DSH 后人工确认。
+
+## 7. 2026-12-08 00:30–01:00 收尾（按维护者现场要求追加）
+
+### 7.1 模板下载改为「必须登录 + 按账号限次」
+
+- `internal/videotemplate/routes.go`：`/video-templates/:template_id/download` 从公开路由移到登录路由，匿名下载返回 **401**；列表、详情、封面、索引仍公开。
+- `internal/videotemplate/download_limit.go`（新增）：进程内固定窗口限流，**30 次/小时、200 次/天**，按账号计数；超限返回 **429 + Retry-After**，错误码 `VIDEO_TEMPLATE_RATE_LIMITED`。单实例部署够用；多实例要换共享存储（已在文件注释里写明）。
+- `cmd/server/main.go`：接线 `AttachDownloadLimiter`。
+- 测试：`download_limit_test.go` 3 项（小时窗口、日窗口、匿名放行）；`go test ./internal/videotemplate/` 通过。
+- OpenAPI：`/download` 标注 `security: bearerAuth`、增加 401 响应。
+- 生产实测：匿名 `GET /api/v1/video-templates/promo-selling-point-card/download` → **401**；详情接口仍 200。
+
+### 7.2 213 张封面全部重做
+
+- `scripts` 层面的生成器在 `.dev/make-covers.mjs`：优先取包内预览视频最亮帧，其次用 Chromium 渲染模板自身页面（取 25% / 60% 两个时间点里更亮的一帧），宿主驱动页和无画面页生成**排版封面**（渐变 + 大标题 + 分类/画幅胶囊）。
+- 结果：213/213 张新封面，`t_video_template.cover_url` 全部指向新文件（媒体存储 `<sha256[:32]>.webp`）。
+- 三件精选（`featured=1`）：`ai-imagination`（AI × 想象力）、`city-pulse`（城市脉搏）、`light-grammar`（光的语法）——门户首屏三张不再黑屏。
+
+### 7.3 门户
+
+- 分类改为后端真实分类：MG动效素材 / 产品宣传 / 口播与人像 / 片头片尾与包装 / 知识科普 / 综合模板 / 视觉艺术 / 音乐短片 / 生活记录（筛选实测：MG动效素材 54、综合模板 44）。
+- 封面左下角叠加标题与分类药丸，纯黑或暗色首帧也不会是一块空黑。
+- 下载改为带 `Authorization` 的 fetch；未登录跳登录页并带回原地址；401 同样跳登录；失败显示页面内错误条。
+- 已发布生产：`deploy/deploy-portal.ps1 -Target prod`，冒烟检查 7 项全 200；产物 `VideoTemplatesPage-DBzHIES1.js` 含新分类与鉴权逻辑。
+
+### 7.4 插件版本
+
+- **0.26.4**：免费模板下载也带账号令牌；401 映射为「需要登录」；市场索引分页（0.26.3 已含）。
+- 已推送 GitHub `main`（`0c30606`）并 `npm publish`；npm 仍处于审核/生效队列（`latest` 还是 0.25.6），**按要求只发布、不反复重推**，等它自己生效后再用 `npm view` 核对。
+- 兼容提示：0.25.6 及更早版本的插件不带令牌，模板下载会提示市场不可用；用户需要更新到 0.26.4。
+
+### 7.5 仍未做
+
+- 插件市场的**列表视图**（当前只有卡片视图）。
+- 原桌面 DSH 真机验收（需要重启并用正式 0.26.4 走一遍下载与导入）。
+
+### 7.6 为什么今晚没有做插件「列表视图」
+
+要加列表视图必须改 `packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx` 并重建壳。核查结果：
+
+- 唯一的构建树 `.upstream/runtime-026` 里 `git diff` 只有 26 KB，而已发布的 `vendor/official-shell/patch.diff` 是 1.0 MB —— 两者不一致，说明这棵树不是当前 108 个补丁的完整重放状态。
+- 干净工作树（`.dev/verify-8ab695b`，HEAD = 固定提交 8ab695b）能 108/108 打上补丁，但它没有 `node_modules`，要先做一次完整的 pnpm install 才能构建壳。
+- 在演示前一晚用一个还没被真机看过的壳顶替当前 0.26.4，风险大于收益。
+
+结论：列表视图留作下一步——先 `pnpm install` 干净工作树，`node scripts/upstream.mjs shell:dev --dir <clean>` 生成开发壳，改完 TSX 后 `node scripts/build-official-shell.mjs <clean>`、`npm run patches:split`、`npm run shell:bake`，再做一个新版本发布。
