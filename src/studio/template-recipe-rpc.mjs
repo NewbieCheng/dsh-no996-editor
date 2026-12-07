@@ -272,6 +272,10 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
               : '';
           const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
           const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
+          // 市场索引里的封面是绝对 https 地址；渲染前仍然过一遍协议检查。
+          const coverUrl = typeof item.cover_url === 'string' && item.cover_url.length <= 1000 && /^https:\/\/[^\s]+$/i.test(item.cover_url) ? item.cover_url : undefined;
+          const category = typeof item.category === 'string' && item.category.trim() && item.category.length <= 40 ? item.category.trim() : undefined;
+          const durationSec = Number.isFinite(item.duration_sec) && item.duration_sec > 0 && item.duration_sec <= 36_000 ? item.duration_sec : undefined;
           // 定价是运营数据：只接受非负整数与可解析的时间；旧后端没有这些字段时按免费。
           const points = Number.isSafeInteger(item.points) && item.points > 0 ? item.points : 0;
           const freeUntil = typeof item.free_until === 'string' && !Number.isNaN(Date.parse(item.free_until))
@@ -286,6 +290,9 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
             sha256: item.sha256,
             ...(format ? { format } : {}),
             ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+            ...(coverUrl ? { cover_url: coverUrl } : {}),
+            ...(category ? { category } : {}),
+            ...(durationSec ? { duration_sec: durationSec } : {}),
             ...(points ? { points } : {}),
             ...(freeUntil ? { free_until: freeUntil } : {}),
             free,
