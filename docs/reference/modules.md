@@ -8,7 +8,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。218 个模块、37306 行。
+> 生成命令：`npm run docs:gen`。218 个模块、37308 行。
 > 没有测试直接 import 的模块：23 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
@@ -29,7 +29,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/auth/workbench-auth.mjs` | 475 | DEFAULT_WORKBENCH_BASE_URL, createWorkbenchAuth, parseAuthActionBody | `dev-mode.test.mjs`、`workbench-auth-jwt-session.test.mjs`、`workbench-auth.test.mjs` |
 | `src/ui/settings-section.mjs` | 397 | NO996_SETTINGS_CSS, createNo996SettingsSection, injectSettingsCss | `settings-section.test.mjs` |
 | `src/audio/sfx-synth.mjs` | 385 | SFX_CATALOG, SFX_KINDS, SFX_SAMPLE_RATE, encodeWav16Stereo, packCuesToLanes, renderSfxStem… | `sfx-synth.test.mjs` |
-| `src/studio/template-recipe-rpc.mjs` | 381 | RECIPE_RPC_CHANNELS, createTemplateRecipeRpc | `template-recipe-rpc.test.mjs` |
+| `src/studio/template-recipe-rpc.mjs` | 383 | RECIPE_RPC_CHANNELS, createTemplateRecipeRpc | `template-recipe-rpc.test.mjs` |
 | `src/asr/transcribe-service.mjs` | 379 | CACHE_VERSION, RUNNER_VERSION, createTranscribeService, fingerprint | `asr-routing-dictation.test.mjs` |
 | `src/media/no996-studio-bridge.mjs` | 378 | VOICE_BRIDGE, createNo996StudioBridge | `no996-studio-bridge.test.mjs` |
 | `src/host/preferences.mjs` | 359 | balanceCachePatch, balanceFromPrefs, clearBalanceCachePatch, createPreferencesStore, onboardingCopy, productMeta | `asr-routing-dictation.test.mjs`、`preferences-custom.test.mjs`、`preferences.test.mjs`、`search-routing.test.mjs`、`template-recipe-rpc.test.mjs` |

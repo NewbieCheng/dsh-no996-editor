@@ -422,3 +422,35 @@ test('a catalog larger than one page is read to the end, and a repeated id is re
   await second.rpc('template:market-set', { url: 'https://market.test/index.json' });
   await assert.rejects(second.rpc('template:market-refresh'), error => error.code === 'RECIPE_MARKET_UNAVAILABLE' && error.diag?.marketFailure === 'invalid-catalog');
 });
+
+test('a free official template still sends the account token, and a signed-out download says so', async t => {
+  const sha = 'b'.repeat(64);
+  const index = { version: 1, templates: [{ id: 'free-motion', title: '免费动效', format: 'motion',
+    url: 'https://worker.bujiaban.top/api/v1/video-templates/vtpl_1/download', sha256: sha }] };
+  const manifest = Buffer.from(JSON.stringify({
+    version: '1.0.0-rc.1', id: 'free-motion', title: '免费动效', description: '',
+    canvas: { w: 1080, h: 1920, ratio: '9:16' }, duration: 5,
+    params: [{ id: 'headline', label: '标题', type: 'text', required: true }], assets: [], license: { code: 'MIT' },
+  }));
+  const zip = writeZip([{ name: 'motion.json', bytes: manifest }]);
+  const realSha = createHash('sha256').update(zip).digest('hex');
+  const body = { version: 1, templates: [{ ...index.templates[0], sha256: realSha }] };
+  let seenAuth = 'none';
+  const fetchImpl = async (url, init = {}) => {
+    if (url.endsWith('market-index.json')) return Response.json(body);
+    seenAuth = init.headers?.authorization ?? 'none';
+    if (!seenAuth.startsWith('Bearer ')) return new Response('{"error":{"code":"UNAUTHENTICATED"}}', { status: 401 });
+    return new Response(zip);
+  };
+  const signedIn = await fixture(t, { fetchImpl, accessToken: async () => 'jwt-free' });
+  await signedIn.rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  await signedIn.rpc('template:market-refresh');
+  const installed = await signedIn.rpc('template:market-install', { id: 'free-motion' });
+  assert.equal(installed.format, 'motion');
+  assert.equal(seenAuth, 'Bearer jwt-free', 'a free official package requires the account session');
+
+  const signedOut = await fixture(t, { fetchImpl, accessToken: async () => null });
+  await signedOut.rpc('template:market-set', { url: 'https://worker.bujiaban.top/api/v1/video-templates/market-index.json' });
+  await signedOut.rpc('template:market-refresh');
+  await assert.rejects(signedOut.rpc('template:market-install', { id: 'free-motion' }), { code: 'RECIPE_MARKET_AUTH_REQUIRED' });
+});

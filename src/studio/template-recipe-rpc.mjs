@@ -110,6 +110,7 @@ async function fetchMarketZip(url, expectedSha256, fetchImpl, extraHeaders = {})
   let response;
   try { response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { accept: 'application/zip,application/octet-stream', ...extraHeaders } }); }
   catch { throw bad('RECIPE_MARKET_UNAVAILABLE'); }
+  if (response.status === 401) throw bad('RECIPE_MARKET_AUTH_REQUIRED');
   if (response.status === 402) throw bad('RECIPE_MARKET_PAYMENT');
   if (!response.ok || Number(response.headers.get('content-length')) > 64 * 1024 * 1024) throw bad('RECIPE_MARKET_UNAVAILABLE');
   const chunks = [];
@@ -302,9 +303,14 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
       const item = market.items.find(entry => entry.id === payload.id);
       if (!item) throw bad('RECIPE_MARKET_UNAVAILABLE');
       const headers = {};
-      // 限免仅尝试匿名下载，由服务端复核；若已过期，不在这次点击上自动扣分。
+      // 官方模板包下载要求登录：免费包也带上账号令牌，未登录时如实提示去登录，
+      // 而不是把它当成网络故障。限免仍只尝试匿名下载由服务端复核，不自动扣分。
+      const official = isOfficialPaidTemplate(market, item, workbenchBaseUrl);
+      // Only our own workbench may receive the account token; an external URL never does.
+      const token = official && typeof accessToken === 'function' ? await accessToken() : null;
+      if (official && token) headers.authorization = `Bearer ${token}`;
       if (Number(item.points) > 0 && item.free !== true) {
-        if (!isOfficialPaidTemplate(market, item, workbenchBaseUrl)) throw bad('RECIPE_MARKET_UNAVAILABLE');
+        if (!official) throw bad('RECIPE_MARKET_UNAVAILABLE');
         if (typeof unlockTemplate !== 'function') throw bad('RECIPE_MARKET_AUTH_REQUIRED');
         let unlocked;
         try {
@@ -313,11 +319,7 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
           const code = typeof error?.code === 'string' && error.code.startsWith('VIDEO_TEMPLATE_') ? error.code : '';
           throw bad(code === 'VIDEO_TEMPLATE_POINTS_INSUFFICIENT' ? 'RECIPE_MARKET_POINTS' : code === 'VIDEO_TEMPLATE_PAYMENT_REQUIRED' ? 'RECIPE_MARKET_PAYMENT' : 'RECIPE_MARKET_AUTH_REQUIRED');
         }
-        if (!unlocked?.free) {
-          const token = typeof accessToken === 'function' ? await accessToken() : null;
-          if (!token) throw bad('RECIPE_MARKET_AUTH_REQUIRED');
-          headers.authorization = `Bearer ${token}`;
-        }
+        if (!unlocked?.free && !token) throw bad('RECIPE_MARKET_AUTH_REQUIRED');
       }
       const bytes = await fetchMarketZip(item.url, item.sha256, fetchImpl, headers);
       if (item.format === 'motion') {
