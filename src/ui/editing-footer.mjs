@@ -3,7 +3,6 @@ import { areaBus } from '../host/area-bus.mjs';
 const icons = {
   account: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'],
   settings: ['M4 6h16M4 12h16M4 18h16', 'M8 3v6M16 9v6M10 15v6'],
-  logs: ['M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M14 3v5h4M9 12h5M9 16h5'],
   more: ['M5 12h.01M12 12h.01M19 12h.01'],
 };
 
@@ -33,11 +32,9 @@ export function createEditingFooter(React, openStudio) {
     return h('div', { 'data-no996-account-footer': wide ? 'wide' : 'rail' },
       button('account', '创作账号', () => studio('account'), wide ? h('span', { 'data-no996-account-label': '' }, '创作账号', points === null ? null : h('small', { title: '可用积分' }, new Intl.NumberFormat('zh-CN').format(points))) : null),
       wide && button('settings', '剪辑设置', () => studio('settings')),
-      wide && button('logs', '诊断日志', () => studio('diagnostics')),
       button('more', '更多剪辑台操作', toggleMore, null, more),
       h('div', { ref: menu, popover: 'auto', 'data-no996-footer-menu': '', 'aria-label': '剪辑台操作' },
         !wide && item('剪辑设置', () => studio('settings')),
-        !wide && item('诊断日志', () => studio('diagnostics')),
         item('重新加载剪辑台…', () => studio('reload')),
         item('DSH 设置', () => openSettings?.()),
       ),

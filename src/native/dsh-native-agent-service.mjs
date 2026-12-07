@@ -1126,7 +1126,7 @@ export function createDshNativeAgentService({
       catch { void log?.('creation-references-unavailable', { projectId }); }
       const skillContext = await selectedSkillContext(projectState.projectPath, skillIds, undefined, local);
       let templateContext = '';
-      try { templateContext = await templateReference?.(projectState.projectPath) ?? ''; }
+      try { templateContext = await templateReference?.(projectState.projectPath, projectId) ?? ''; }
       catch { void log?.('template-reference-unavailable', { projectId }); }
       // Creation/resume notifications are opportunistic (not all scopes expose them
       // to the Host listener). Ensure registration for ordinary prompts as well.

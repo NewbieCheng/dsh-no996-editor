@@ -94,8 +94,10 @@ export function write(planValue, chunks, { check = false } = {}) {
 
 function main() {
   const check = process.argv.includes('--check');
-  const text = readFileSync(DIFF, 'utf8');
-  const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  const explicit = process.env.NO996_PATCH_CHECK_SHELL;
+  if (explicit && !check) throw new Error('NO996_PATCH_CHECK_SHELL is read-only; use --check');
+  const text = readFileSync(explicit ? join(explicit, 'patch.diff') : DIFF, 'utf8');
+  const manifest = JSON.parse(readFileSync(explicit ? join(explicit, 'manifest.json') : MANIFEST, 'utf8'));
   const value = plan(text, {
     commit: manifest?.upstream?.commit ?? '',
     version: manifest?.version ?? '',

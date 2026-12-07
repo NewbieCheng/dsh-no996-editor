@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readJsonBody } from '../http-body.mjs';
+import { createDiagnosticSnapshot } from '../../../host/diagnostic-snapshot.mjs';
 
 const VALID_MODES = new Set(['expired', 'all']);
 
@@ -190,10 +191,11 @@ export function createDiagLogsController({
         const body = await readJsonBody(req, 16 * 1024);
         const action = typeof body?.action === 'string' ? body.action : 'list';
         const channelMap = { list: 'diag:list', export: 'diag:export', clear: 'diag:clear', prefs: 'diag:prefs' };
-        const rpcChannel = channelMap[action];
-        if (!rpcChannel) { res.writeHead(400).end(JSON.stringify({ error: 'INVALID_ACTION' })); return; }
+        if (action !== 'snapshot' && !Object.hasOwn(channelMap, action)) { res.writeHead(400).end(JSON.stringify({ error: 'INVALID_ACTION' })); return; }
         try {
-          const result = await handleRpc(rpcChannel, body);
+          const result = action === 'snapshot'
+            ? await createDiagnosticSnapshot(diagLog, { pluginVersion, openfilmVersion })
+            : await handleRpc(channelMap[action], body);
           const json = JSON.stringify(result);
           res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(json) }).end(json);
         } catch (error) {

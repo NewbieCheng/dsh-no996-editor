@@ -2,6 +2,8 @@ import { projectTemplateContext } from '../film/template-reference.mjs';
 import { filmSkillCatalog, skillListing } from '../native/film-skill-selection.mjs';
 import { createElevationProbe } from '../host/elevation.mjs';
 import { OPENFILM_VERSION, createStudioRuntime } from './studio-runtime.mjs';
+import { LIVE_CHANNELS, createRuntimePreview, createRuntimePreviewTool } from './runtime-preview.mjs';
+import { createCharacterTheaterProject, createTimelineDemoProject } from '../film/runtime-timeline.mjs';
 import { createSpokenCreation, spokenCreationResult } from './spoken-creation.mjs';
 import { BRAND_RPC_CHANNELS, createBrandRpc } from './brand-rpc.mjs';
 import { openBrandMemory } from '../host/brand-memory.mjs';
@@ -1022,6 +1024,30 @@ export function createStudioController(ctx, createProxy, {
       const local = await localTemplates.list();
       return { templates: cards, localTemplates: local, prefs };
     }
+    if (channel === 'runtime:character-create') {
+      if (!Buffer.isBuffer(payload?.bytes) || typeof proxy?.createProject !== 'function') {
+        throw Object.assign(new Error('MOTION_RUNTIME_INVALID'), { code: 'MOTION_RUNTIME_INVALID' });
+      }
+      const created = await createCharacterTheaterProject({ bytes: payload.bytes, allowLocalRenderer: true, parentDir: await projectParentDir(proxy), createProject: target => proxy.createProject(target) });
+      await finishOnboardingProject('custom', created, { ratio: '16:9' }).catch(() => {});
+      return { projectId: created.projectId };
+    }
+    if (LIVE_CHANNELS.includes(channel)) {
+      if (channel === 'runtime:demo-create') {
+        if (!proxy || typeof proxy.createProject !== 'function' || (payload !== null && payload !== 'timeline')) throw Object.assign(new Error('RUNTIME_CREATE'), { code: 'RUNTIME_CREATE' });
+        if (payload === 'timeline') {
+          const created = await createTimelineDemoProject({ parentDir: await projectParentDir(proxy), createProject: target => proxy.createProject(target) });
+          await finishOnboardingProject('custom', created, { ratio: '16:9' }).catch(() => {});
+          return { projectId: created.projectId };
+        }
+        const created = await createBlankOfficialProject({ parentDir: await projectParentDir(proxy), ratio: '16:9', namePrefix: '实时舞台演示-', createProject: target => proxy.createProject(target) });
+        await runtimePreview.initialize(created.projectId);
+        await finishOnboardingProject('custom', created, { ratio: '16:9' }).catch(() => {});
+        return { projectId: created.projectId };
+      }
+      if (channel === 'runtime:read') return runtimePreview.read(payload?.projectId);
+      return runtimePreview.edit(payload?.projectId, payload?.operation);
+    }
     if (BRAND_RPC_CHANNELS.includes(channel)) return brandRpc(channel, payload);
     if (RECIPE_RPC_CHANNELS.includes(channel)) return recipeRpc(channel, payload, proxy);
     if (channel === 'template:create-spoken') return spokenCreationResult(createSpoken, payload, proxy);
@@ -1177,6 +1203,12 @@ export function createStudioController(ctx, createProxy, {
   isProjectAgentRef = isProjectAgent;
   // One project-scoped event fan-out feeds the official chat's stream.
   const eventHub = createOfficialEventHub();
+  const runtimePreview = createRuntimePreview({ root: join(pluginHome, 'runtime-preview'), verifyProject: verifyOfficialProject,
+    canWrite: async id => {
+      if ((await archiveState(id)).archived) throw Object.assign(new Error('RUNTIME_ARCHIVED'), { code: 'RUNTIME_ARCHIVED' });
+    },
+    onCommit: (id, revision) => eventHub.publish(id, { type: 'runtime_revision', revision }, { replay: false }),
+  });
   // Every envelope that goes to the panel is also kept, per project and turn, as
   // the trace tab's reading: the tab renders one line per event, so what the turn
   // called (tool name, arguments, result) is finally visible instead of only the
@@ -1213,7 +1245,9 @@ export function createStudioController(ctx, createProxy, {
     prepareProject: prepareProjectInstructions,
     approvals,
     creationReferences: creationLibrary.forProject,
-    templateReference: path => projectTemplateContext(path, async () => (await listTemplates(templatesRoot)).map(item => item.id)),
+    templateReference: async (path, projectId) => (await runtimePreview.read(projectId).catch(() => null))
+      ? '当前项目是内置实时舞台。编辑标题、速度或字幕时，先用 no996_runtime_edit 的 read 获取修订，再用相应操作提交。不要编辑空白 film.html，不要调用普通剪辑导出。只有工具确认保存才说已保存；不要声称浏览器已呈现。'
+      : projectTemplateContext(path, async () => (await listTemplates(templatesRoot)).map(item => item.id)),
     defaultSelection: async () => {
       try {
         const status = await workbenchAuth.status().catch(() => null);
@@ -1325,6 +1359,13 @@ export function createStudioController(ctx, createProxy, {
     createCliTool({ isProjectAgent, projectOf: projectOfAgent }),
   ];
   const unregisterFilmTools = filmTools.map(registerProjectTool);
+  unregisterFilmTools.push(ctx.tools.register(createRuntimePreviewTool({ preview: runtimePreview, projectOf: agent => isProjectAgent(agent) ? projectOfAgent(agent) : undefined }), {
+    when: async ({ agent }) => {
+      if (!isProjectAgent(agent)) return false;
+      const binding = projectOfAgent(agent);
+      return Boolean(binding?.projectId && await runtimePreview.read(binding.projectId).catch(() => null));
+    },
+  }));
   // Hydration is intentionally lazy: nothing claims a persisted Session on
   // startup. Opening a project in the video panel resolves or creates its
   // conversation, so a missing hint can never block the UI.

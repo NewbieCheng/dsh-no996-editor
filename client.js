@@ -448,7 +448,7 @@
   // src/studio/studio-panel.mjs
   function createStudioPanel(React) {
     const h = React.createElement;
-    return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon }) {
+    return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon, openDiagnostics }) {
       const HOST_HTTP = typeof window !== "undefined" && /^https?:$/.test(window.location.protocol);
       const [state, setState] = React.useState({ status: "idle" });
       const [attempt, setAttempt] = React.useState(0);
@@ -466,7 +466,6 @@
       const renewAckRef = React.useRef(null);
       const captureRef = React.useRef(null);
       const reportPanelDiag = (payload) => {
-        if (!HOST_HTTP) return;
         try {
           void fetch("/api/no996-openfilm/client-diag", {
             method: "POST",
@@ -621,6 +620,10 @@
             return;
           }
           if (data?.version === 1) {
+            if (data.type === "no996-openfilm:open-diagnostics") {
+              if (typeof document === "undefined" || document.visibilityState !== "hidden") openDiagnostics?.();
+              return;
+            }
             if (data.type === "no996-openfilm:chrome-ready") {
               chromeReady = true;
               postPresentation();
@@ -975,7 +978,10 @@
               { style: { marginTop: 12, borderTop: "1px solid var(--dsw-alias-border-l1)", paddingTop: 8 } },
               h(
                 "button",
-                { type: "button", onClick: () => setShowLog((value) => !value), style: { display: "flex", alignItems: "center", gap: 4, padding: 0, border: 0, background: "transparent", cursor: "pointer", fontSize: 13, color: "var(--dsw-alias-label-secondary)" } },
+                { type: "button", onClick: () => {
+                  if (openDiagnostics) openDiagnostics();
+                  else setShowLog((value) => !value);
+                }, style: { display: "flex", alignItems: "center", gap: 4, padding: 0, border: 0, background: "transparent", cursor: "pointer", fontSize: 13, color: "var(--dsw-alias-label-secondary)" } },
                 h(
                   "svg",
                   { width: 12, height: 12, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, style: { transform: showLog ? "rotate(90deg)" : "none", transition: "transform .2s ease" } },
@@ -4212,7 +4218,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   var icons = {
     account: ["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
     settings: ["M4 6h16M4 12h16M4 18h16", "M8 3v6M16 9v6M10 15v6"],
-    logs: ["M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M14 3v5h4M9 12h5M9 16h5"],
     more: ["M5 12h.01M12 12h.01M19 12h.01"]
   };
   function createEditingFooter(React, openStudio) {
@@ -4253,13 +4258,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         { "data-no996-account-footer": wide ? "wide" : "rail" },
         button("account", "\u521B\u4F5C\u8D26\u53F7", () => studio("account"), wide ? h("span", { "data-no996-account-label": "" }, "\u521B\u4F5C\u8D26\u53F7", points === null ? null : h("small", { title: "\u53EF\u7528\u79EF\u5206" }, new Intl.NumberFormat("zh-CN").format(points))) : null),
         wide && button("settings", "\u526A\u8F91\u8BBE\u7F6E", () => studio("settings")),
-        wide && button("logs", "\u8BCA\u65AD\u65E5\u5FD7", () => studio("diagnostics")),
         button("more", "\u66F4\u591A\u526A\u8F91\u53F0\u64CD\u4F5C", toggleMore, null, more),
         h(
           "div",
           { ref: menu, popover: "auto", "data-no996-footer-menu": "", "aria-label": "\u526A\u8F91\u53F0\u64CD\u4F5C" },
           !wide && item("\u526A\u8F91\u8BBE\u7F6E", () => studio("settings")),
-          !wide && item("\u8BCA\u65AD\u65E5\u5FD7", () => studio("diagnostics")),
           item("\u91CD\u65B0\u52A0\u8F7D\u526A\u8F91\u53F0\u2026", () => studio("reload")),
           item("DSH \u8BBE\u7F6E", () => openSettings?.())
         )
@@ -4390,7 +4393,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   // src/studio/drag-probe.mjs
   var SEEN_LIMIT = 3;
   var DEFAULT_ENDPOINT = "/api/no996-openfilm/drag-probe";
-  function installDragProbe({ window: view = globalThis.window, layer, fetch: send = globalThis.fetch, endpoint = DEFAULT_ENDPOINT } = {}) {
+  function installDragProbe({ window: view = globalThis.window, layer, fetch: send = globalThis.fetch, endpoint: endpoint2 = DEFAULT_ENDPOINT } = {}) {
     if (!view || typeof view.addEventListener !== "function" || typeof send !== "function") return () => {
     };
     const seen = /* @__PURE__ */ new Map();
@@ -4407,7 +4410,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const tag = target && target.tagName ? String(target.tagName).slice(0, 20) : "";
       const body = { layer, type, types, files: data && data.files ? data.files.length : 0, target: tag };
       try {
-        const result = send(endpoint, {
+        const result = send(endpoint2, {
           method: "POST",
           credentials: "same-origin",
           headers: { "content-type": "application/json" },
@@ -4545,6 +4548,182 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       } catch {
       }
     };
+  }
+
+  // src/ui/host-diagnostics.mjs
+  var endpoint = "/api/no996-openfilm/logs";
+  async function fetchHostDiagnostics({ fetchImpl = globalThis.fetch, signal } = {}) {
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "snapshot" })
+    });
+    if (!response.ok) throw Object.assign(new Error("DIAGNOSTICS_UNAVAILABLE"), { status: response.status });
+    const result = await response.json();
+    if (result?.schema !== 1 || !Array.isArray(result.entries)) throw new Error("DIAGNOSTICS_FORMAT");
+    return result;
+  }
+  function createDiagnosticsStore() {
+    let open = false;
+    const listeners = /* @__PURE__ */ new Set();
+    const set = (value) => {
+      if (open === value) return;
+      open = value;
+      for (const listener of listeners) listener();
+    };
+    return {
+      get: () => open,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      open: () => set(true),
+      close: () => set(false)
+    };
+  }
+  var dialogStyle = {
+    width: "min(680px, calc(100vw - 24px))",
+    maxHeight: "calc(100dvh - 48px)",
+    boxSizing: "border-box",
+    padding: 16,
+    borderRadius: 12,
+    border: "1px solid var(--dsw-alias-border-l1)",
+    background: "var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base))",
+    color: "var(--dsw-alias-label-primary)",
+    pointerEvents: "auto",
+    zIndex: 1090
+  };
+  var actionStyle = {
+    font: "inherit",
+    cursor: "pointer",
+    padding: "5px 10px",
+    borderRadius: 6,
+    color: "inherit",
+    background: "var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base))",
+    border: "1px solid var(--dsw-alias-border-l1)"
+  };
+  var labels = {
+    PROJECT_READ_TIMEOUT: ["\u9879\u76EE\u8BFB\u53D6\u8D85\u65F6", "Project read timed out"],
+    PROJECT_READ_FAILED: ["\u9879\u76EE\u8BFB\u53D6\u5931\u8D25", "Project read failed"],
+    PROJECT_READ_TRANSPORT: ["\u9879\u76EE\u8BFB\u53D6\u4F20\u8F93\u5F02\u5E38", "Project read transport failed"],
+    PROJECT_READ_SLOW: ["\u9879\u76EE\u8BFB\u53D6\u8F83\u6162", "Project read was slow"],
+    PROJECT_READ_CANCELLED: ["\u6D4F\u89C8\u5668\u7ED3\u675F\u4E86\u9879\u76EE\u8BFB\u53D6", "Browser stopped waiting for the project read"],
+    PROJECT_READ_RETRY_OK: ["\u91CD\u8BD5\u8BFB\u53D6\u6210\u529F", "Project read retry succeeded"],
+    PANEL_BOOTSTRAP_FAILED: ["\u5DE5\u4F5C\u53F0\u542F\u52A8\u5931\u8D25", "Workbench startup failed"],
+    IFRAME_SILENT_TIMEOUT: ["\u672A\u6536\u5230\u5DE5\u4F5C\u53F0\u9875\u9762\u5C31\u7EEA\u4FE1\u53F7", "No workbench ready signal"]
+  };
+  function createHostDiagnostics(React, store) {
+    const h = React.createElement;
+    const useLabels = () => {
+      const zh = /^(zh|yue)\b/i.test(document.documentElement.lang || navigator.language || "");
+      return (a, b) => zh ? a : b;
+    };
+    function FooterAction() {
+      const t = useLabels();
+      const label = t("\u526A\u8F91\u8BCA\u65AD\u65E5\u5FD7", "Video Workbench diagnostics");
+      return h("button", {
+        type: "button",
+        title: label,
+        "aria-label": label,
+        "aria-haspopup": "dialog",
+        "data-no996-host-logs": "",
+        onClick: store.open,
+        style: { ...actionStyle, border: 0, background: "transparent", width: 28, height: 30, padding: 0, display: "inline-grid", placeItems: "center" }
+      }, h(
+        "svg",
+        { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+        h("path", { d: "M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM14 3v5h4M9 12h5m-5 4h5" })
+      ));
+    }
+    function Overlay() {
+      const t = useLabels();
+      const shown = React.useSyncExternalStore(store.subscribe, store.get);
+      const dialog = React.useRef(null);
+      const [revision, refresh] = React.useReducer((n) => n + 1, 0);
+      const [state, setState] = React.useState({ busy: false, data: null, error: "" });
+      const [copy, setCopy] = React.useState("");
+      const title = t("\u526A\u8F91\u8BCA\u65AD\u65E5\u5FD7", "Video Workbench diagnostics");
+      React.useLayoutEffect(() => {
+        const element = dialog.current;
+        if (!shown || !element) return;
+        const focus = document.activeElement;
+        if (typeof element.showModal === "function") element.showModal();
+        else element.setAttribute("open", "");
+        return () => {
+          if (typeof element.close === "function" && element.open) element.close();
+          else element.removeAttribute("open");
+          focus?.focus?.();
+        };
+      }, [shown]);
+      React.useEffect(() => {
+        if (!shown) return;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(new Error("DIAGNOSTICS_TIMEOUT")), 5e3);
+        let live = true;
+        setCopy("");
+        setState((previous) => ({ ...previous, busy: true, error: "" }));
+        fetchHostDiagnostics({ signal: controller.signal }).then((data2) => {
+          if (live) setState({ busy: false, data: data2, error: "" });
+        }, (error2) => {
+          if (live) setState((previous) => ({ ...previous, busy: false, error: controller.signal.aborted ? "timeout" : error2.status || "unavailable" }));
+        }).finally(() => clearTimeout(timeout));
+        return () => {
+          live = false;
+          clearTimeout(timeout);
+          controller.abort();
+        };
+      }, [shown, revision]);
+      if (!shown) return null;
+      const { busy, data, error } = state;
+      const report = data ? JSON.stringify(data, null, 2) : "";
+      const button = (name, onClick, disabled = false) => h("button", { type: "button", style: actionStyle, onClick, disabled }, name);
+      return h(
+        "dialog",
+        { ref: dialog, style: dialogStyle, "aria-label": title, "data-no996-host-diagnostics": "", onCancel: (event) => {
+          event.preventDefault();
+          store.close();
+        } },
+        h("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } }, h("strong", null, title), button(t("\u5173\u95ED", "Close"), store.close)),
+        h("p", null, t("\u7531 DSH \u5916\u58F3\u8BFB\u53D6\u3002\u9879\u76EE\u6216\u526A\u8F91\u9875\u9762\u52A0\u8F7D\u5931\u8D25\u65F6\u4E5F\u53EF\u6253\u5F00\uFF1B\u4E0D\u4F1A\u542F\u52A8\u5DE5\u4F5C\u53F0\u6216\u4FEE\u6539\u9879\u76EE\u3002", "Read by the DSH shell, even when the project or workbench page fails. This does not start the workbench or change the project.")),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+          button(t("\u5237\u65B0\u65E5\u5FD7", "Refresh"), refresh, busy),
+          button(t("\u590D\u5236\u8131\u654F\u8BCA\u65AD", "Copy redacted report"), async () => {
+            try {
+              await navigator.clipboard.writeText(report);
+              setCopy("ok");
+            } catch {
+              setCopy("manual");
+            }
+          }, !report)
+        ),
+        busy && h("p", { role: "status" }, t("\u6B63\u5728\u8BFB\u53D6\u5BBF\u4E3B\u65E5\u5FD7\u2026", "Reading host logs\u2026")),
+        error && h("p", { role: "alert" }, `${t("\u6682\u65F6\u8BFB\u4E0D\u5230\u5BBF\u4E3B\u65E5\u5FD7\uFF0C\u53EF\u4EE5\u5237\u65B0\u3002", "Host logs are unavailable. Try refreshing.")} (${error})`),
+        copy === "ok" && h("p", { role: "status" }, t("\u5DF2\u590D\u5236\u3002", "Copied.")),
+        copy === "manual" && h("textarea", { readOnly: true, rows: 6, style: { width: "100%", boxSizing: "border-box" }, "aria-label": t("\u624B\u52A8\u590D\u5236\u8BCA\u65AD", "Copy report manually"), value: report, ref: (element) => {
+          if (element) {
+            element.focus();
+            element.select();
+          }
+        } }),
+        data && h("p", null, `No996 ${data.pluginVersion} \xB7 OpenFilm ${data.openfilmVersion} \xB7 ${data.platform} \xB7 ${data.entries.length}${data.source === "memory" ? t(" \xB7 \u4EC5\u672C\u6B21\u8FD0\u884C\u5185\u5B58\u65E5\u5FD7", " \xB7 Current-process logs only") : ""}`),
+        data && (data.entries.length ? h("ol", { style: { maxHeight: "48dvh", overflow: "auto", paddingInlineStart: 24, overflowWrap: "anywhere" } }, data.entries.map((item, index) => h(
+          "li",
+          { key: index, style: { marginBlockEnd: 8 } },
+          h("strong", null, labels[item.code] ? t(...labels[item.code]) : item.code),
+          " \xB7 ",
+          item.level,
+          " \xB7 ",
+          item.layer,
+          h("div", null, [item.ts, item.projectId && `project ${item.projectId}`, item.traceId && `trace ${item.traceId}`, item.httpStatus && `HTTP ${item.httpStatus}`, item.durationMs != null && `${item.durationMs} ms`, item.phase, item.upstreamHeadersMs != null && `headers ${item.upstreamHeadersMs} ms`].filter(Boolean).join(" \xB7 "))
+        ))) : h("p", null, t("\u6CA1\u6709\u8FD1\u671F\u8BCA\u65AD\u8BB0\u5F55\u3002", "No recent diagnostic records.")))
+      );
+    }
+    return { FooterAction, Overlay };
   }
 
   // src/studio/studio-entry.js
@@ -4798,6 +4977,10 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         apply(ctx) {
           ctx.effect(() => ctx.locale.register(NS, { en, zh }), "openfilm: dictionaries");
           const t = ctx.locale.bind(NS);
+          const diagnostics = createDiagnosticsStore();
+          const { FooterAction, Overlay } = createHostDiagnostics(React, diagnostics);
+          ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "no996-host-diagnostics", order: 20 }, FooterAction));
+          ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "no996-host-diagnostics", order: 90 }, Overlay));
           ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL, locale: NS }, PanelSeat));
           ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: 21, locale: NS, label: () => t("panel") }, PanelIcon));
           const layout = ctx.get("layout");
@@ -4828,7 +5011,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
               id: "no996-openfilm-panel",
               order: 0,
               locale: NS,
-              inject: () => ({ startStudio, layout: liveLayout, panelLabel: t("studioTitle"), recoverLabel: t("recoverEmbedded") })
+              inject: () => ({ startStudio, layout: liveLayout, panelLabel: t("studioTitle"), recoverLabel: t("recoverEmbedded"), openDiagnostics: diagnostics.open })
             }, PanelKeepAlive);
           });
           if (typeof document !== "undefined") {

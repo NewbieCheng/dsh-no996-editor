@@ -20,7 +20,7 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 | GET/HEAD | `/api/no996-openfilm/attachment` | exact | `src/studio/studio-controller/routes/assets.mjs:16` |
 | POST | `/api/no996-openfilm/auth` | exact | `src/auth/auth-bridge.mjs:103` |
 | POST | `/api/no996-openfilm/bootstrap` | exact | `src/studio/studio-controller/routes/bootstrap.mjs:21` |
-| POST | `/api/no996-openfilm/client-diag` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:210` |
+| POST | `/api/no996-openfilm/client-diag` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:212` |
 | POST | `/api/no996-openfilm/client-log` | exact | `src/studio/studio-controller/routes/diagnostics.mjs:11` |
 | GET/POST | `/api/no996-openfilm/creation-capabilities` | exact | `src/studio/studio-controller/routes/capabilities.mjs:5` |
 | GET/POST | `/api/no996-openfilm/creation-library` | exact | `src/studio/studio-controller/routes/creation-library.mjs:6` |
@@ -35,8 +35,8 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 | POST | `/api/no996-openfilm/editing-session-target` | exact | `src/studio/studio-controller/routes/editing.mjs:126` |
 | GET | `/api/no996-openfilm/editing-sessions` | exact | `src/studio/studio-controller/routes/editing.mjs:36` |
 | GET | `/api/no996-openfilm/environment` | exact | `src/studio/studio-controller/routes/environment.mjs:53` |
-| POST | `/api/no996-openfilm/logs` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:184` |
-| GET/POST | `/api/no996-openfilm/models` | exact | `src/studio/studio-controller.mjs:1371` |
+| POST | `/api/no996-openfilm/logs` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:185` |
+| GET/POST | `/api/no996-openfilm/models` | exact | `src/studio/studio-controller.mjs:1412` |
 | POST | `/api/no996-openfilm/renew-session` | exact | `src/studio/studio-controller/routes/bootstrap.mjs:83` |
 | POST | `/api/no996-openfilm/system/check` | exact | `src/studio/studio-controller/routes/system.mjs:75` |
 | POST | `/api/no996-openfilm/system/install` | exact | `src/studio/studio-controller/routes/system.mjs:87` |

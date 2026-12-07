@@ -377,7 +377,7 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
       'var bar=document.createElement("div");bar.style.cssText="display:flex;align-items:center;gap:8px;margin-bottom:6px;";' +
       'var title=document.createElement("strong");title.textContent="发生异常";title.style.cssText="font-size:12px;margin-right:auto";bar.appendChild(title);' +
       'var viewBtn=document.createElement("button");viewBtn.type="button";viewBtn.textContent="查看诊断日志";viewBtn.style.cssText="background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:5px;padding:2px 8px;font:inherit;cursor:pointer";' +
-      'viewBtn.onclick=function(){try{window.dispatchEvent(new CustomEvent("no996:open-diagnostics",{detail:{traceId:d.getAttribute("data-last-trace")||""}}))}catch(e){}};bar.appendChild(viewBtn);' +
+      'viewBtn.onclick=function(){try{if(globalThis.__no996OpenHostDiagnostics?.())return;window.dispatchEvent(new CustomEvent("no996:open-diagnostics",{detail:{traceId:d.getAttribute("data-last-trace")||""}}))}catch(e){}};bar.appendChild(viewBtn);' +
       'var copyBtn=document.createElement("button");copyBtn.type="button";copyBtn.textContent="复制报错";copyBtn.style.cssText="background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.24);color:#fff;border-radius:5px;padding:2px 8px;font:inherit;cursor:pointer";' +
       'copyBtn.onclick=function(){try{navigator.clipboard.writeText(linesBox.textContent||"").then(function(){copyBtn.textContent="已复制";setTimeout(function(){copyBtn.textContent="复制报错";},1500)}).catch(function(){})}catch(e){}};bar.appendChild(copyBtn);' +
       'var b=document.createElement("button");b.type="button";b.textContent="×";b.style.cssText="background:transparent;border:0;color:#fff;font-size:18px;line-height:1;cursor:pointer;padding:0 4px";b.onclick=function(){d.remove()};bar.appendChild(b);' +
@@ -400,10 +400,12 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
       'function noteMissingMedia(s,r,o,traceId){if(o&&o.method&&String(o.method).toUpperCase()!=="GET")return false;var m=/^[/]api[/]projects[/]([A-Za-z0-9_-]{6,40})[/]media[?](.*)$/.exec(s);if(!m)return false;var q=new URLSearchParams(m[2]),kind=q.get("what"),path=q.get("path")||"";if(kind==="wave"&&r.ok){mediaRecovery?.refresh(m[1],path.slice(0,512),false);return false;}if(r.status!==404||(kind!=="probe"&&kind!=="wave"))return false;if(kind==="wave"){r.clone().json().then(function(body){if(body?.error===path+" is not there"){reportMissingMedia(m[1],traceId);mediaRecovery?.refresh(m[1],path.slice(0,512),true);}else showMediaError(s,r,traceId);},function(){showMediaError(s,r,traceId);});return true;}reportMissingMedia(m[1],traceId);return true;}' +
       'function showMediaError(s,r,traceId){show("[HTTP "+r.status+"] "+s.slice(0,180),{layer:"studio-upstream",code:"HTTP_404",traceId:traceId,httpStatus:r.status});}' +
       'function reportMissingMedia(projectId,traceId){var now=Date.now();if(now-missingMediaWindow>=60000){missingMediaProjects.clear();missingMediaWindow=now;}if(missingMediaProjects.size<20&&!missingMediaProjects.has(projectId)){missingMediaProjects.add(projectId);globalThis.__no996DiagWarn("项目存在未找到的媒体素材，请检查素材是否已导入或被移动",{layer:"studio-upstream",code:"MEDIA_PROBE_MISSING",channel:"project:media-probe",traceId:traceId,detail:{projectId:projectId}});}}' +
+      'function reportProjectRead(projectId,traceId,started,code,status){try{var entry={level:"warn",layer:"ui",code:code,channel:"project:read",projectId:projectId,traceId:traceId,durationMs:Date.now()-started,httpStatus:status,detail:{phase:"browser"}};pushBuf(entry);reportToHost(entry);}catch(e){}}' +
       'var f=rawFetch;if(f)globalThis.fetch=function(u,o){var started=Date.now();var s=String(u);if(s.indexOf("/__dsh/client-diag")===0)return f.apply(this,arguments);' +
+      'var projectRead=o?.signal&&String(o.method||"GET").toUpperCase()==="GET"&&/^[/]api[/]projects[/]([A-Za-z0-9_-]{6,40})$/.exec(s);' +
       'var tid="ui-"+Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-3);' +
       'try{if((s.indexOf("/__dsh/")===0||s.indexOf("/api/")===0)){var nextO=o?Object.assign({},o):{};var h=new Headers(nextO.headers||{});if(!h.has("x-no996-trace-id"))h.set("x-no996-trace-id",tid);else tid=h.get("x-no996-trace-id")||tid;nextO.headers=h;arguments[1]=nextO;o=nextO;}}catch(e){}' +
-      'return f.apply(this,arguments).then(function(r){try{var ch="";try{ch=String(((JSON.parse((o&&o.body)||"{}")||{}).channel)||"");}catch(e){}var optional=/^(agent:(thinking|models|permission|trace)|chat:(archive-state|log))$/.test(ch);if(optional)return r;var rt=r.headers.get("x-no996-trace-id")||tid;if(noteMissingMedia(s,r,o,rt))return r;if(r.status>=500||(r.status===404&&s.indexOf("/api/projects")>=0)){var base="[HTTP "+r.status+"] "+s.slice(0,180);r.clone().text().then(function(t){var why="";try{var j=JSON.parse(t);if(j&&typeof j.error==="string"&&j.error)why=" - "+j.error.slice(0,240);}catch(e){why=t?(" - "+String(t).slice(0,240)):"";}show(base+why,{layer:s.indexOf("/__dsh/")===0?"rpc":"studio-upstream",traceId:rt,code:"HTTP_"+r.status,channel:ch||s.slice(0,120),httpStatus:r.status,detail:{url:s.slice(0,180),durationMs:Date.now()-started,responsePreview:String(t||"").slice(0,400)}});}).catch(function(){show(base,{layer:s.indexOf("/__dsh/")===0?"rpc":"studio-upstream",traceId:rt,code:"HTTP_"+r.status,channel:ch||s.slice(0,120),httpStatus:r.status});});}}catch(e){}return r;},function(e){if(o&&o.signal&&o.signal.aborted)throw e;try{var ch="";try{ch=String(((JSON.parse((o&&o.body)||"{}")||{}).channel)||"");}catch(_){}show("[网络] "+s.slice(0,180)+" "+((e&&e.message)||e),{layer:"ui",traceId:tid,code:"NETWORK_ERROR",channel:ch||s.slice(0,120),detail:{url:s.slice(0,180),durationMs:Date.now()-started,message:String((e&&e.message)||e).slice(0,300)}});}catch(_){}throw e;});};' +
+      'return f.apply(this,arguments).then(function(r){try{var ch="";try{ch=String(((JSON.parse((o&&o.body)||"{}")||{}).channel)||"");}catch(e){}var optional=/^(agent:(thinking|models|permission|trace)|chat:(archive-state|log))$/.test(ch);if(optional)return r;var rt=r.headers.get("x-no996-trace-id")||tid;if(projectRead&&!r.ok){reportProjectRead(projectRead[1],rt,started,"PROJECT_READ_FAILED",r.status);return r;}if(noteMissingMedia(s,r,o,rt))return r;if(r.status>=500||(r.status===404&&s.indexOf("/api/projects")>=0)){var base="[HTTP "+r.status+"] "+s.slice(0,180);r.clone().text().then(function(t){var why="";try{var j=JSON.parse(t);if(j&&typeof j.error==="string"&&j.error)why=" - "+j.error.slice(0,240);}catch(e){why=t?(" - "+String(t).slice(0,240)):"";}show(base+why,{layer:s.indexOf("/__dsh/")===0?"rpc":"studio-upstream",traceId:rt,code:"HTTP_"+r.status,channel:ch||s.slice(0,120),httpStatus:r.status,detail:{url:s.slice(0,180),durationMs:Date.now()-started,responsePreview:String(t||"").slice(0,400)}});}).catch(function(){show(base,{layer:s.indexOf("/__dsh/")===0?"rpc":"studio-upstream",traceId:rt,code:"HTTP_"+r.status,channel:ch||s.slice(0,120),httpStatus:r.status});});}}catch(e){}return r;},function(e){if(projectRead){if(o?.signal?.reason?.name==="TimeoutError"||e?.name==="TimeoutError")reportProjectRead(projectRead[1],tid,started,"PROJECT_READ_TIMEOUT",null);else if(!o?.signal?.aborted)reportProjectRead(projectRead[1],tid,started,"PROJECT_READ_TRANSPORT",null);throw e;}if(o&&o.signal&&o.signal.aborted)throw e;try{var ch="";try{ch=String(((JSON.parse((o&&o.body)||"{}")||{}).channel)||"");}catch(_){}show("[网络] "+s.slice(0,180)+" "+((e&&e.message)||e),{layer:"ui",traceId:tid,code:"NETWORK_ERROR",channel:ch||s.slice(0,120),detail:{url:s.slice(0,180),durationMs:Date.now()-started,message:String((e&&e.message)||e).slice(0,300)}});}catch(_){}throw e;});};' +
       'setTimeout(function(){try{parent.postMessage({type:"no996-openfilm:boot",version:1,hasNative:!!globalThis.openfilmNative,rendered:!!(document.getElementById("root")||{}).firstElementChild},' + "'*'" + ')}catch(e){}},1500);' +
       'setTimeout(function(){var r=document.getElementById("root");if(r&&!r.firstElementChild)show("界面 10 秒后仍未渲染（#root 为空）",{layer:"ui",code:"BOOT_RENDER_TIMEOUT",location:"studio-proxy:#root"});},10000);' +
       '})()</script>' : '';
@@ -478,6 +480,9 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
 }};
 (function(){
   const parentOrigin=${parentOrigin}, targetOrigin=${desktop ? "'*'" : parentOrigin};
+  if(parent!==window)globalThis.__no996OpenHostDiagnostics=function(){
+    try{parent.postMessage({type:'no996-openfilm:open-diagnostics',version:1},targetOrigin);return true;}catch(e){return false;}
+  };
   let last;
   function report(force){
     const match=/^\\/projects\\/([\\w-]{6,40})\\/?$/.exec(location.pathname);
@@ -624,8 +629,33 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
     const headers = { host: target.host, 'x-studio-key': key, 'accept-encoding': 'identity' };
     for (const [name, value] of Object.entries(req.headers)) if (SAFE_HEADERS.has(name) && value !== undefined) headers[name] = value;
     if (req.headers.origin) headers.origin = film && req.headers.origin === filmOrigin ? filmUpstream.origin : editorUpstream.origin;
+    // Record only the initial metadata/read routes, never the URL query, response
+    // body, project path, request credentials or assets. A browser close alone
+    // cannot tell us whether a deadline or a project switch ended the request.
+    const projectRead = !film && req.method === 'GET' ? projectRoot.exec(url.pathname) : null;
+    const readTrace = projectRead ? traceIdFrom(req, 'project') : '';
+    const readStarted = performance.now();
+    let readStatus = null;
+    let upstreamHeadersMs = null;
+    let recordedRead = false;
+    const settleRead = (outcome) => {
+      if (!projectRead || recordedRead) return;
+      recordedRead = true;
+      const durationMs = Math.round(performance.now() - readStarted);
+      if (outcome === 'complete' && durationMs < 1500 && res.statusCode < 400) return;
+      const cancelled = outcome === 'cancelled';
+      recordDiag?.record({
+        level: cancelled || (outcome === 'complete' && res.statusCode < 400) ? 'warn' : 'error',
+        layer: 'studio-upstream', traceId: readTrace, projectId: projectRead[1], channel: 'project:read',
+        code: cancelled ? 'PROJECT_READ_CANCELLED' : outcome === 'transport' ? 'PROJECT_READ_TRANSPORT' : res.statusCode >= 400 ? 'PROJECT_READ_FAILED' : 'PROJECT_READ_SLOW',
+        httpStatus: outcome === 'complete' ? res.statusCode : readStatus, durationMs,
+        detail: { phase: outcome === 'complete' ? 'complete' : upstreamHeadersMs === null ? 'before-headers' : 'response-body', upstreamHeadersMs },
+      });
+    };
     const remote = request({ hostname: '127.0.0.1', port: target.port, method: req.method, path: req.url, headers }, (up) => {
+      if (projectRead) { readStatus = up.statusCode; upstreamHeadersMs = Math.round(performance.now() - readStarted); }
       up.on('error', (error) => {
+        if (!res.destroyed) settleRead('transport');
         say.error('upstream-error', { path: (() => { try { return new URL(req.url, 'http://x').pathname; } catch { return '?'; } })(), message: String(error?.code || error?.message || error) });
         if (!res.destroyed && !res.writableEnded) fail(res, 502);
       });
@@ -648,6 +678,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         out['access-control-allow-origin'] = reqOrigin && isEditorLikeOrigin(reqOrigin) ? reqOrigin : filmEditorOrigin();
         out['x-content-type-options'] = 'nosniff';
       }
+      if (projectRead) out['x-no996-trace-id'] = readTrace;
       out['cache-control'] = 'no-store';
       out['referrer-policy'] = 'no-referrer';
       const type = String(up.headers['content-type'] ?? '').toLowerCase();
@@ -786,9 +817,14 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         }
       })();
     });
-    remote.on('error', () => fail(res, 502));
+    remote.on('error', () => {
+      if (res.destroyed || res.writableEnded) return;
+      settleRead('transport');
+      fail(res, 502);
+    });
     req.on('error', () => remote.destroy());
-    res.on('close', () => { if (!res.writableEnded) remote.destroy(); });
+    if (projectRead) res.once('finish', () => settleRead('complete'));
+    res.on('close', () => { if (!res.writableEnded) { settleRead('cancelled'); remote.destroy(); } });
     req.pipe(remote);
   }
   // Lets the page notice that the injected overlay changed on disk, so a saved
@@ -916,6 +952,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
           code: typeof value.code === 'string' ? value.code : 'UI_ERROR',
           channel: typeof value.channel === 'string' ? value.channel : '',
           httpStatus: Number.isInteger(value.httpStatus) ? value.httpStatus : null,
+          durationMs: typeof value.durationMs === 'number' ? value.durationMs : null,
           projectId: typeof value.projectId === 'string' ? value.projectId : '',
           location: typeof value.location === 'string' ? value.location : '',
           summary: typeof value.summary === 'string' ? value.summary : '',
@@ -933,8 +970,11 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
   function officialBridge(req, res) {
     if (!officialShell || req.url !== '/__dsh/official-rpc') return false;
     const contentType = String(req.headers['content-type'] || '');
-    // Binary input maps only to local template import, never to a caller-selected channel.
-    const motionBody = contentType.toLowerCase() === MOTION_UPLOAD_TYPE;
+    // Each binary media type maps to one fixed action behind the same editor checks.
+    const runtimeBody = contentType.toLowerCase() === 'application/vnd.no996.motion-runtime';
+    const motionBody = runtimeBody || contentType.toLowerCase() === MOTION_UPLOAD_TYPE;
+    const uploadChannel = runtimeBody ? 'runtime:character-create' : 'template:local-import-motion';
+    const uploadLimit = runtimeBody ? 4 * 1024 * 1024 : LOCAL_MOTION_BYTES;
     // A browser session alone is not project authority. Until the Host can bind
     // this request to a trusted project scope, reject all project Chat RPCs.
     if (typeof officialRpc !== 'function' || typeof authorizeOfficialProject !== 'function' || req.method !== 'POST' || !permitted(req, false) || !authenticated(req) ||
@@ -953,11 +993,11 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
       res.end('MOTION_IMPORT_BUSY');
       return true;
     }
-    if (motionBody && Number(req.headers['content-length']) > LOCAL_MOTION_BYTES) { fail(res, 413); return true; }
+    if (motionBody && Number(req.headers['content-length']) > uploadLimit) { fail(res, 413); return true; }
     officialRequests += 1;
     if (motionBody) motionUploadInFlight = true;
     // Which channel a failure belongs to: set from the fixed binary route or parsed JSON.
-    let pendingChannel = motionBody ? 'template:local-import-motion' : '';
+    let pendingChannel = motionBody ? uploadChannel : '';
     let pendingPayload = null;
     const traceId = traceIdFrom(req, 'rpc');
     const startedAt = Date.now();
@@ -967,11 +1007,11 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         let length = 0;
         for await (const chunk of req) {
           length += chunk.length;
-          if (length > (motionBody ? LOCAL_MOTION_BYTES : 9 * 1024 * 1024)) { fail(res, 413); req.destroy(); return; }
+          if (length > (motionBody ? uploadLimit : 9 * 1024 * 1024)) { fail(res, 413); req.destroy(); return; }
           chunks.push(chunk);
         }
         const bytes = Buffer.concat(chunks, length);
-        const value = motionBody ? { channel: 'template:local-import-motion', payload: { bytes } } : JSON.parse(bytes.toString('utf8'));
+        const value = motionBody ? { channel: uploadChannel, payload: { bytes } } : JSON.parse(bytes.toString('utf8'));
         if (!value || typeof value !== 'object' || Array.isArray(value) ||
             Object.keys(value).length !== 2 || typeof value.channel !== 'string' || !Object.hasOwn(value, 'payload')) return fail(res, 400);
         // These fixed channels do not access project data; they still require
@@ -982,9 +1022,10 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         pendingChannel = value.channel;
         pendingPayload = value.payload;
         // Auth is Host-held session state for this editor window — no project scope.
-        const needsProject = value.channel !== 'template:list' && value.channel !== 'template:create'
+        if (value.channel === 'runtime:character-create' && !runtimeBody) return fail(res, 400);
+        const needsProject = value.channel !== 'runtime:character-create' && value.channel !== 'template:list' && value.channel !== 'template:create'
           && value.channel !== 'template:assets-list' && value.channel !== 'template:assets-create'
-          && value.channel !== 'template:create-spoken' && value.channel !== 'project:create-blank'
+          && value.channel !== 'template:create-spoken' && value.channel !== 'project:create-blank' && value.channel !== 'runtime:demo-create'
           && value.channel !== 'client:version'
           && value.channel !== 'prefs:get' && value.channel !== 'prefs:set'
           && !BRAND_SETTINGS_CHANNELS.includes(value.channel)
@@ -1034,7 +1075,7 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         const channel = /^[a-z][a-z0-9:._-]{1,48}$/.test(String(pendingChannel)) ? String(pendingChannel) : 'unknown';
         const recipeValidation = ['template:recipe-save', 'template:recipe-slots'].includes(channel) && ['RECIPE_TOO_MANY_SLOTS', 'RECIPE_PREVIEW_STALE', 'RECIPE_KIND'].includes(code);
         const coverConflict = channel === 'cover:authorize-draft' && ['OFFICIAL_CHAT_COVER_CONTEXT_CHANGED', 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE'].includes(code);
-        const motionInput = (channel === 'template:local-import-motion' || channel === 'template:market-install') && code.startsWith('MOTION_');
+        const motionInput = (channel === 'runtime:character-create' || channel === 'template:local-import-motion' || channel === 'template:market-install') && code.startsWith('MOTION_');
         const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' || coverConflict ? 409
           : motionInput && code === 'MOTION_PACKAGE_TOO_LARGE' ? 413 : motionInput || recipeValidation ? 422 : 503;
         say.warn('official-rpc-failed', { channel, code });

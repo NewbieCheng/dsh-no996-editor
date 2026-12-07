@@ -27,7 +27,7 @@ export function templateProjectUrl(editorOrigin, projectId) {
 
 export function createStudioPanel(React) {
   const h = React.createElement;
-  return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon }) {
+  return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon, openDiagnostics }) {
     const HOST_HTTP = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol);
     const [state, setState] = React.useState({ status: 'idle' });
     const [attempt, setAttempt] = React.useState(0);
@@ -53,7 +53,6 @@ export function createStudioPanel(React) {
     const captureRef = React.useRef(null);
 
     const reportPanelDiag = (payload) => {
-      if (!HOST_HTTP) return;
       try {
         void fetch('/api/no996-openfilm/client-diag', {
           method: 'POST', credentials: 'same-origin',
@@ -214,6 +213,10 @@ export function createStudioPanel(React) {
           return;
         }
         if (data?.version === 1) {
+          if (data.type === 'no996-openfilm:open-diagnostics') {
+            if (typeof document === 'undefined' || document.visibilityState !== 'hidden') openDiagnostics?.();
+            return;
+          }
           if (data.type === 'no996-openfilm:chrome-ready') {
             chromeReady = true;
             postPresentation();
@@ -502,7 +505,7 @@ export function createStudioPanel(React) {
         recover ? h('button', { type: 'button', onClick: recover, style: { ...ghost, marginTop: 12, border: '1px dashed var(--dsw-alias-border-l2)' } }, recoverLabel) : null,
         h('div', { role: 'status', 'aria-live': 'polite', style: { minHeight: 17, marginTop: 8, fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' } }, copyStatus ? t(copyStatus) : ''),
         h('div', { style: { marginTop: 12, borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: 8 } },
-          h('button', { type: 'button', onClick: () => setShowLog(value => !value), style: { display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 0, background: 'transparent', cursor: 'pointer', fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } },
+          h('button', { type: 'button', onClick: () => { if (openDiagnostics) openDiagnostics(); else setShowLog(value => !value); }, style: { display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 0, background: 'transparent', cursor: 'pointer', fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } },
             h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { transform: showLog ? 'rotate(90deg)' : 'none', transition: 'transform .2s ease' } },
               h('polyline', { points: '9 18 15 12 9 6' })),
             t('studioFailureDetails')),

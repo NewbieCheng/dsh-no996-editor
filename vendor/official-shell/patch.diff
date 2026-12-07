@@ -9142,10 +9142,10 @@ index c15e1e5..fcf0178 100644
    const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;
 diff --git a/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
 new file mode 100644
-index 0000000..03fcf4f
+index 0000000..1fc1d5c
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,335 @@
 +import * as React from 'react';
 +import { createPortal } from 'react-dom';
 +import { openProject } from '@/lib/navigate';
@@ -9374,6 +9374,7 @@ index 0000000..03fcf4f
 +    return () => el?.close();
 +  }, []);
 +
++  const [allowCharacterRenderer, setAllowCharacterRenderer] = React.useState(false);
 +  async function create(channel: string, payload: unknown) {
 +    if (submitting.current) throw new Error('SPOKEN_CREATION_BUSY');
 +    submitting.current = true;
@@ -9381,8 +9382,8 @@ index 0000000..03fcf4f
 +    setNotice('');
 +    try {
 +      const response = await fetch('/__dsh/official-rpc', {
-+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-+        body: JSON.stringify({ channel, payload }),
++        method: 'POST', credentials: 'same-origin', headers: { 'content-type': payload instanceof File ? 'application/vnd.no996.motion-runtime' : 'application/json' },
++        body: payload instanceof File ? payload : JSON.stringify({ channel, payload }),
 +      });
 +      if (!response.ok) throw new Error(/^([A-Z_]+)/.exec((await response.text()).slice(0, 80))?.[1] ?? 'uncertain');
 +      const result: Result = await response.json();
@@ -9433,6 +9434,9 @@ index 0000000..03fcf4f
 +      <div className="flex h-full min-h-0 flex-col">
 +        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-5 py-3">
 +          <div className="min-w-0 flex-1"><h2 className="font-semibold">{label}</h2><p className="mt-0.5 text-xs text-[var(--text-muted)]">{help}</p></div>
++          <button type="button" className={nav} data-no996-runtime-create="" disabled={busy || libraryBusy} onClick={() => {
++            if (!submitting.current) void create('runtime:demo-create', 'timeline').catch(() => setNotice(zh ? '无法确认演示项目创建结果，请先检查项目列表。' : 'Could not confirm demo creation. Check the project list before retrying.'));
++          }}>{zh ? '实时动效剪辑演示' : 'Live motion timeline demo'}</button>
 +          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}>×</button>
 +        </header>
 +        <div className="flex min-h-0 flex-1 flex-col">
@@ -9451,7 +9455,25 @@ index 0000000..03fcf4f
 +                  <button type="button" className={nav} onClick={() => leave(onOpenFolder)}>{zh ? '打开本地项目文件夹' : 'Open local project folder'}</button>
 +                  <button type="button" className={nav} onClick={() => leave(onOpenRepository)}>{zh ? '从 GitHub 导入项目副本' : 'Import a project copy from GitHub'}</button>
 +                </div>
-+                <p className="text-xs text-[var(--text-muted)]">{zh ? 'GitHub 需要含 OpenFilm 项目的仓库或子目录链接，不是模板目录。若下载了 .motion，请到「我的模板」导入。' : 'GitHub requires a repository or subfolder with an OpenFilm project. For a downloaded .motion file, use My Templates.'}</p>
++                <p className="text-xs text-[var(--text-muted)]">{zh ? 'GitHub 需要含 OpenFilm 项目的仓库或子目录链接，不是模板目录。普通 .motion 模板请到「我的模板」导入。' : 'GitHub requires a repository or subfolder with an OpenFilm project. Import ordinary .motion templates via My Templates.'}</p>
++                <div className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-sm">
++                  <strong>{zh ? '字符剧场 · 本机验证' : 'Character Theater · local preview'}</strong>
++                  <p>{zh ? '仅支持经核验样本的开头 3 秒；原头像缺失，使用 TEST 占位。导入会新建项目。' : 'Only the opening 3 seconds of the reviewed sample are supported. The missing avatar uses a TEST placeholder. Creates a new project.'}</p>
++                  <label className="flex items-start gap-2"><input type="checkbox" checked={allowCharacterRenderer} onChange={event => setAllowCharacterRenderer(event.target.checked)} />{zh ? '同意在本机播放经核验的样本渲染器' : 'Allow the reviewed sample renderer to run locally'}</label>
++                  <label className="flex flex-wrap items-center gap-2">{zh ? '选择字符剧场 .motion' : 'Choose Character Theater .motion'}
++                    <input type="file" accept=".motion" disabled={!allowCharacterRenderer || libraryBusy} onChange={event => {
++                      const file = event.target.files?.[0];
++                      event.target.value = '';
++                      if (!file || !allowCharacterRenderer || submitting.current) return;
++                      if (!/\.motion$/i.test(file.name) || file.size > 4 * 1024 * 1024) {
++                        setNotice(zh ? '请选择不超过 4 MiB 的 .motion 文件。' : 'Choose a .motion file of at most 4 MiB.'); return;
++                      }
++                      void create('runtime:character-create', file).catch(error => setNotice(error.message === 'MOTION_RUNTIME_UNREVIEWED'
++                        ? (zh ? '该文件不是经核验的字符剧场样本。' : 'This is not the reviewed Character Theater sample.')
++                        : (zh ? '无法导入。请先检查项目列表，再决定是否重试。' : 'Could not confirm import. Check the project list before retrying.')));
++                    }} />
++                  </label>
++                </div>
 +              </div>} />
 +          </fieldset>
 +        </div>
@@ -13232,10 +13254,19 @@ index 108bfe1..94928a3 100644
      ]
    }
 diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
-index 18c685b..5fe081d 100644
+index 18c685b..486d1a7 100644
 --- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
-@@ -316,7 +316,8 @@ export function useProjectFrame(projectId: string) {
+@@ -45,7 +45,7 @@ import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
+ import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
+ 
+ /** What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`). */
+-export function useProjectFrame(projectId: string) {
++export function useProjectFrame(projectId: string, livePreview = false) {
+   const t = useT();
+   const toast = useToast();
+ 
+@@ -316,9 +316,10 @@ export function useProjectFrame(projectId: string) {
    const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor);
  
    /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
@@ -13243,8 +13274,11 @@ index 18c685b..5fe081d 100644
 +  /* 不加班工作台（DSH 嵌入）：侧边收缩栏直接不要，始终收起。 */
 +  const projectSidebar = useHoverOpen({ disabled: studioHost?.no996 === true });
    const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
-   const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor });
+-  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor });
++  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, livePreview });
    const chatOpen = layout.chat?.open;
+   React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
+ 
 @@ -395,9 +396,11 @@ export function useProjectFrame(projectId: string) {
      if (link) { openLink.current(link); return; }
      if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
@@ -13259,6 +13293,208 @@ index 18c685b..5fe081d 100644
          openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
        } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
        return;
+@@ -454,7 +457,7 @@ export function useProjectFrame(projectId: string) {
+ 
+   return {
+     projectId, toast, showToast, slots, slotRefs,
+-    loaded, setLoaded, failure: read.failure, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
++    loaded, setLoaded, failure: read.failure, retryProjectRead: read.retryProjectRead, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
+     filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick, folder, mediaSources, listing,
+     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
+     projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
+@@ -480,9 +483,143 @@ const PLACE = { display: 'contents' } as const;
+  * loading screen is here, and why it could not be read once it could not, and the page is not shown. The toast is
+  * drawn over everything.
+  */
++type LiveState = { kind: 'no996-live-demo/1'; title: string; speed: number; duration: number; revision: number; canUndo: boolean;
++  caption: { text: string; start: number; end: number } | null };
++
++async function liveRpc<T>(channel: string, payload: unknown, signal?: AbortSignal): Promise<T> {
++  const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin', signal,
++    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, payload }) });
++  if (!response.ok) throw new Error((await response.text()).slice(0, 80));
++  return response.json() as Promise<T>;
++}
++
++function useLivePreview(projectId: string) {
++  const [record, setRecord] = React.useState<{ id: string; state: LiveState | null }>();
++  const accept = React.useCallback((state: LiveState | null) => {
++    setRecord(previous => previous?.id === projectId && previous.state && (!state || previous.state.revision > state.revision)
++      ? previous : { id: projectId, state });
++  }, [projectId]);
++  const state = record?.id === projectId ? record.state : undefined;
++  React.useEffect(() => {
++    const controller = new AbortController();
++    let retry = 0;
++    let attempts = 0;
++    const read = () => void liveRpc<LiveState | null>('runtime:read', { projectId }, controller.signal)
++      .then(value => { if (!controller.signal.aborted) { attempts = 0; accept(value); } })
++      .catch(() => { if (!controller.signal.aborted && attempts++ < 2) { clearTimeout(retry); retry = window.setTimeout(read, 400); } });
++    read();
++    return () => { controller.abort(); clearTimeout(retry); };
++  }, [projectId, accept]);
++  React.useEffect(() => {
++    if (!state) return;
++    const controller = new AbortController();
++    const stream = new EventSource('/__dsh/official-events?projectId=' + encodeURIComponent(projectId));
++    let pending = false;
++    let again = false;
++    let retry = 0;
++    const sync = async () => {
++      if (controller.signal.aborted) return;
++      if (pending) { again = true; return; }
++      pending = true;
++      clearTimeout(retry);
++      try {
++        const value = await liveRpc<LiveState | null>('runtime:read', { projectId }, controller.signal);
++        if (!controller.signal.aborted) accept(value);
++      } catch { if (!controller.signal.aborted) retry = window.setTimeout(sync, 1000); }
++      finally { pending = false; if (again) { again = false; void sync(); } }
++    };
++    stream.onopen = () => void sync();
++    stream.onmessage = event => {
++      try { if (JSON.parse(event.data)?.type === 'runtime_revision') void sync(); } catch { /* ignore unrelated frames */ }
++    };
++    const focus = () => void sync();
++    window.addEventListener('focus', focus);
++    return () => { controller.abort(); stream.close(); clearTimeout(retry); window.removeEventListener('focus', focus); };
++  // Only reopen the stream when entering/leaving a runtime project, not on revisions.
++  }, [projectId, accept, Boolean(state)]);
++  return { state, accept };
++}
++
++function LiveStage({ projectId, state, accept, style }: { projectId: string; state: LiveState; accept: (state: LiveState) => void; style: React.CSSProperties }) {
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const [time, setTime] = React.useState(0);
++  const timeRef = React.useRef(0);
++  const [playing, setPlaying] = React.useState(false);
++  const [draft, setDraft] = React.useState(state.title);
++  const [error, setError] = React.useState(false);
++  const [busy, setBusy] = React.useState(false);
++  const request = React.useRef<AbortController | null>(null);
++  React.useEffect(() => () => request.current?.abort(), []);
++  React.useEffect(() => { setDraft(state.title); }, [state.title]);
++  const seek = (next: number) => { timeRef.current = next; setTime(next); };
++  React.useEffect(() => {
++    if (!playing) return;
++    const origin = performance.now() - timeRef.current * 1000;
++    let frame = 0;
++    const step = (now: number) => {
++      const elapsed = Math.min(state.duration, Math.max(0, (now - origin) / 1000));
++      seek(elapsed);
++      if (elapsed < state.duration) frame = requestAnimationFrame(step); else setPlaying(false);
++    };
++    frame = requestAnimationFrame(step);
++    return () => cancelAnimationFrame(frame);
++  }, [playing, state.duration]);
++  async function edit(operation: Record<string, unknown>) {
++    if (request.current) return;
++    const controller = new AbortController(); request.current = controller;
++    setError(false); setBusy(true);
++    try {
++      const next = await liveRpc<LiveState>('runtime:edit', { projectId, operation: { ...operation, revision: state.revision } }, controller.signal);
++      if (!controller.signal.aborted) accept(next);
++    } catch {
++      if (!controller.signal.aborted) {
++        setError(true);
++        void liveRpc<LiveState>('runtime:read', { projectId }, controller.signal).then(accept).catch(() => {});
++      }
++    } finally { if (!controller.signal.aborted) { request.current = null; setBusy(false); } }
++  }
++  const now = Math.min(time, state.duration);
++  const source = now * state.speed;
++  const cue = state.caption && now >= state.caption.start && now < state.caption.end ? state.caption.text : '';
++  const px = 480 + Math.cos(source * 1.25) * 236, py = 270 + Math.sin(source * 1.25) * 130;
++  const action = 'rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45';
++  return <section data-no996-live-stage="" className="min-h-0 min-w-0 overflow-auto bg-[var(--bg-app)] text-[var(--text)]"
++    style={{ gridArea: 'main', ...style }}>
++    <div className="mx-auto flex max-w-[1160px] flex-col gap-4 p-4 sm:p-6">
++      <header><p className="text-xs font-medium text-[var(--text-muted)]">NO996 / 0.26 · {zh ? '内置演示' : 'Built-in demo'}</p>
++        <h2 className="mt-1 text-xl font-semibold">{zh ? '实时动效舞台' : 'Live motion stage'}</h2></header>
++      <svg role="img" aria-label={state.title} data-live-frame={state.revision} viewBox="0 0 960 540" className="aspect-video w-full rounded-xl border border-[var(--border)]">
++        <rect width="960" height="540" fill="#141b23"/><path d="M36 118H924 M36 422H924 M480 36V504" stroke="#344858" strokeDasharray="3 8" />
++        <ellipse cx="480" cy="270" rx="236" ry="130" fill="none" stroke="#426c70"/>
++        <circle cx={px} cy={py} r="30" fill="#9df3ce"/><circle cx={px} cy={py} r="46" fill="none" stroke="#9df3ce" strokeOpacity="0.5"/>
++        <text x="48" y="66" fill="#9df3ce" fontSize="18" letterSpacing="4" fontFamily="monospace">MOTION STUDY / 01</text>
++        <rect x="126" y="219" width="708" height="102" rx="18" fill="#141b23" opacity="0.95"/>
++        <text data-live-title="" x="480" y="294" fill="#fff8e9" textAnchor="middle" fontSize="76" fontWeight="700" fontFamily="system-ui, sans-serif">{state.title}</text>
++        {cue && <text data-live-caption="" x="480" y="469" fill="#fff8e9" textAnchor="middle" fontSize={[...cue].length > 30 ? 18 : 27} fontFamily="system-ui, sans-serif">{cue}</text>}
++        <text x="48" y="497" fill="#9df3ce" fontSize="19" fontFamily="monospace">{source.toFixed(2)}s / 12.00s</text>
++      </svg>
++      <div className="flex items-center gap-3">
++        <button type="button" className={action} onClick={() => { if (!playing && now >= state.duration) seek(0); setPlaying(!playing); }}>{playing ? (zh ? '暂停' : 'Pause') : (zh ? '播放' : 'Play')}</button>
++        <input aria-label={zh ? '预览时间轴' : 'Preview timeline'} type="range" min="0" max={state.duration} step="0.01" value={now}
++          className="min-w-0 flex-1" onChange={event => { setPlaying(false); seek(Number(event.target.value)); }} />
++        <span className="shrink-0 text-xs tabular-nums">{now.toFixed(2)} / {state.duration.toFixed(2)} s · {state.speed}×</span>
++      </div>
++      <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void edit({ action: 'set_title', title: draft }); }}>
++        <label className="text-xs">{zh ? '主标题' : 'Title'} <input value={draft} maxLength={24} onChange={event => setDraft(event.target.value)} className="ml-2 w-36 rounded border border-[var(--border)] bg-[var(--bg-field)] px-2 py-1.5" /></label>
++        <button type="submit" className={action} disabled={busy || !draft.trim() || [...draft.trim()].length > 6 || draft === state.title}>{zh ? '保存' : 'Save'}</button>
++        <button type="button" className={action} disabled={busy || !state.canUndo} onClick={() => void edit({ action: 'undo' })}>{zh ? '撤销' : 'Undo'}</button>
++        <span className="text-xs text-[var(--text-muted)]">{zh ? '当前预览修订' : 'Preview revision'} {state.revision}</span>
++      </form>
++      {error && <p role="alert" className="text-xs text-[var(--err)]">{zh ? '未保存。项目可能已归档，或有更新后的修订，请检查再试。' : 'Not saved. Check whether the project is archived or its revision changed.'}</p>}
++      <p className="text-xs text-[var(--text-muted)]">{zh ? '可在对话里改标题、调整整片速度或设置一条字幕。此演示不执行外部模板，不支持导出。' : 'Use chat to change the title, playback speed, or one caption. External templates and exporting are not enabled.'}</p>
++    </div>
++  </section>;
++}
++
+ export function ProjectFrame({ projectId }: { projectId: string }) {
+   const t = useT();
+-  const state = useProjectFrame(projectId);
++  const live = useLivePreview(projectId);
++  const state = useProjectFrame(projectId, Boolean(live.state));
+   usePublishFrame(state);
+   const { loaded, failure, slots, slotRefs } = state;
+   /* set after the frame is told (the layout effect above runs first), and drawn again before the page is painted */
+@@ -494,12 +631,23 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
+   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
+      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
+   const covered = useSidePageShown();
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const showHostDiagnostics = (window as Window & { __no996OpenHostDiagnostics?: () => boolean }).__no996OpenHostDiagnostics;
++  const failureText = failure === 'PROJECT_READ_TIMEOUT'
++    ? (zh ? '打开项目超时。可以只重试读取，不会重新登记项目。' : 'Opening the project timed out. Retry reads it without registering it again.')
++    : failure === 'PROJECT_READ_DENIED'
++      ? (zh ? '没有权限读取此项目。' : 'You do not have permission to read this project.')
++      : (zh ? '暂时无法读取项目。' : 'Could not read this project.');
+   return (
+     <>
+       {failure ? (
+         <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-3 bg-[var(--bg-app)] text-[13px] text-[var(--text-muted)]">
+-          <p>{failure}</p>
+-          <button type="button" onClick={leaveProject} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
++          <p role="alert">{failureText}</p>
++          <div className="flex flex-wrap justify-center gap-2">
++            <button data-no996-project-retry="" type="button" onClick={state.retryProjectRead} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{zh ? '重试读取' : 'Retry reading'}</button>
++            {showHostDiagnostics && <button type="button" onClick={() => showHostDiagnostics()} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{zh ? '查看诊断日志' : 'View diagnostics'}</button>}
++            <button type="button" onClick={leaveProject} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
++          </div>
+         </div>
+       ) : null}
+       {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" /> : null}
+@@ -508,8 +656,10 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
+           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
+             <TopBar frame={state} />
+             <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
+-              {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
+-              <InPanesPlace frame={state} />
++              {live.state ? <LiveStage key={projectId} projectId={projectId} state={live.state} accept={live.accept} style={state.places.among} /> : <>
++                {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
++                <InPanesPlace frame={state} />
++              </>}
+             </div>
+           </div>
+         </div>
+@@ -517,7 +667,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
+         <div ref={slotRefs.over} style={editorDisplay} />
+         <PageWindows frame={state} />
+         <LibraryPlace frame={state} />
+-        {!state.editorHidden && <LayoutOver frame={state} />}
++        {!state.editorHidden && !live.state && <LayoutOver frame={state} />}
+         <div ref={slotRefs.overLibrary} style={editorDisplay} />
+         <PageAsks frame={state} />
+       </div>
 diff --git a/packages/openfilm/studio/ui/src/shell/desktop-home.tsx b/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
 index b6bab81..3788e25 100644
 --- a/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
@@ -13295,6 +13531,113 @@ index b6bab81..3788e25 100644
        <CommunityBoundary><PluginsWindow projectId={null} /></CommunityBoundary>
        <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
        <div className="fixed"><Toast toast={toast.current} /></div>
+diff --git a/packages/openfilm/studio/ui/src/shell/layout.tsx b/packages/openfilm/studio/ui/src/shell/layout.tsx
+index 4470593..d5fd60e 100644
+--- a/packages/openfilm/studio/ui/src/shell/layout.tsx
++++ b/packages/openfilm/studio/ui/src/shell/layout.tsx
+@@ -50,8 +50,8 @@ const unknownSpec = (name: string): ArrangementSpec => { let spec = UNKNOWN.get(
+  * workbench draws its blocks now (its plugin on); `rearranging`: written here, whether the panels are being rearranged
+  * (the workbench shown stays the one it is meanwhile, shell/workbenches).
+  */
+-export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean }) {
+-  const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging, hideEditor } = of;
++export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean; livePreview?: boolean }) {
++  const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging, hideEditor, livePreview } = of;
+   /* the same list while it names the same ones */
+   const keptKey = of.kept.join('\n');
+   const kept = React.useMemo(() => (keptKey ? keptKey.split('\n') : []), [keptKey]);
+@@ -77,7 +77,10 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
+   const layoutDraft = useWorkspaceDraft();
+   /* the page's fields (the chat's column, the library) are the app's, the same in every arrangement and while one is
+      rearranged (lib/use-workspaces) */
+-  const workspacePrefs = React.useMemo(() => (layoutDraft.draft ? { ...layoutDraft.draft, ...pageOf(storedWorkspace) } : storedWorkspace), [layoutDraft.draft, storedWorkspace]);
++  const workspacePrefs = React.useMemo(() => {
++    const current = layoutDraft.draft ? { ...layoutDraft.draft, ...pageOf(storedWorkspace) } : storedWorkspace;
++    return livePreview ? { ...current, chatSide: 'left' as const, tree: undefined } : current;
++  }, [layoutDraft.draft, storedWorkspace, livePreview]);
+   const amongPrefs = workspaceMode === among ? workspacePrefs : layoutOf(among);
+   /* each kept workbench's arrangement, as shown or as kept */
+   const keptPrefs = React.useMemo(() => Object.fromEntries(kept.map((name) => [name, workspaceMode === name ? workspacePrefs : layoutOf(name)])), [kept, workspaceMode, workspacePrefs, layoutOf]);
+@@ -194,7 +197,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
+       if (!hostPanel || !native) return;
+       /* the chat's side and the library's place, as the chat's … menu set them */
+       updateWorkspace({ chat: native.open, chatWidth: native.preferredWidth ?? hostPanel.preferredWidth,
+-        ...(native.side ? { chatSide: native.side } : {}), ...(native.libraryDock ? { libraryDock: native.libraryDock } : {}),
++        ...(!livePreview && native.side ? { chatSide: native.side } : {}), ...(native.libraryDock ? { libraryDock: native.libraryDock } : {}),
+         ...(hostAssets && native.assets ? { assets: native.assets.open } : {}) }, 'host');
+     };
+     if (!restoringHost.current) { mirror(); return; }
+diff --git a/packages/openfilm/studio/ui/src/shell/project-read.ts b/packages/openfilm/studio/ui/src/shell/project-read.ts
+index 206b4ab..cbc5fc6 100644
+--- a/packages/openfilm/studio/ui/src/shell/project-read.ts
++++ b/packages/openfilm/studio/ui/src/shell/project-read.ts
+@@ -18,6 +18,7 @@ export function useProjectRead(projectId: string) {
+   const [firstRead, setFirstRead] = React.useState<ProjectRead | null>(null);
+   /* snapshots taken from elsewhere (adoptFilm): a first read answered after one of them is of an older film */
+   const filmReads = React.useRef(0);
++  const filesReady = React.useRef<string | null>(null);
+ 
+   /** List the project's files again. */
+   const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);
+@@ -32,26 +33,44 @@ export function useProjectRead(projectId: string) {
+     setFailure(null);
+   }, []);
+ 
+-  /* ── the project, its film and its files ── */
++  const [readAttempt, retryProjectRead] = React.useReducer(n => n + 1, 0);
++  /* Only retry the read, never the opening/registration side effect. */
+   React.useEffect(() => {
+     let live = true;
++    const cancelled = new AbortController();
++    const deadline = new AbortController();
++    const timeout = setTimeout(() => deadline.abort(new DOMException('Project read timed out', 'TimeoutError')), 8000);
++    const signal = AbortSignal.any([cancelled.signal, deadline.signal]);
+     const first = filmReads.current;
+-    /* a project the list no longer has (deleted meanwhile, a tab of it opened again): gone, so this page leaves it */
+-    api.read(projectId, AbortSignal.timeout(8000)).then((l) => {
++    setFailure(null);
++    api.read(projectId, signal).then((l) => {
+       if (!live || first !== filmReads.current) return;
+       setLoaded(l); setFirstRead(l);
+     }, (e: Error) => {
+       if (!live || first !== filmReads.current) return;
+-      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) leaveProject(); else setFailure(e.message);
+-    });
+-    void api.opened(projectId).catch(() => {});
++      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) leaveProject();
++      else setFailure(deadline.signal.aborted ? 'PROJECT_READ_TIMEOUT' : e instanceof ApiError && (e.status === 401 || e.status === 403) ? 'PROJECT_READ_DENIED' : 'PROJECT_READ_FAILED');
++    }).finally(() => clearTimeout(timeout));
++    return () => { live = false; clearTimeout(timeout); cancelled.abort(); };
++  }, [projectId, readAttempt]);
++
++  const loadedProjectId = loaded?.project.id;
++  React.useEffect(() => {
++    if (loadedProjectId !== projectId) return;
++    filesReady.current = projectId;
+     void listFiles();
++    return () => { filesReady.current = null; };
++  }, [loadedProjectId, projectId, listFiles]);
++
++  /* ── opening notification and folder events: one subscription per project ── */
++  React.useEffect(() => {
++    void api.opened(projectId).catch(() => {});
+     const stop = projectEvents(projectId, (event) => {
+       /* deleted (here, in another tab, by an agent), or its folder gone: this page leaves it (with tabs, its tab closes) */
+       if (event.type === 'gone') { leaveProject(); return; }
+       /* renamed from another tab, or the projects list */
+       if (event.type === 'project') { setLoaded((l) => (l ? { ...l, project: event.project } : l)); return; }
+-      if (event.type !== 'files') return;
++      if (event.type !== 'files' || filesReady.current !== projectId) return;
+       void listFiles();
+       /* a page's picture depends on the files it loads (its styles, code, pictures): its thumbnails are asked again
+          (the server answers an unchanged one in a word) */
+@@ -60,5 +79,5 @@ export function useProjectRead(projectId: string) {
+     return () => { live = false; stop(); };
+   }, [projectId, listFiles]);
+ 
+-  return { loaded, setLoaded, failure, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
++  return { loaded, setLoaded, failure, retryProjectRead, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
+ }
 diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 index 0af767c..7ba5538 100644
 --- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
@@ -13737,10 +14080,55 @@ index 0000000..b3e06d0
 +export const MARK_ACCENT = "M 879 384 L 877 382 L 873 384 L 869 384 L 856 388 L 843 390 L 839 392 L 835 392 L 822 396 L 818 396 L 814 398 L 809 398 L 805 400 L 792 402 L 788 404 L 784 404 L 772 408 L 767 408 L 763 410 L 750 412 L 746 414 L 733 416 L 729 418 L 725 418 L 724 419 L 693 426 L 692 427 L 693 430 L 706 437 L 711 441 L 716 443 L 721 447 L 726 449 L 731 453 L 736 455 L 741 459 L 735 464 L 732 468 L 715 482 L 708 490 L 693 502 L 688 508 L 681 513 L 671 522 L 668 526 L 662 530 L 661 532 L 651 540 L 648 544 L 611 576 L 606 582 L 591 594 L 586 600 L 569 614 L 566 618 L 547 634 L 544 638 L 505 672 L 502 676 L 494 682 L 483 692 L 478 698 L 470 704 L 450 723 L 445 720 L 442 716 L 423 700 L 422 698 L 401 680 L 396 674 L 377 658 L 376 656 L 358 640 L 353 643 L 345 650 L 342 654 L 327 666 L 324 670 L 309 682 L 309 683 L 303 688 L 304 691 L 378 761 L 395 779 L 442 823 L 449 831 L 451 831 L 458 825 L 459 823 L 476 809 L 479 805 L 514 775 L 517 771 L 532 759 L 535 755 L 570 725 L 573 721 L 580 716 L 609 689 L 626 675 L 629 671 L 644 659 L 644 658 L 656 647 L 664 641 L 667 637 L 674 632 L 684 623 L 685 621 L 693 615 L 703 605 L 738 575 L 741 571 L 774 543 L 779 537 L 785 533 L 804 515 L 823 540 L 825 544 L 829 548 L 831 552 L 835 556 L 837 560 L 840 563 L 842 563 L 844 558 L 844 552 L 846 547 L 846 542 L 848 537 L 848 532 L 850 527 L 850 522 L 852 517 L 852 512 L 854 507 L 856 492 L 858 488 L 858 483 L 860 478 L 862 464 L 864 459 L 864 454 L 866 449 L 866 444 L 868 439 L 868 434 L 870 429 L 870 424 L 872 419 L 872 414 L 874 410 L 874 405 L 876 400 L 876 396 L 877 395 L 877 391 Z";
 +export const MARK_COLOR = "#ff6400";
 diff --git a/plugins/cut/src/components/ProjectView.tsx b/plugins/cut/src/components/ProjectView.tsx
-index 741c49b..6b9af09 100644
+index 741c49b..d1d8b4e 100644
 --- a/plugins/cut/src/components/ProjectView.tsx
 +++ b/plugins/cut/src/components/ProjectView.tsx
-@@ -5066,7 +5066,7 @@ export function ProjectView({ projectId, onProject }: {
+@@ -205,6 +205,27 @@ function clipIdAt(film: Film | null, loc: string): string | null {
+ const AUDIO_METERS_KEY = 'openfilm.viewer.audioMeters';
+ const AUDIO_METERS_POSITION_KEY = 'openfilm.viewer.audioMetersPosition';
+ 
++function MotionTitleEditor({ value, save }: { value: string; save: (text: string) => Promise<string | null> }) {
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const [draft, setDraft] = React.useState(value);
++  const [busy, setBusy] = React.useState(false);
++  const [error, setError] = React.useState('');
++  React.useEffect(() => { setDraft(value); setError(''); }, [value]);
++  const invalid = !draft.trim() || [...draft].length > 6 || /[\x00-\x1f\x7f]/.test(draft);
++  return <form className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs" onSubmit={event => {
++    event.preventDefault();
++    if (invalid || busy || draft === value) return;
++    setError(''); setBusy(true);
++    void save(draft).then(message => setError(message ?? ''), () => setError(zh ? '保存失败' : 'Save failed')).finally(() => setBusy(false));
++  }}>
++    <label className="flex items-center gap-2">{zh ? '动效主标题' : 'Motion title'}
++      <input className="rounded border border-[var(--border)] bg-transparent px-2 py-1" value={draft} onChange={event => setDraft(event.target.value)} disabled={busy} />
++    </label>
++    <button type="submit" className="rounded border border-[var(--border)] px-2 py-1 disabled:opacity-50" disabled={invalid || busy || draft === value}>{zh ? '保存标题' : 'Save title'}</button>
++    {invalid || error ? <span role="alert">{invalid ? (zh ? '请输入 1–6 个字符' : 'Enter 1–6 characters') : error}</span> : null}
++  </form>;
++}
++
+ export function ProjectView({ projectId, onProject }: {
+   projectId: string;
+   /** go to another project */
+@@ -1034,6 +1055,16 @@ export function ProjectView({ projectId, onProject }: {
+   const motionBlock = selectedBlocks.length === 1 && selectedBlocks[0]!.clipId && selectedBlocks[0]!.loc ? selectedBlocks[0]! : null;
+   /* the film's clips by id: the timeline asks of each of its blocks as it draws, hundreds of them */
+   const filmClipById = React.useMemo(() => new Map((film.film?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const))), [film.film]);
++  const character = filmClipById.get('character-theater');
++  const characterTitle = character?.src === 'character-theater/host.html'
++    ? overrideOf(character.overrides, { at: '#motion-title' })?.text ?? '随便做点什么' : null;
++  const saveCharacterTitle = (text: string) => {
++    const current = filmRef.current?.tracks.flatMap(track => track.clips).find(clip => clip.id === 'character-theater');
++    const loc = blocksRef.current.find(block => block.clipId === 'character-theater')?.loc;
++    if (!loc || current?.src !== 'character-theater/host.html') return Promise.resolve(t('plugin.cut.timeline.editFail'));
++    const next = nextOverrides(current.overrides, { at: '#motion-title' }, { text });
++    return editBlocks([{ loc, prop: 'overrides', value: next as unknown as Record<string, unknown> | null }], true);
++  };
+   const motionOfBlock = React.useCallback((block: TimelineBlock | null): Motion => {
+     const clip = block?.clipId ? filmClipById.get(block.clipId) : null;
+     return clip ? readMotion(clip as { id: string; style?: string }, film.film?.keyframes) : {};
+@@ -5066,7 +5097,7 @@ export function ProjectView({ projectId, onProject }: {
    const topBarTools = React.useMemo(() => (<>
      {exportAway ? null : (<>
      <Tooltip label={t('plugin.cut.projectMenu.export')} side="bottom" action="export">
@@ -13749,6 +14137,14 @@ index 741c49b..6b9af09 100644
          onClick={() => barDoes.askExport()}>
          <Upload size={16} />
        </button>
+@@ -5360,6 +5391,7 @@ export function ProjectView({ projectId, onProject }: {
+                 ) : null}
+                 <div ref={setLibraryPreviewBar} data-library-preview-bar="" className="peer empty:hidden" />
+                 <div data-project-player="" hidden={Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">
++                  {characterTitle !== null ? <MotionTitleEditor key={projectId} value={characterTitle} save={saveCharacterTitle} /> : null}
+                   <ViewerBar
+                     timeMs={timeMs}
+                     clock={clock}
 diff --git a/plugins/cut/src/components/cover/CoverDesigner.tsx b/plugins/cut/src/components/cover/CoverDesigner.tsx
 index e916bac..7a5ede9 100644
 --- a/plugins/cut/src/components/cover/CoverDesigner.tsx

@@ -14,11 +14,11 @@ export function blankFilmHtml(ratio = '16:9') {
   return filmHtml({ stage: { w, h }, tracks: [] });
 }
 
-export async function createBlankOfficialProject({ ratio, parentDir, createProject, setStage = () => {} }) {
+export async function createBlankOfficialProject({ ratio, parentDir, createProject, setStage = () => {}, namePrefix = '自定义-' }) {
   const film = blankFilmHtml(ratio);
   setStage('prepare-directory');
   await mkdir(parentDir, { recursive: true });
-  const target = await mkdtemp(join(parentDir, '自定义-'));
+  const target = await mkdtemp(join(parentDir, namePrefix));
   setStage('write-blank');
   await writeFile(join(target, 'film.html'), film, { flag: 'wx' });
   setStage('register');

@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "668e165bd21e640b6ed1cea2459d9fa7a53ffe7f3b517f6434c42bb2e1bf43c3"
+    "sha256": "a44f22292c8428a33e74f9b8764d38e92bd003eefc89f45dfff586b30b8a269a"
   },
   "patches": [
     {
@@ -501,8 +501,8 @@
       "file": "620-TemplateStartDialog.patch",
       "source": "packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx",
       "group": "chat",
-      "sha256": "143a32a4070252c69bae1d294337243d2493df08a346c1d8b178c09a0d47bcca",
-      "bytes": 22462
+      "sha256": "3f55192d7cc09b225a9adf3bc7957492f825cdbf946775a7ea0324eb1572a0ad",
+      "bytes": 25188
     },
     {
       "id": "630-VisionUpgradeNotice",
@@ -741,8 +741,8 @@
       "file": "920-ProjectFrame.patch",
       "source": "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx",
       "group": "chat",
-      "sha256": "5d1a3639388524b084a66be72c98f19e74dc02fe5b4b0dadfda755909c4846c5",
-      "bytes": 2520
+      "sha256": "d2fad3f39dbea8e21a66f52fb8603f2d5d364d91687cb08eb687ef4c331175d7",
+      "bytes": 17949
     },
     {
       "id": "930-desktop-home",
@@ -753,80 +753,96 @@
       "bytes": 2754
     },
     {
-      "id": "940-top-bar",
-      "file": "940-top-bar.patch",
+      "id": "940-layout",
+      "file": "940-layout.patch",
+      "source": "packages/openfilm/studio/ui/src/shell/layout.tsx",
+      "group": "chat",
+      "sha256": "827344d2079503cc852fd12160f078892cdc001c36061639b7b0afae47cddac8",
+      "bytes": 3438
+    },
+    {
+      "id": "950-project-read",
+      "file": "950-project-read.patch",
+      "source": "packages/openfilm/studio/ui/src/shell/project-read.ts",
+      "group": "chat",
+      "sha256": "94b95df36a310641d319c16041e70a94f460f3413a8a52acb8e09c0d33d46de5",
+      "bytes": 4131
+    },
+    {
+      "id": "960-top-bar",
+      "file": "960-top-bar.patch",
       "source": "packages/openfilm/studio/ui/src/shell/top-bar.tsx",
       "group": "chat",
       "sha256": "85ad55e09cbf72edd24707c9de8eef2f5ea7c4c1c73d09470b215630bc3541e4",
       "bytes": 21603
     },
     {
-      "id": "950-workbenches",
-      "file": "950-workbenches.patch",
+      "id": "970-workbenches",
+      "file": "970-workbenches.patch",
       "source": "packages/openfilm/studio/ui/workbenches.ts",
       "group": "chat",
       "sha256": "48d2cf8419cc883996e5a99feeb818a18fb7906084bc427749c9f2c476ed927e",
       "bytes": 1961
     },
     {
-      "id": "960-agent-activity",
-      "file": "960-agent-activity.patch",
+      "id": "980-agent-activity",
+      "file": "980-agent-activity.patch",
       "source": "packages/shared/src/agent-activity.ts",
       "group": "shared",
       "sha256": "1e8b0d0ceea79f3efa4c41b2c569d492becaaf30616f8b71d7682bc9d024f9a0",
       "bytes": 491
     },
     {
-      "id": "970-contract",
-      "file": "970-contract.patch",
+      "id": "990-contract",
+      "file": "990-contract.patch",
       "source": "packages/shared/src/contract.ts",
       "group": "shared",
       "sha256": "05f9759a1e433a16d0c1678d6eeda3a277484158a1d0f2500ac6047a507dad3e",
       "bytes": 2649
     },
     {
-      "id": "980-markdown-blocks",
-      "file": "980-markdown-blocks.patch",
+      "id": "1000-markdown-blocks",
+      "file": "1000-markdown-blocks.patch",
       "source": "packages/shared/src/markdown-blocks.ts",
       "group": "shared",
       "sha256": "243c34cd0c7d5002d57c479fd62cbc6e7933a3ccdb6d7a69310a76d51f191bae",
       "bytes": 1354
     },
     {
-      "id": "990-no996-brand",
-      "file": "990-no996-brand.patch",
+      "id": "1010-no996-brand",
+      "file": "1010-no996-brand.patch",
       "source": "packages/shared/src/no996-brand.ts",
       "group": "shared",
       "sha256": "3b9b877300b30d77fdf96c47a1760677933a13bb566ddcd67f315235aac72610",
       "bytes": 4846
     },
     {
-      "id": "1000-ProjectView",
-      "file": "1000-ProjectView.patch",
+      "id": "1020-ProjectView",
+      "file": "1020-ProjectView.patch",
       "source": "plugins/cut/src/components/ProjectView.tsx",
       "group": "chat",
-      "sha256": "3deb6640cca90fbf0e964810ea7329682ebec4968d70c3b0274bdb70967b4591",
-      "bytes": 879
+      "sha256": "953d08c9383ab866b1649e2c2c20c512b033c09e63f3b4155f326779cbcb4738",
+      "bytes": 4853
     },
     {
-      "id": "1010-CoverDesigner",
-      "file": "1010-CoverDesigner.patch",
+      "id": "1030-CoverDesigner",
+      "file": "1030-CoverDesigner.patch",
       "source": "plugins/cut/src/components/cover/CoverDesigner.tsx",
       "group": "chat",
       "sha256": "fb6f6df5566ae143c0a97713a624cfead1c75b451e6613f9dd42e0cf3d528d02",
       "bytes": 1898
     },
     {
-      "id": "1020-CoverInspector",
-      "file": "1020-CoverInspector.patch",
+      "id": "1040-CoverInspector",
+      "file": "1040-CoverInspector.patch",
       "source": "plugins/cut/src/components/cover/CoverInspector.tsx",
       "group": "chat",
       "sha256": "e7b57d4f501d12156ab43f7dd2c118b9a4a21c85e6fcc9831b67a47df9241038",
       "bytes": 1175
     },
     {
-      "id": "1030-No996CoverDraft",
-      "file": "1030-No996CoverDraft.patch",
+      "id": "1050-No996CoverDraft",
+      "file": "1050-No996CoverDraft.patch",
       "source": "plugins/cut/src/components/cover/No996CoverDraft.tsx",
       "group": "chat",
       "sha256": "0a6804ed5d42c08307b04d2f2785419872e241b92933c2fffc6ae7a1f7fc7734",

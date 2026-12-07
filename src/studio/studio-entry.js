@@ -11,6 +11,7 @@ import { areaBus } from '../host/area-bus.mjs';
 import { installHostPathBridge } from '../host/host-paths.mjs';
 import { installDragProbe } from './drag-probe.mjs';
 import { installDropCatcher } from './drop-catcher.mjs';
+import { createDiagnosticsStore, createHostDiagnostics } from '../ui/host-diagnostics.mjs';
 
 window.__ModuleLoader__.load({
   id: '@newbiecheng/dsh-no996-editor',
@@ -221,6 +222,10 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'openfilm: dictionaries');
         const t = ctx.locale.bind(NS);
+        const diagnostics = createDiagnosticsStore();
+        const { FooterAction, Overlay } = createHostDiagnostics(React, diagnostics);
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'no996-host-diagnostics', order: 20 }, FooterAction));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'no996-host-diagnostics', order: 90 }, Overlay));
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS }, PanelSeat));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 21, locale: NS, label: () => t('panel') }, PanelIcon));
         const layout = ctx.get('layout');
@@ -253,7 +258,7 @@ window.__ModuleLoader__.load({
           const liveLayout = ctx.get('layout');
           return ctx.slots.register({
             name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS,
-            inject: () => ({ startStudio, layout: liveLayout, panelLabel: t('studioTitle'), recoverLabel: t('recoverEmbedded') }),
+            inject: () => ({ startStudio, layout: liveLayout, panelLabel: t('studioTitle'), recoverLabel: t('recoverEmbedded'), openDiagnostics: diagnostics.open }),
           }, PanelKeepAlive);
         });
         // Only the embedded editing area borrows the account seat. The default

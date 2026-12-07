@@ -8,9 +8,10 @@ import { plan, splitDiff, groupOf } from '../scripts/split-patch.mjs';
 import { compareVersions, consistency, readState, versionFromTarball } from '../scripts/upstream.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const DIFF = join(ROOT, 'vendor', 'official-shell', 'patch.diff');
+const SHELL = process.env.NO996_PATCH_CHECK_SHELL || join(ROOT, 'vendor', 'official-shell');
+const DIFF = join(SHELL, 'patch.diff');
 const SERIES = JSON.parse(readFileSync(join(ROOT, 'patches', 'series.json'), 'utf8'));
-const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'vendor', 'official-shell', 'manifest.json'), 'utf8'));
+const MANIFEST = JSON.parse(readFileSync(join(SHELL, 'manifest.json'), 'utf8'));
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 
 test('the patch series covers exactly the files the manifest records', () => {

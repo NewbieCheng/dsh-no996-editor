@@ -22,6 +22,11 @@ const splitPreview = process.argv.includes('--without-offline-assets')
 // The release split: the offline catalog ships as its own package and the
 // editor downloads it, so the publishable editor carries no bundled library.
 const slim = process.argv.includes('--slim')
+const shellIndex = process.argv.indexOf('--dev-shell')
+if (shellIndex !== -1 && (!devMode || slim || !process.argv[shellIndex + 1] || process.argv[shellIndex + 1].startsWith('--'))) {
+  throw new Error('--dev-shell <snapshot> requires --dev and cannot be used with --slim')
+}
+const devShell = shellIndex === -1 ? null : realpathSync(resolve(process.argv[shellIndex + 1]))
 if (splitPreview && !devMode) throw new Error('--without-offline-assets is only for local --dev builds')
 const outIndex = process.argv.indexOf('--out-dir')
 if (outIndex !== -1 && !process.argv[outIndex + 1]) throw new Error('--out-dir needs a path')
@@ -58,10 +63,13 @@ mkdirSync(pkgDir, { recursive: true })
 function copyEntry(rel) {
   const src = join(ROOT, rel)
   if (!existsSync(src)) throw new Error(`pack: missing ${rel}`)
-  cpSync(src, join(pkgDir, rel), { recursive: true, force: true })
+  cpSync(src, join(pkgDir, rel), { recursive: true, force: true,
+    ...(devShell && rel === 'vendor' ? { filter: path => path !== join(ROOT, 'vendor', 'official-shell') } : {}),
+  })
 }
 
 for (const rel of includes) copyEntry(rel)
+if (devShell) cpSync(devShell, join(pkgDir, 'vendor', 'official-shell'), { recursive: true, force: false, errorOnExist: true })
 for (const rel of excludes) {
   const target = join(pkgDir, rel)
   if (existsSync(target)) rmSync(target, { recursive: true, force: true })

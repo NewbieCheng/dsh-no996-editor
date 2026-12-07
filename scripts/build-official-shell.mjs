@@ -100,6 +100,8 @@ function main() {
     "packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx",
     "packages/openfilm/studio/ui/src/lib/hover-open.ts",
     "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx",
+    "packages/openfilm/studio/ui/src/shell/project-read.ts",
+    "packages/openfilm/studio/ui/src/shell/layout.tsx",
     "packages/openfilm/studio/ui/src/shell/desktop-home.tsx",
     "packages/openfilm/studio/server/library.mjs",
     "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx",
