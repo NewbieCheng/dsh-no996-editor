@@ -6,7 +6,7 @@
 
 1. 在 DSH 打开「插件 → 添加插件」，输入 `@newbiecheng/dsh-no996-editor`。安装源优先选 **npm 官方源（npmjs.org）**；中国大陆访问官方源较慢时，可以在「安装源」下拉中选择可信的 **npm 镜像**。如果镜像搜不到插件、版本未同步或提示「没有声明组合包」，切回官方源。
 2. 安装后重启 DSH，打开侧栏「视频创作」，登录工作台账号。
-3. 点「新建项目」，从空白画幅、内置模板、「我的模板」或已有项目开工。导入 `.motion` 请到「我的模板 → 导入 .motion」；支持范围见[模板手册](docs/TEMPLATES.md#导入-motion)。
+3. 点「新建项目」，从空白画幅、内置模板、「我的模板」或已有项目开工。导入 `.motion` 请到「我的模板 → 选择 .motion → 确认导入」；支持范围见[模板手册](docs/TEMPLATES.md#导入-motion)。
 
 需要兼容的 DSH、Node.js 22.2+；处理视频需 FFmpeg / FFprobe。更多用法见[快速上手](docs/playbooks/quick-start.md)，安装、更新及回滚见[发布手册](docs/playbooks/publish.md)。
 

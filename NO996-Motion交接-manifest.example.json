@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "example_only": true,
+  "batch_id": "motion-example-001",
+  "catalog_source": "https://motiongit.com/templates?lang=zh",
+  "templates": [
+    {
+      "template_id": "example-talk-portrait",
+      "source_id": "motiongit:example-author/example-talk-portrait",
+      "source_url": null,
+      "source_author": "示例作者（非真实条目）",
+      "source_revision": null,
+      "title": "口播模板示例",
+      "source_category": null,
+      "no996_category": "口播视频",
+      "source_collection": null,
+      "resource_type": "full_template",
+      "tags": ["知识讲解"],
+      "canvas": { "width": 1080, "height": 1920, "aspect_ratio": "9:16", "duration_seconds": null },
+      "package": { "path": null, "format": null, "size_bytes": null, "sha256": null },
+      "cover": { "path": null, "source_kind": null, "width": null, "height": null, "frame_seconds": null, "sha256": null, "rights_ref": null },
+      "preview": null,
+      "rights": { "local_use": "unverified", "conversion": "unverified", "redistribution": "unverified", "evidence_ref": null },
+      "conversion_report_ref": null,
+      "status": "needs_rights",
+      "notes": "占位示例；不是转换、授权或验收证据。待验条目应填写实际相对路径、字节数和哈希。"
+    }
+  ]
+}

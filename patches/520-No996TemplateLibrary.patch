@@ -1,6 +1,6 @@
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..0f19522
+index 0000000..8bac571
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 @@ -0,0 +1,404 @@
@@ -389,7 +389,7 @@ index 0000000..0f19522
 +      </div> : null}
 +      {marketFailed || !market?.items.length ? <div role="status" className="grid min-h-44 place-content-center gap-2 rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-sm">
 +        <FolderOpen size={22} className="mx-auto text-[var(--text-muted)]" />
-+        <p className="font-semibold">{busy === 'market-get' ? (zh ? '正在读取模板…' : 'Loading templates…') : marketFailed ? (zh ? '无法连接模板市场，请刷新重试。' : 'Could not reach the market. Try refreshing.') : (zh ? '当前没有上架模板' : 'No templates published yet')}</p>
++        <p className="font-semibold">{busy === 'market-get' ? (zh ? '正在读取模板…' : 'Loading templates…') : marketFailed ? (zh ? (market?.items.length ? '暂时无法刷新，仍显示上次加载的模板。' : '暂时无法读取模板市场，请稍后重试。') : (market?.items.length ? 'Could not refresh. Showing the last loaded catalog.' : 'Could not load the market. Try again shortly.')) : (zh ? '当前没有上架模板' : 'No templates published yet')}</p>
 +        {!marketFailed && busy !== 'market-get' && <span className="text-xs text-[var(--text-muted)]">{zh ? '你可以先用内置模板开始。' : 'Start with a built-in template.'}</span>}
 +      </div> : null}
 +      {market?.refreshedAt ? <p className="text-xs text-[var(--text-muted)]">{zh ? '最近刷新' : 'Last refreshed'}: {new Date(market.refreshedAt).toLocaleString(zh ? 'zh-CN' : undefined)}</p> : null}

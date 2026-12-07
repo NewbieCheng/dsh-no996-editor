@@ -72,6 +72,17 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
     if (win.parent === win || event.source !== win.parent ||
         !(event.origin === parentOrigin || (desktop && event.origin === 'null'))) return;
     const data = event.data;
+    if (data?.version === 1 && data.type === 'no996-openfilm:account-changed') {
+      win.dispatchEvent(new win.Event('no996-auth-changed'));
+      return;
+    }
+    if (data?.version === 1 && data.type === 'no996-openfilm:surface-visible' && typeof data.visible === 'boolean') {
+      if (win.__no996SurfaceVisible !== data.visible) {
+        win.__no996SurfaceVisible = data.visible;
+        win.dispatchEvent(new win.Event('no996:surface-visible'));
+      }
+      return;
+    }
     if (data?.version === 1 && data.type === 'no996-openfilm:presentation-state') {
       const theme = data.mode === 'embedded' && (data.theme === 'light' || data.theme === 'dark') ? data.theme : null;
       if (win.__no996HostTheme !== theme) {

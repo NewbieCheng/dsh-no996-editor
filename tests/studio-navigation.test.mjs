@@ -74,6 +74,22 @@ test('only the verified parent can change sidebar ownership or invoke a bounded 
   assert.deepEqual(studio.replies, [{ type: 'no996-openfilm:chrome-ready', version: 1 }, { type: 'no996-openfilm:workbench-summary', version: 1, points: 0 }]);
 });
 
+test('only verified parent updates visibility and invalidates account; repeats do not wake the frame', () => {
+  const studio = frame();
+  const observed = [];
+  studio.win.addEventListener('no996:surface-visible', () => observed.push(studio.win.__no996SurfaceVisible));
+  studio.win.addEventListener('no996-auth-changed', () => observed.push('account'));
+  const state = { type: 'no996-openfilm:surface-visible', version: 1, visible: false };
+  const account = { type: 'no996-openfilm:account-changed', version: 1 };
+  studio.send(state, {});
+  studio.send(account, studio.win.parent, 'https://foreign.invalid');
+  studio.send(state);
+  studio.send(state);
+  studio.send({ ...state, visible: true });
+  studio.send(account);
+  assert.deepEqual(observed, [false, true, 'account']);
+});
+
 test('embedded theme is accepted only from the verified parent and cleared on immersive mode', () => {
   const studio = frame();
   const themes = [];

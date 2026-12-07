@@ -1,0 +1,33 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/theme.ts b/packages/openfilm/studio/ui/src/components/settings/theme.ts
+index 1ef7de6..6067498 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/theme.ts
++++ b/packages/openfilm/studio/ui/src/components/settings/theme.ts
+@@ -17,8 +17,18 @@ function saved(): ThemeMode {
+   } catch { return 'dark'; }
+ }
+ 
++const hostTheme = () => (window as Window & { __no996HostTheme?: 'dark' | 'light' | null }).__no996HostTheme ?? null;
++const subscribeHost = (listener: () => void) => {
++  window.addEventListener('no996:host-theme', listener);
++  return () => window.removeEventListener('no996:host-theme', listener);
++};
++
++export function useEmbeddedTheme() {
++  return React.useSyncExternalStore(subscribeHost, hostTheme, () => null);
++}
++
+ function apply(mode: ThemeMode) {
+-  document.documentElement.dataset.theme = mode === 'system' ? (dark().matches ? 'dark' : 'light') : mode;
++  document.documentElement.dataset.theme = hostTheme() ?? (mode === 'system' ? (dark().matches ? 'dark' : 'light') : mode);
+ }
+ 
+ const listeners = new Set<() => void>();
+@@ -27,6 +37,8 @@ const listeners = new Set<() => void>();
+ if (typeof window !== 'undefined') dark().addEventListener('change', () => { if (saved() === 'system') apply('system'); });
+ /* a theme chosen in another of Studio's pages (another tab of the app, another window) is this one's too */
+ if (typeof window !== 'undefined') {
++  subscribeHost(() => apply(saved()));
++  if (hostTheme()) apply(saved());
+   window.addEventListener('storage', (event) => {
+     if (event.key !== KEY) return;
+     apply(saved());

@@ -1,0 +1,242 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
+index 18c685b..486d1a7 100644
+--- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
++++ b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
+@@ -45,7 +45,7 @@ import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
+ import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
+ 
+ /** What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`). */
+-export function useProjectFrame(projectId: string) {
++export function useProjectFrame(projectId: string, livePreview = false) {
+   const t = useT();
+   const toast = useToast();
+ 
+@@ -316,9 +316,10 @@ export function useProjectFrame(projectId: string) {
+   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor);
+ 
+   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
+-  const projectSidebar = useHoverOpen();
++  /* 不加班工作台（DSH 嵌入）：侧边收缩栏直接不要，始终收起。 */
++  const projectSidebar = useHoverOpen({ disabled: studioHost?.no996 === true });
+   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
+-  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor });
++  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, livePreview });
+   const chatOpen = layout.chat?.open;
+   React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
+ 
+@@ -395,9 +396,11 @@ export function useProjectFrame(projectId: string) {
+     if (link) { openLink.current(link); return; }
+     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
+     if (command.type === 'show-examples') {
+-      /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
++      /* no996-editor: this build has no Community, so the chat's "Start from an example" opens the template chooser
++         (the built-in shapes and this computer's templates) instead of a window that is not there. */
+       const open = command.open;
+-      if (open?.kind === 'plugins' || open?.kind === 'discover' || open?.kind === 'skill' || open?.kind === 'community') {
++      if (!open || open.kind === 'examples') { windows.requestProjectCreation(); return; }
++      if (open.kind === 'plugins' || open.kind === 'discover' || open.kind === 'skill' || open.kind === 'community') {
+         openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
+       } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
+       return;
+@@ -454,7 +457,7 @@ export function useProjectFrame(projectId: string) {
+ 
+   return {
+     projectId, toast, showToast, slots, slotRefs,
+-    loaded, setLoaded, failure: read.failure, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
++    loaded, setLoaded, failure: read.failure, retryProjectRead: read.retryProjectRead, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
+     filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick, folder, mediaSources, listing,
+     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
+     projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
+@@ -480,9 +483,143 @@ const PLACE = { display: 'contents' } as const;
+  * loading screen is here, and why it could not be read once it could not, and the page is not shown. The toast is
+  * drawn over everything.
+  */
++type LiveState = { kind: 'no996-live-demo/1'; title: string; speed: number; duration: number; revision: number; canUndo: boolean;
++  caption: { text: string; start: number; end: number } | null };
++
++async function liveRpc<T>(channel: string, payload: unknown, signal?: AbortSignal): Promise<T> {
++  const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin', signal,
++    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, payload }) });
++  if (!response.ok) throw new Error((await response.text()).slice(0, 80));
++  return response.json() as Promise<T>;
++}
++
++function useLivePreview(projectId: string) {
++  const [record, setRecord] = React.useState<{ id: string; state: LiveState | null }>();
++  const accept = React.useCallback((state: LiveState | null) => {
++    setRecord(previous => previous?.id === projectId && previous.state && (!state || previous.state.revision > state.revision)
++      ? previous : { id: projectId, state });
++  }, [projectId]);
++  const state = record?.id === projectId ? record.state : undefined;
++  React.useEffect(() => {
++    const controller = new AbortController();
++    let retry = 0;
++    let attempts = 0;
++    const read = () => void liveRpc<LiveState | null>('runtime:read', { projectId }, controller.signal)
++      .then(value => { if (!controller.signal.aborted) { attempts = 0; accept(value); } })
++      .catch(() => { if (!controller.signal.aborted && attempts++ < 2) { clearTimeout(retry); retry = window.setTimeout(read, 400); } });
++    read();
++    return () => { controller.abort(); clearTimeout(retry); };
++  }, [projectId, accept]);
++  React.useEffect(() => {
++    if (!state) return;
++    const controller = new AbortController();
++    const stream = new EventSource('/__dsh/official-events?projectId=' + encodeURIComponent(projectId));
++    let pending = false;
++    let again = false;
++    let retry = 0;
++    const sync = async () => {
++      if (controller.signal.aborted) return;
++      if (pending) { again = true; return; }
++      pending = true;
++      clearTimeout(retry);
++      try {
++        const value = await liveRpc<LiveState | null>('runtime:read', { projectId }, controller.signal);
++        if (!controller.signal.aborted) accept(value);
++      } catch { if (!controller.signal.aborted) retry = window.setTimeout(sync, 1000); }
++      finally { pending = false; if (again) { again = false; void sync(); } }
++    };
++    stream.onopen = () => void sync();
++    stream.onmessage = event => {
++      try { if (JSON.parse(event.data)?.type === 'runtime_revision') void sync(); } catch { /* ignore unrelated frames */ }
++    };
++    const focus = () => void sync();
++    window.addEventListener('focus', focus);
++    return () => { controller.abort(); stream.close(); clearTimeout(retry); window.removeEventListener('focus', focus); };
++  // Only reopen the stream when entering/leaving a runtime project, not on revisions.
++  }, [projectId, accept, Boolean(state)]);
++  return { state, accept };
++}
++
++function LiveStage({ projectId, state, accept, style }: { projectId: string; state: LiveState; accept: (state: LiveState) => void; style: React.CSSProperties }) {
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const [time, setTime] = React.useState(0);
++  const timeRef = React.useRef(0);
++  const [playing, setPlaying] = React.useState(false);
++  const [draft, setDraft] = React.useState(state.title);
++  const [error, setError] = React.useState(false);
++  const [busy, setBusy] = React.useState(false);
++  const request = React.useRef<AbortController | null>(null);
++  React.useEffect(() => () => request.current?.abort(), []);
++  React.useEffect(() => { setDraft(state.title); }, [state.title]);
++  const seek = (next: number) => { timeRef.current = next; setTime(next); };
++  React.useEffect(() => {
++    if (!playing) return;
++    const origin = performance.now() - timeRef.current * 1000;
++    let frame = 0;
++    const step = (now: number) => {
++      const elapsed = Math.min(state.duration, Math.max(0, (now - origin) / 1000));
++      seek(elapsed);
++      if (elapsed < state.duration) frame = requestAnimationFrame(step); else setPlaying(false);
++    };
++    frame = requestAnimationFrame(step);
++    return () => cancelAnimationFrame(frame);
++  }, [playing, state.duration]);
++  async function edit(operation: Record<string, unknown>) {
++    if (request.current) return;
++    const controller = new AbortController(); request.current = controller;
++    setError(false); setBusy(true);
++    try {
++      const next = await liveRpc<LiveState>('runtime:edit', { projectId, operation: { ...operation, revision: state.revision } }, controller.signal);
++      if (!controller.signal.aborted) accept(next);
++    } catch {
++      if (!controller.signal.aborted) {
++        setError(true);
++        void liveRpc<LiveState>('runtime:read', { projectId }, controller.signal).then(accept).catch(() => {});
++      }
++    } finally { if (!controller.signal.aborted) { request.current = null; setBusy(false); } }
++  }
++  const now = Math.min(time, state.duration);
++  const source = now * state.speed;
++  const cue = state.caption && now >= state.caption.start && now < state.caption.end ? state.caption.text : '';
++  const px = 480 + Math.cos(source * 1.25) * 236, py = 270 + Math.sin(source * 1.25) * 130;
++  const action = 'rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45';
++  return <section data-no996-live-stage="" className="min-h-0 min-w-0 overflow-auto bg-[var(--bg-app)] text-[var(--text)]"
++    style={{ gridArea: 'main', ...style }}>
++    <div className="mx-auto flex max-w-[1160px] flex-col gap-4 p-4 sm:p-6">
++      <header><p className="text-xs font-medium text-[var(--text-muted)]">NO996 / 0.26 · {zh ? '内置演示' : 'Built-in demo'}</p>
++        <h2 className="mt-1 text-xl font-semibold">{zh ? '实时动效舞台' : 'Live motion stage'}</h2></header>
++      <svg role="img" aria-label={state.title} data-live-frame={state.revision} viewBox="0 0 960 540" className="aspect-video w-full rounded-xl border border-[var(--border)]">
++        <rect width="960" height="540" fill="#141b23"/><path d="M36 118H924 M36 422H924 M480 36V504" stroke="#344858" strokeDasharray="3 8" />
++        <ellipse cx="480" cy="270" rx="236" ry="130" fill="none" stroke="#426c70"/>
++        <circle cx={px} cy={py} r="30" fill="#9df3ce"/><circle cx={px} cy={py} r="46" fill="none" stroke="#9df3ce" strokeOpacity="0.5"/>
++        <text x="48" y="66" fill="#9df3ce" fontSize="18" letterSpacing="4" fontFamily="monospace">MOTION STUDY / 01</text>
++        <rect x="126" y="219" width="708" height="102" rx="18" fill="#141b23" opacity="0.95"/>
++        <text data-live-title="" x="480" y="294" fill="#fff8e9" textAnchor="middle" fontSize="76" fontWeight="700" fontFamily="system-ui, sans-serif">{state.title}</text>
++        {cue && <text data-live-caption="" x="480" y="469" fill="#fff8e9" textAnchor="middle" fontSize={[...cue].length > 30 ? 18 : 27} fontFamily="system-ui, sans-serif">{cue}</text>}
++        <text x="48" y="497" fill="#9df3ce" fontSize="19" fontFamily="monospace">{source.toFixed(2)}s / 12.00s</text>
++      </svg>
++      <div className="flex items-center gap-3">
++        <button type="button" className={action} onClick={() => { if (!playing && now >= state.duration) seek(0); setPlaying(!playing); }}>{playing ? (zh ? '暂停' : 'Pause') : (zh ? '播放' : 'Play')}</button>
++        <input aria-label={zh ? '预览时间轴' : 'Preview timeline'} type="range" min="0" max={state.duration} step="0.01" value={now}
++          className="min-w-0 flex-1" onChange={event => { setPlaying(false); seek(Number(event.target.value)); }} />
++        <span className="shrink-0 text-xs tabular-nums">{now.toFixed(2)} / {state.duration.toFixed(2)} s · {state.speed}×</span>
++      </div>
++      <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void edit({ action: 'set_title', title: draft }); }}>
++        <label className="text-xs">{zh ? '主标题' : 'Title'} <input value={draft} maxLength={24} onChange={event => setDraft(event.target.value)} className="ml-2 w-36 rounded border border-[var(--border)] bg-[var(--bg-field)] px-2 py-1.5" /></label>
++        <button type="submit" className={action} disabled={busy || !draft.trim() || [...draft.trim()].length > 6 || draft === state.title}>{zh ? '保存' : 'Save'}</button>
++        <button type="button" className={action} disabled={busy || !state.canUndo} onClick={() => void edit({ action: 'undo' })}>{zh ? '撤销' : 'Undo'}</button>
++        <span className="text-xs text-[var(--text-muted)]">{zh ? '当前预览修订' : 'Preview revision'} {state.revision}</span>
++      </form>
++      {error && <p role="alert" className="text-xs text-[var(--err)]">{zh ? '未保存。项目可能已归档，或有更新后的修订，请检查再试。' : 'Not saved. Check whether the project is archived or its revision changed.'}</p>}
++      <p className="text-xs text-[var(--text-muted)]">{zh ? '可在对话里改标题、调整整片速度或设置一条字幕。此演示不执行外部模板，不支持导出。' : 'Use chat to change the title, playback speed, or one caption. External templates and exporting are not enabled.'}</p>
++    </div>
++  </section>;
++}
++
+ export function ProjectFrame({ projectId }: { projectId: string }) {
+   const t = useT();
+-  const state = useProjectFrame(projectId);
++  const live = useLivePreview(projectId);
++  const state = useProjectFrame(projectId, Boolean(live.state));
+   usePublishFrame(state);
+   const { loaded, failure, slots, slotRefs } = state;
+   /* set after the frame is told (the layout effect above runs first), and drawn again before the page is painted */
+@@ -494,12 +631,23 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
+   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
+      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
+   const covered = useSidePageShown();
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const showHostDiagnostics = (window as Window & { __no996OpenHostDiagnostics?: () => boolean }).__no996OpenHostDiagnostics;
++  const failureText = failure === 'PROJECT_READ_TIMEOUT'
++    ? (zh ? '打开项目超时。可以只重试读取，不会重新登记项目。' : 'Opening the project timed out. Retry reads it without registering it again.')
++    : failure === 'PROJECT_READ_DENIED'
++      ? (zh ? '没有权限读取此项目。' : 'You do not have permission to read this project.')
++      : (zh ? '暂时无法读取项目。' : 'Could not read this project.');
+   return (
+     <>
+       {failure ? (
+         <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-3 bg-[var(--bg-app)] text-[13px] text-[var(--text-muted)]">
+-          <p>{failure}</p>
+-          <button type="button" onClick={leaveProject} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
++          <p role="alert">{failureText}</p>
++          <div className="flex flex-wrap justify-center gap-2">
++            <button data-no996-project-retry="" type="button" onClick={state.retryProjectRead} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{zh ? '重试读取' : 'Retry reading'}</button>
++            {showHostDiagnostics && <button type="button" onClick={() => showHostDiagnostics()} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{zh ? '查看诊断日志' : 'View diagnostics'}</button>}
++            <button type="button" onClick={leaveProject} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
++          </div>
+         </div>
+       ) : null}
+       {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" /> : null}
+@@ -508,8 +656,10 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
+           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
+             <TopBar frame={state} />
+             <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
+-              {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
+-              <InPanesPlace frame={state} />
++              {live.state ? <LiveStage key={projectId} projectId={projectId} state={live.state} accept={live.accept} style={state.places.among} /> : <>
++                {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
++                <InPanesPlace frame={state} />
++              </>}
+             </div>
+           </div>
+         </div>
+@@ -517,7 +667,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
+         <div ref={slotRefs.over} style={editorDisplay} />
+         <PageWindows frame={state} />
+         <LibraryPlace frame={state} />
+-        {!state.editorHidden && <LayoutOver frame={state} />}
++        {!state.editorHidden && !live.state && <LayoutOver frame={state} />}
+         <div ref={slotRefs.overLibrary} style={editorDisplay} />
+         <PageAsks frame={state} />
+       </div>

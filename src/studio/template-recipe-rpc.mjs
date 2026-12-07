@@ -13,6 +13,7 @@ import { isBrandPresentationClip, readProjectBrand } from '../film/project-brand
 export const RECIPE_RPC_CHANNELS = ['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get',
   'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:cover-draw', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install'];
 const bad = code => Object.assign(new Error(code), { code });
+const marketFailure = (reason, upstreamStatus) => Object.assign(bad('RECIPE_MARKET_UNAVAILABLE'), { diag: { marketFailure: reason, ...(Number.isInteger(upstreamStatus) && { upstreamStatus }) } });
 // A slot replacement travels as bytes from the person's own picker, never as a
 // path from the page: nothing here trusts the renderer to name a file on disk.
 const MEDIA_BYTES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/flac': 'flac', 'audio/ogg': 'ogg' };
@@ -46,8 +47,19 @@ function marketUrl(value) {
     return parsed.username || parsed.password ? null : parsed.href;
   } catch { return null; }
 }
-function isOfficialPaidTemplate(market, item, workbenchBaseUrl) {
+// One page holds at most this many entries, and a catalog is read up to this
+// many in total: far above today's largest market, still bounded for a bad server.
+const MARKET_PAGE_ITEMS = 100;
+const MARKET_MAX_ITEMS = 1000;
+function marketPageUrl(value, page) {
+  if (page <= 1) return value;
   try {
+    const url = new URL(value);
+    url.searchParams.set('page', String(page));
+    return url.href;
+  } catch { return value; }
+}
+function isOfficialPaidTemplate(market, item, workbenchBaseUrl) {  try {
     const origin = new URL(marketUrl(workbenchBaseUrl)).origin;
     const index = new URL(marketUrl(market.url));
     const download = new URL(marketUrl(item.url));
@@ -220,49 +232,68 @@ export function createTemplateRecipeRpc({ store, preferences, verifyProject, pro
     }
     if (channel === 'template:market-refresh') {
       const market = (await preferences.get()).templateMarket;
-      if (!market.url) throw bad('RECIPE_MARKET_UNAVAILABLE');
-      let response;
+      if (!market.url) throw marketFailure('unconfigured');
       if (!marketUrl(market.url)) throw bad('RECIPE_MARKET');
-      try { response = await fetchImpl(market.url, { redirect: 'error', signal: AbortSignal.timeout(20_000), headers: { accept: 'application/json' } }); }
-      catch { throw bad('RECIPE_MARKET_UNAVAILABLE'); }
-      if (!response.ok || Number(response.headers.get('content-length')) > 2 * 1024 * 1024) throw bad('RECIPE_MARKET_UNAVAILABLE');
-      let text;
-      try { text = await response.text(); } catch { throw bad('RECIPE_MARKET_UNAVAILABLE'); }
-      if (text.length > 2 * 1024 * 1024) throw bad('RECIPE_MARKET_UNAVAILABLE');
-      let data;
-      try { data = JSON.parse(text); } catch { throw bad('RECIPE_MARKET_UNAVAILABLE'); }
-      if (data?.version !== 1 || !Array.isArray(data.templates) || data.templates.length > 100) throw bad('RECIPE_MARKET_UNAVAILABLE');
+      // A catalog can be larger than one page. The server says `has_more`; a
+      // custom market that never says it is read exactly once, as before.
       const ids = new Set();
-      const items = data.templates.map(item => {
-        const url = marketUrl(item?.url);
-        if (!idOkay(item?.id) || ids.has(item.id) || typeof item.title !== 'string' || !item.title.trim() || !url || !/^[a-f0-9]{64}$/.test(item.sha256)) throw bad('RECIPE_MARKET_UNAVAILABLE');
-        ids.add(item.id);
-        const description = typeof item.description === 'string'
-          ? item.description.slice(0, 400)
-          : typeof item.summary === 'string'
-            ? item.summary.slice(0, 400)
-            : '';
-        const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
-        const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
-        // 定价是运营数据：只接受非负整数与可解析的时间；旧后端没有这些字段时按免费。
-        const points = Number.isSafeInteger(item.points) && item.points > 0 ? item.points : 0;
-        const freeUntil = typeof item.free_until === 'string' && !Number.isNaN(Date.parse(item.free_until))
-          ? new Date(item.free_until).toISOString()
-          : undefined;
-        const free = typeof item.free === 'boolean' ? item.free : points === 0;
-        return {
-          id: item.id,
-          title: item.title.slice(0, 80),
-          description,
-          url,
-          sha256: item.sha256,
-          ...(format ? { format } : {}),
-          ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
-          ...(points ? { points } : {}),
-          ...(freeUntil ? { free_until: freeUntil } : {}),
-          free,
-        };
-      });
+      const items = [];
+      let page = 1;
+      let more = false;
+      do {
+        const target = marketPageUrl(market.url, page);
+        const signal = AbortSignal.timeout(20_000);
+        let response;
+        try { response = await fetchImpl(target, { redirect: 'error', signal, headers: { accept: 'application/json' } }); }
+        catch (error) { throw marketFailure(signal.aborted || error?.name === 'TimeoutError' ? 'timeout' : 'transport'); }
+        if (!response.ok) throw marketFailure('upstream-status', response.status);
+        if (Number(response.headers.get('content-length')) > 2 * 1024 * 1024) throw marketFailure('size-limit', response.status);
+        let text;
+        try { text = await response.text(); } catch { throw marketFailure(signal.aborted ? 'timeout' : 'body-read', response.status); }
+        if (text.length > 2 * 1024 * 1024) throw marketFailure('size-limit', response.status);
+        let data;
+        try { data = JSON.parse(text); } catch { throw marketFailure('invalid-json', response.status); }
+        if (data?.version !== 1 || !Array.isArray(data.templates) || data.templates.length > MARKET_PAGE_ITEMS) throw marketFailure('invalid-catalog', response.status);
+        const before = items.length;
+        for (const item of data.templates) {
+          if (items.length >= MARKET_MAX_ITEMS) break;
+          const url = marketUrl(item?.url);
+          // A repeated id across pages is not a new template; it also must not
+          // make the loop believe progress happened when it did not.
+          if (!idOkay(item?.id) || ids.has(item.id) || typeof item.title !== 'string' || !item.title.trim() || !url || !/^[a-f0-9]{64}$/.test(item.sha256)) {
+            throw marketFailure('invalid-catalog', response.status);
+          }
+          ids.add(item.id);
+          const description = typeof item.description === 'string'
+            ? item.description.slice(0, 400)
+            : typeof item.summary === 'string'
+              ? item.summary.slice(0, 400)
+              : '';
+          const format = item.format === 'motion' || item.format === 'recipe_zip' ? item.format : undefined;
+          const aspectRatio = typeof item.aspect_ratio === 'string' && item.aspect_ratio.length <= 16 ? item.aspect_ratio : undefined;
+          // 定价是运营数据：只接受非负整数与可解析的时间；旧后端没有这些字段时按免费。
+          const points = Number.isSafeInteger(item.points) && item.points > 0 ? item.points : 0;
+          const freeUntil = typeof item.free_until === 'string' && !Number.isNaN(Date.parse(item.free_until))
+            ? new Date(item.free_until).toISOString()
+            : undefined;
+          const free = typeof item.free === 'boolean' ? item.free : points === 0;
+          items.push({
+            id: item.id,
+            title: item.title.slice(0, 80),
+            description,
+            url,
+            sha256: item.sha256,
+            ...(format ? { format } : {}),
+            ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+            ...(points ? { points } : {}),
+            ...(freeUntil ? { free_until: freeUntil } : {}),
+            free,
+          });
+        }
+        more = data.has_more === true && items.length > before && items.length < MARKET_MAX_ITEMS;
+        page += 1;
+      } while (more);
+      if (!items.length) throw marketFailure('empty-catalog');
       return { market: (await preferences.set({ templateMarket: { url: market.url, refreshedAt: new Date().toISOString(), items } })).templateMarket };
     }
     if (channel === 'template:market-install') {

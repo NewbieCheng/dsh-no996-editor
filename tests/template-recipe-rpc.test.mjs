@@ -212,6 +212,8 @@ test('market refresh is data-only and install verifies the indexed hash before s
   const fetchImpl = async url => {
     if (url === 'https://market.test/index.json') {
       if (mode === 'bad-index') return new Response('<script>alert(1)</script>');
+      if (mode === 'service-down') return new Response('private upstream response', { status: 502 });
+      if (mode === 'timeout') throw new DOMException('private transport detail', 'TimeoutError');
       return new Response(JSON.stringify({ version: 1, templates: [{ id: saved.id, title: 'Market recipe', description: '<img src=x>', url: 'https://market.test/recipe.zip', sha256 }] }));
     }
     assert.equal(url, 'https://market.test/recipe.zip');
@@ -228,8 +230,16 @@ test('market refresh is data-only and install verifies the indexed hash before s
   assert.equal((await rpc('template:local-list')).templates.length, 1);
   mode = 'bad-zip';
   await assert.rejects(rpc('template:market-install', { id: saved.id }), { code: 'RECIPE_MARKET_HASH' });
-  mode = 'bad-index';
-  await assert.rejects(rpc('template:market-refresh'), { code: 'RECIPE_MARKET_UNAVAILABLE' });
+  for (const [testMode, failure, upstreamStatus] of [['bad-index', 'invalid-json', 200], ['service-down', 'upstream-status', 502], ['timeout', 'timeout', undefined]]) {
+    mode = testMode;
+    await assert.rejects(rpc('template:market-refresh'), error => {
+      assert.equal(error.code, 'RECIPE_MARKET_UNAVAILABLE');
+      assert.deepEqual(error.diag, { marketFailure: failure, ...(upstreamStatus && { upstreamStatus }) });
+      assert.doesNotMatch(error.message, /private|market\.test/);
+      return true;
+    });
+    assert.deepEqual((await rpc('template:market-get')).market, refreshed.market);
+  }
 });
 
 test('market install supports format: motion from market-index.json with summary and sha256 verification', async t => {
@@ -380,3 +390,35 @@ function filmPath(root) {
   // The test project parent has exactly one newly created template directory.
   return readdirSync(root).find(name => name.startsWith('Test-'));
 }
+
+test('a catalog larger than one page is read to the end, and a repeated id is refused', async t => {
+  const sha = 'a'.repeat(64);
+  const pages = {
+    'https://market.test/index.json': { version: 1, has_more: true, total: 213, page: 1, page_size: 100, templates: [
+      { id: 'first-page', title: '第一页', url: 'https://market.test/a.zip', sha256: sha },
+    ] },
+    'https://market.test/index.json?page=2': { version: 1, has_more: false, total: 213, page: 2, page_size: 100, templates: [
+      { id: 'second-page', title: '第二页', url: 'https://market.test/b.zip', sha256: sha },
+    ] },
+  };
+  const asked = [];
+  const fetchImpl = async url => {
+    asked.push(url);
+    const body = pages[url];
+    if (!body) return new Response('not found', { status: 404 });
+    return new Response(JSON.stringify(body));
+  };
+  const { rpc } = await fixture(t, { fetchImpl });
+  await rpc('template:market-set', { url: 'https://market.test/index.json' });
+  const refreshed = await rpc('template:market-refresh');
+  assert.deepEqual(refreshed.market.items.map(item => item.id), ['first-page', 'second-page']);
+  assert.deepEqual(asked, ['https://market.test/index.json', 'https://market.test/index.json?page=2']);
+
+  // A server that answers has_more but repeats the same entry must not spin.
+  const looping = async url => new Response(JSON.stringify({ version: 1, has_more: true, templates: [
+    { id: 'same-entry', title: '重复', url: 'https://market.test/a.zip', sha256: sha },
+  ] }));
+  const second = await fixture(t, { fetchImpl: looping });
+  await second.rpc('template:market-set', { url: 'https://market.test/index.json' });
+  await assert.rejects(second.rpc('template:market-refresh'), error => error.code === 'RECIPE_MARKET_UNAVAILABLE' && error.diag?.marketFailure === 'invalid-catalog');
+});

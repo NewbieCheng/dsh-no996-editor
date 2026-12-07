@@ -73,9 +73,8 @@ test('settings show No996 branding instead of exposing legacy identifiers', () =
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState(initial) {
-      const value = suppliedData ? initial : data;
-      suppliedData = true;
-      return [value, () => {}];
+      if (!suppliedData && initial === null) { suppliedData = true; return [data, () => {}]; }
+      return [initial, () => {}];
     },
     useEffect: () => {},
     useSyncExternalStore: (_subscribe, read) => read(),

@@ -6,12 +6,14 @@ import { createActivationStore } from './panel-keepalive.mjs';
 import { findSidebarFrame, focusSidebar, getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from './focus-layout.mjs';
 import { installWorkspaceSwitch } from '../ui/sidebar-editing.mjs';
 import { createEditingFooter, installEditingFooterStyle } from '../ui/editing-footer.mjs';
+import { getStudioBackground, keepStudioMounted, subscribeStudioBackground } from './background-policy.mjs';
 import { createWorkspaceEditingAction } from '../ui/workspace-editing-action.mjs';
 import { areaBus } from '../host/area-bus.mjs';
 import { installHostPathBridge } from '../host/host-paths.mjs';
 import { installDragProbe } from './drag-probe.mjs';
 import { installDropCatcher } from './drop-catcher.mjs';
-import { createDiagnosticsStore, createHostDiagnostics } from '../ui/host-diagnostics.mjs';
+import { createDiagnosticsStore, createHostDiagnostics, installHostDiagnosticsStyle } from '../ui/host-diagnostics.mjs';
+import { installStudioStatusStyle } from './studio-status-styles.mjs';
 
 window.__ModuleLoader__.load({
   id: '@newbiecheng/dsh-no996-editor',
@@ -42,7 +44,7 @@ window.__ModuleLoader__.load({
       studioSilentHint: 'The studio did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.',
       studioUpdateHint: 'The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.',
       studioRestartHint: 'The workbench files were replaced while DSH was running. Save your work, then completely quit DSH (including the tray) and open it again.',
-      studioCopyDiagnostic: 'Copy diagnostic log', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'View diagnostic log', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
+      studioCopyDiagnostic: 'Copy diagnostic log', studioDiagnosticLog: 'Diagnostic log', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'View diagnostic log', studioFailureDetailsHide: 'Hide diagnostic log', studioErrorCode: 'Error code', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
       studioRetry: 'Reconnect', studioStopped: 'Video workspace stopped', studioStoppedHint: 'The editing service is not running. Restart it to continue; projects and media are untouched.', studioRestart: 'Restart workspace',
       studioTitle: 'No996 Studio',
       settingsLabel: 'Video Workbench',
@@ -72,7 +74,7 @@ window.__ModuleLoader__.load({
       studioSilentHint: '剪辑台在 20 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。',
       studioUpdateHint: '工作台在 DSH 运行期间被更新，当前进程里的组件与新文件已经不一致，无法从这里启动。',
       studioRestartHint: '工作台文件已更新，但 DSH 还在用更新前的版本。请保存工作，完全退出 DSH（含托盘）后重新打开。',
-      studioCopyDiagnostic: '复制诊断日志', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看诊断日志', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',
+      studioCopyDiagnostic: '复制诊断日志', studioDiagnosticLog: '诊断信息', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看诊断日志', studioFailureDetailsHide: '收起诊断日志', studioErrorCode: '错误码', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',
       studioRetry: '重新连接', studioStopped: '工作台已停止运行', studioStoppedHint: '视频编辑服务已断开。重新启动即可继续，项目和素材不受影响。', studioRestart: '重新启动工作台',
       studioTitle: '视频创作台',
       settingsLabel: '视频创作台',
@@ -81,7 +83,7 @@ window.__ModuleLoader__.load({
       authChecking: '正在确认登录状态…', loginTitle: '登录', loggedIn: '已登录', logout: '退出',
     };
     const Panel = createStudioPanel(React);
-    const SettingsSection = createNo996SettingsSection(React);
+    const SettingsSection = createNo996SettingsSection(React, IconMark);
     // The real panel is rendered once and then only shown or hidden; `main`
     // receives a placeholder that reports selection (see panel-keepalive.mjs).
     const activation = createActivationStore();
@@ -106,6 +108,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => activation.subscribe(active => { setShown(active); if (active) setMounted(true); }), []);
       const { layout } = props;
       const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+      const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
       const focus = mode === 'focus';
       // Keep the entire Windows titlebar outside the plugin overlay. Electron
       // owns its menus, drag region, and caption controls; the iframe starts below it.
@@ -148,7 +151,7 @@ window.__ModuleLoader__.load({
         const timer = setInterval(place, 500);
         return () => { window.removeEventListener('resize', place); resize?.disconnect(); clearInterval(timer); };
       }, [shown, focus]);
-      if (!mounted) return null;
+      if (!keepStudioMounted(shown, mounted, background)) return null;
       return h('dialog', {
         ref: box, 'data-no996-presentation': focus ? 'focus' : 'embedded', 'data-no996-below-caption': desktopCaption ? '' : undefined,
         'aria-label': props.panelLabel,
@@ -159,7 +162,7 @@ window.__ModuleLoader__.load({
           margin: 0, padding: 0, border: 0, maxWidth: 'none', maxHeight: 'none', color: 'var(--dsw-alias-label-primary)',
           background: 'var(--dsw-alias-bg-base, #fff)', borderLeft: focus ? 0 : '1px solid var(--dsw-alias-separator, #0000)',
         },
-      }, h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, recover: focus ? recover : undefined, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
+      }, h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, visible: shown, recover: focus ? recover : undefined, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
     }
     // The desktop window loads the UI from `dsh-app://app`, where a relative
     // `/api/...` goes to the app protocol handler (which answers 404) instead of
@@ -224,7 +227,8 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS);
         const diagnostics = createDiagnosticsStore();
         const { FooterAction, Overlay } = createHostDiagnostics(React, diagnostics);
-        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'no996-host-diagnostics', order: 20 }, FooterAction));
+        ctx.effect(() => installHostDiagnosticsStyle(document), 'openfilm: diagnostics styles');
+        ctx.effect(() => installStudioStatusStyle(document), 'openfilm: status views styles');
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'no996-host-diagnostics', order: 90 }, Overlay));
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS }, PanelSeat));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 21, locale: NS, label: () => t('panel') }, PanelIcon));
@@ -265,8 +269,9 @@ window.__ModuleLoader__.load({
         // DSH launcher remains registered and is uncovered when we dispose ours.
         if (typeof document !== 'undefined') {
           ctx.effect(() => installEditingFooterStyle(document), 'openfilm: editing footer styles');
+          const openStudio = () => ctx.get('layout')?.selectPanel?.(PANEL);
           ctx.slots.inject('settings.launcher', () => {
-            const Footer = createEditingFooter(React, () => ctx.get('layout')?.selectPanel?.(PANEL));
+            const Footer = createEditingFooter(React, { openStudio, DiagnosticsButton: FooterAction });
             let unregister;
             const sync = () => {
               const { area, mounted, useStudioSidebar } = areaBus.sidebar();

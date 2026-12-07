@@ -2,7 +2,7 @@
 id: index
 reader: 使用者与维护者
 fact-source: 仓库文档与现行源码入口
-checked: 0.26.1
+checked: 0.26.2
 rot-if: 主入口或维护手册变化
 -->
 

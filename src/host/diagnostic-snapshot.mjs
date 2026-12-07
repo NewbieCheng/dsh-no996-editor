@@ -2,6 +2,8 @@
 // original log center; do not include exception text, paths, URLs or RPC bodies.
 const layers = new Set(['host', 'ui', 'rpc', 'sse', 'native-agent', 'studio-upstream', 'auth', 'media']);
 const levels = new Set(['error', 'warn', 'info']);
+const marketFactors = new Set(['unconfigured', 'timeout', 'transport', 'upstream-status', 'body-read', 'size-limit', 'invalid-json', 'invalid-catalog']);
+const status = n => Number.isInteger(n) && n >= 100 && n <= 599 ? n : null;
 const phases = new Set(['browser', 'before-headers', 'response-body', 'complete']);
 const code = /^[A-Z][A-Z0-9_]{2,63}$/;
 const trace = /^(?:(?:project|ui|http|req|rpc|bind|sse)-[a-z0-9-]{4,48})$/i;
@@ -16,7 +18,10 @@ export function diagnosticSnapshotEntry(entry) {
     code: typeof entry?.code === 'string' && code.test(entry.code) ? entry.code : 'UNCLASSIFIED',
     traceId: typeof entry?.traceId === 'string' && trace.test(entry.traceId) ? entry.traceId : '',
     projectId: typeof entry?.projectId === 'string' && project.test(entry.projectId) ? entry.projectId : '',
-    httpStatus: Number.isInteger(entry?.httpStatus) && entry.httpStatus >= 100 && entry.httpStatus <= 599 ? entry.httpStatus : null,
+    httpStatus: status(entry?.httpStatus),
+    channel: entry?.channel === 'template:market-refresh' || entry?.channel === 'project:read' || entry?.channel === 'project:media' ? entry.channel : '',
+    factor: entry?.channel === 'template:market-refresh' && marketFactors.has(entry?.detail?.marketFailure) ? entry.detail.marketFailure : '',
+    upstreamStatus: entry?.channel === 'template:market-refresh' ? status(entry?.detail?.upstreamStatus) : null,
     durationMs: ms(entry?.durationMs), phase: phases.has(entry?.detail?.phase) ? entry.detail.phase : '',
     upstreamHeadersMs: ms(entry?.detail?.upstreamHeadersMs),
   };

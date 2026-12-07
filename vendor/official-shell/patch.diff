@@ -8246,14 +8246,82 @@ index 0000000..96e8149
 +    {card}
 +  </>, chooser ?? document.body);
 +}
+diff --git a/packages/openfilm/studio/ui/src/components/No996ProjectIntake.tsx b/packages/openfilm/studio/ui/src/components/No996ProjectIntake.tsx
+new file mode 100644
+index 0000000..96d1d00
+--- /dev/null
++++ b/packages/openfilm/studio/ui/src/components/No996ProjectIntake.tsx
+@@ -0,0 +1,61 @@
++import * as React from 'react';
++import { ArrowRight, Check, ChevronDown, FolderOpen, Github, List, Search } from 'lucide-react';
++import { CardButton } from './Card';
++import { GitHubDialog } from './ProjectSources';
++
++type Project = { id: string; name: string };
++type Source = 'registered' | 'folder' | 'github';
++const input = 'h-10 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-field)] px-3 text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]';
++
++export function No996ProjectIntake({ zh, busy, projects, onOpen, onDuplicate, onFolder, onBrowse, onGitHubDone, onGitHubBusy }: {
++  zh: boolean; busy: boolean; projects: readonly Project[];
++  onOpen: (id: string) => void; onDuplicate: (id: string) => void; onFolder: (path: string) => void;
++  onBrowse: () => void; onGitHubDone: (id: string) => void; onGitHubBusy: (busy: boolean) => void;
++}) {
++  const [source, setSource] = React.useState<Source>('registered');
++  const [selected, setSelected] = React.useState('');
++  const [showProjects, setShowProjects] = React.useState(false);
++  const [query, setQuery] = React.useState('');
++  const [path, setPath] = React.useState('');
++  const [githubBusy, setGithubBusy] = React.useState(false);
++  const [copy, setCopy] = React.useState(false);
++  const picker = React.useRef<HTMLButtonElement>(null);
++  const match = projects.find(project => project.id === selected);
++  const visible = projects.filter(project => project.name.toLowerCase().includes(query.trim().toLowerCase()));
++  const t = (a: string, b: string) => zh ? a : b;
++  const entries = [
++    { id: 'registered', icon: List, title: t('我的项目', 'My projects') },
++    { id: 'folder', icon: FolderOpen, title: t('本地文件夹', 'Local folder') },
++    { id: 'github', icon: Github, title: 'GitHub' },
++  ] as const;
++  const rail = (active: boolean) => `flex min-w-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent)] disabled:opacity-50 ${active ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)]'}`;
++  const githubBusyChange = React.useCallback((value: boolean) => { setGithubBusy(value); onGitHubBusy(value); }, [onGitHubBusy]);
++  return <div data-no996-project-intake="" className="grid min-w-0 gap-4">
++    <nav aria-label={t('项目来源', 'Project source')} className="flex min-w-0 gap-1 overflow-x-auto border-b border-[var(--border)] pb-3">
++      {entries.map(({ id, icon: Icon, title }) => <button key={id} type="button" data-no996-project-source={id} aria-pressed={source === id} className={rail(source === id)} disabled={busy || githubBusy} onClick={() => { setShowProjects(false); setCopy(false); setSource(id); }}><Icon size={16} strokeWidth={1.75} aria-hidden="true" />{title}</button>)}
++    </nav>
++    <div className="min-w-0 pb-3">
++      {source === 'registered' ? <section className="grid min-w-0 gap-4">
++        <div><h3 className="text-base font-semibold">{t('继续编辑已有项目', 'Continue an existing project')}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('选择一个项目，再决定打开原项目还是创建副本。', 'Choose a project, then open the original or create a copy.')}</p></div>
++        <div className="min-w-0" onKeyDown={event => { if (event.key === 'Escape' && showProjects) { event.preventDefault(); event.stopPropagation(); setShowProjects(false); picker.current?.focus(); } }}>
++          <button ref={picker} type="button" aria-expanded={showProjects} aria-controls="no996-open-project-options" className={`${input} flex items-center justify-between gap-2 text-left`} disabled={busy} onClick={() => setShowProjects(value => !value)}>
++            <span className="truncate">{match?.name ?? t('选择项目…', 'Choose a project…')}</span><ChevronDown size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
++          </button>
++          {showProjects && <div id="no996-open-project-options" className="mt-2 grid gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-raised)] p-2">
++            <div className="relative"><Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-[var(--text-muted)]" /><input autoFocus className={`${input} pl-8`} aria-label={t('搜索项目','Search projects')} placeholder={t('按名称搜索','Search by name')} value={query} onChange={event => setQuery(event.target.value)} /></div>
++            <div className="grid max-h-36 gap-1 overflow-y-auto" aria-label={t('匹配的项目','Matching projects')}>
++              {visible.length ? visible.map(project => <button key={project.id} type="button" aria-pressed={selected === project.id} className={rail(selected === project.id)} onClick={() => { setSelected(project.id); setShowProjects(false); picker.current?.focus(); }}><span className="min-w-0 flex-1 truncate">{project.name}</span>{selected === project.id && <Check size={14} aria-hidden="true" />}</button>) : <p className="px-3 py-2 text-sm text-[var(--text-muted)]">{t('没有匹配的项目','No matching projects')}</p>}
++            </div>
++          </div>}
++        </div>
++        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-3">
++          {copy ? <><span className="mr-auto self-center text-xs text-[var(--text-muted)]">{t('新建独立副本，原项目不变。','Creates a separate copy. The original is unchanged.')}</span><CardButton weight="quiet" disabled={busy} onClick={() => setCopy(false)}>{t('取消','Cancel')}</CardButton><CardButton weight="primary" disabled={!match || busy} onClick={() => match && onDuplicate(match.id)}>{t('确认创建副本','Confirm copy')}</CardButton></> : <><CardButton weight="secondary" disabled={!match || busy} onClick={() => setCopy(true)}>{t('创建副本','Create a copy')}</CardButton><CardButton weight="primary" disabled={!match || busy} onClick={() => match && onOpen(match.id)}>{t('打开项目','Open project')}<ArrowRight size={14} aria-hidden="true" /></CardButton></>}
++        </div>
++      </section> : source === 'folder' ? <form className="grid min-w-0 gap-4" onSubmit={event => { event.preventDefault(); if (path.trim() && !busy) onFolder(path.trim()); }}>
++        <div><h3 className="text-base font-semibold">{t('打开本地项目文件夹','Open a local project folder')}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('填入已有剪辑项目的文件夹路径，支持 F 盘等绝对路径，不会覆盖原项目。','Enter the folder of an existing project. Absolute paths are supported. The original is not overwritten.')}</p></div>
++        <input className={input} value={path} spellCheck={false} autoComplete="off" aria-label={t('本地项目文件夹路径','Local project folder path')} placeholder={t('粘贴完整文件夹路径…','Paste the full folder path…')} onChange={event => setPath(event.target.value)} />
++        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-3"><CardButton weight="secondary" disabled={busy} onClick={onBrowse}>{t('浏览文件夹','Browse folders')}</CardButton><CardButton type="submit" weight="primary" disabled={!path.trim() || busy}>{t('打开文件夹','Open folder')}<ArrowRight size={14} aria-hidden="true" /></CardButton></div>
++      </form> : <section className="grid min-w-0 gap-3"><div><h3 className="text-base font-semibold">{t('从 GitHub 导入项目副本','Import a project copy from GitHub')}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('仓库或子目录必须包含兼容的剪辑项目。导入会创建本地副本。','The repository or subfolder must contain a compatible editing project. Importing creates a local copy.')}</p></div><GitHubDialog embedded onBusyChange={githubBusyChange} onDone={onGitHubDone} onClose={() => {}} /></section>}
++    </div>
++  </div>;
++}
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..0f19522
+index 0000000..00955a7
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,415 @@
 +import React from 'react';
-+import { ChevronDown, Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
++import { ChevronDown, Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload, Film, Store, Layers } from 'lucide-react';
++import { CardButton } from './Card';
 +
 +type LocalTemplate = { id: string; title: string; description: string; canvas: { w: number; h: number; ratio: string }; scenes: number; assets: number; slots?: number; hasBgm: boolean; hasBrand: boolean; origin?: string; fidelity?: string; license?: string };
 +type Slot = { id: string; kind: 'text' | 'image' | 'video' | 'audio'; label: string; required: boolean; sceneId?: string };
@@ -8278,7 +8346,8 @@ index 0000000..0f19522
 +const readFile = file => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = reader.onabort = reject; reader.readAsDataURL(file); });
 +
 +type Category = 'builtin' | 'mine' | 'market' | 'import';
-+export function No996TemplateLibrary({ onCreate, builtin, importProject, onBusy }: {
++export function No996TemplateLibrary({ onCreate, builtin, importProject, onBusy, navigationLocked }: {
++  navigationLocked?: boolean;
 +  onCreate: (projectId: string) => void; builtin: React.ReactNode; importProject: React.ReactNode;
 +  onBusy: (busy: boolean) => void;
 +}) {
@@ -8293,6 +8362,8 @@ index 0000000..0f19522
 +  const [motionProgress, setMotionProgress] = React.useState(0);
 +  const [motionResult, setMotionResult] = React.useState<{ imported: number; failures: string[] }>();
 +  const motionPick = React.useRef<HTMLInputElement>(null);
++  const zipPick = React.useRef<HTMLInputElement>(null);
++  const [pendingZip, setPendingZip] = React.useState<File>();
 +  const [tab, setTab] = React.useState<Category>('builtin');
 +  React.useEffect(() => { onBusy(Boolean(busy)); return () => onBusy(false); }, [busy, onBusy]);
 +  const [creating, setCreating] = React.useState(false);
@@ -8361,7 +8432,7 @@ index 0000000..0f19522
 +  async function importFile(file?: File) {
 +    if (!file) return;
 +    if (file.size > 6 * 1024 * 1024) { setNotice(zh ? '导入包不能超过 6 MB。' : 'Import ZIP must be at most 6 MiB.'); return; }
-+    await action('import', async () => { await rpc('template:local-import', { zipBase64: await readFile(file) }); await refresh(); });
++    await action('import', async () => { await rpc('template:local-import', { zipBase64: await readFile(file) }); setPendingZip(undefined); await refresh(); });
 +  }
 +  // A .motion package is read, never run: the Host unpacks it, keeps its declared
 +  // parameters and assets, and reports how much of it could be rebuilt. The cap
@@ -8501,6 +8572,7 @@ index 0000000..0f19522
 +      } catch { setMarketFailed(true); }
 +    });
 +  }
++  const categoryIcon = { builtin: Film, market: Store, mine: Layers, import: FolderOpen };
 +  const categories: Array<[Category, string]> = [
 +    ['builtin', zh ? '空白与内置模板' : 'Blank & built-in templates'],
 +    ['market', zh ? '模板市场' : 'Template market'],
@@ -8508,27 +8580,29 @@ index 0000000..0f19522
 +    ['import', zh ? '打开已有项目' : 'Open existing project'],
 +  ];
 +  const visibleTemplates = templates.filter(item => !query.trim() || `${item.title} ${item.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
-+  return <section className="flex min-h-0 flex-1 flex-col" aria-label={zh ? '项目起点' : 'Project starting points'}>
-+    <div data-tour-project-choices="" role="group" aria-label={zh ? '选择开始方式' : 'Choose how to start'} className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border)] px-4 py-2 sm:px-6">
-+      {categories.map(([key, text]) => <button type="button" key={key} aria-pressed={tab === key} disabled={Boolean(busy)} className={tabButton(tab === key)} onClick={() => {
++  return <section className="flex min-h-0 min-w-0 flex-1 flex-col md:grid md:grid-cols-[164px_minmax(0,1fr)]" aria-label={zh ? '项目起点' : 'Project starting points'}>
++    <nav data-tour-project-choices="" aria-label={zh ? '选择开始方式' : 'Choose how to start'} className="flex shrink-0 gap-1 overflow-auto border-b border-[var(--border)] bg-[var(--bg-field)] px-3 py-2 md:flex-col md:border-b-0 md:border-r md:py-4">
++      {categories.map(([key, text]) => { const Icon = categoryIcon[key]; return <button type="button" key={key} aria-pressed={tab === key} disabled={Boolean(busy) || navigationLocked} className={`${tabButton(tab === key)} flex shrink-0 items-center gap-2 whitespace-nowrap text-left !py-2.5 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent)] disabled:opacity-50`} onClick={() => {
 +        if (key === tab) return;
-+        abandonPreview(); setCreating(false); setNotice(''); setPendingMotion([]); setWizard(undefined); setTab(key);
++        abandonPreview(); setCreating(false); setNotice(''); setPendingMotion([]); setPendingZip(undefined); setWizard(undefined); setTab(key);
 +        if (key === 'market' && !market) void loadMarket();
-+      }}>{text}</button>)}
-+    </div>
-+    <div data-project-template-content="" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
++      }}><Icon size={15} strokeWidth={1.75} aria-hidden="true" />{text}</button>; })}
++    </nav>
++    <div data-project-template-content="" className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5">
 +      {tab === 'builtin' ? builtin : null}
 +      {tab !== 'mine' && notice ? <p role="status" className="text-xs text-[var(--text-muted)]">{notice}</p> : null}
 +      {tab === 'import' ? importProject : null}
 +      {tab === 'mine' ? <><div className="flex flex-wrap items-center gap-2">
 +        <input className={`${field} min-w-36 flex-1 focus-visible:outline-none focus-visible:border-[var(--accent)]`} value={query} onChange={event => setQuery(event.target.value)} placeholder={zh ? '搜索我的模板' : 'Search my templates'} aria-label={zh ? '搜索模板' : 'Search templates'} />
 +        <button type="button" className={button} disabled={Boolean(busy)} aria-expanded={creating} onClick={() => { if (creating) abandonPreview(); setCreating(!creating); }}>{zh ? '＋ 从已有项目制作模板' : '+ Make a template from a project'}</button>
-+        <label className={`${button} inline-flex cursor-pointer items-center gap-1`}><Upload size={13} />{zh ? '导入配方 ZIP' : 'Import recipe ZIP'}<input className="hidden" type="file" accept=".zip,application/zip" disabled={Boolean(busy)} onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label><button type="button" className={button} disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} />{zh ? '导入 .motion' : 'Import .motion'}</button>
++        <CardButton weight="secondary" disabled={Boolean(busy)} onClick={() => zipPick.current?.click()}><Upload size={13} aria-hidden="true" />{zh ? '选择配方 ZIP' : 'Choose recipe ZIP'}</CardButton>
++        <input ref={zipPick} hidden type="file" accept=".zip,application/zip" disabled={Boolean(busy)} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPendingZip(file); setPendingMotion([]); setWizard(undefined); abandonPreview(); setCreating(false); setNotice(''); } }} />
++        <CardButton weight="secondary" disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} aria-hidden="true" />{zh ? '选择 .motion' : 'Choose .motion'}</CardButton>
 +        <input ref={motionPick} hidden type="file" accept=".motion" multiple onChange={event => {
 +          const selected = Array.from(event.currentTarget.files ?? []);
 +          event.currentTarget.value = '';
 +          if (!selected.length) return;
-+          setPendingMotion(selected); setMotionResult(undefined); setNotice(''); setWizard(undefined); setCreating(false);
++          setPendingMotion(selected); setPendingZip(undefined); setMotionResult(undefined); setNotice(''); setWizard(undefined); abandonPreview(); setCreating(false);
 +        }} />
 +        <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void refresh()}><RefreshCw size={13} />{zh ? '刷新本地库' : 'Refresh library'}</button></div>
 +      {creating ? <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-field)] p-3 text-xs">
@@ -8552,6 +8626,10 @@ index 0000000..0f19522
 +        <p className="leading-relaxed text-[var(--text-muted)]">{zh ? '二、从现成的 .motion 包来：直接导入，能换的参数与素材会自动变成槽位。' : 'Two: from a .motion package — import it; its parameters and assets become slots.'}</p>
 +        <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={Boolean(busy)} onClick={() => motionPick.current?.click()}><Upload size={13} />{zh ? '选择 .motion 文件' : 'Choose .motion files'}</button><button type="button" className={button} onClick={() => { abandonPreview(); setCreating(false); }}>{zh ? '知道了' : 'Got it'}</button></div>
 +      </div> : null}
++      {pendingZip ? <section className={`${workflowPanel} grid items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]`} aria-label={zh ? '确认导入配方 ZIP' : 'Confirm recipe ZIP import'}>
++        <div className="min-w-0"><p className="truncate text-sm font-semibold">{pendingZip.name}</p><p className="mt-1 text-xs text-[var(--text-muted)]">{zh ? '导入到「我的模板」，不会修改任何项目。' : 'Adds to My templates without modifying any project.'}</p></div>
++        <div className="flex flex-wrap justify-end gap-2"><CardButton weight="quiet" disabled={Boolean(busy)} onClick={() => setPendingZip(undefined)}>{zh ? '取消' : 'Cancel'}</CardButton><CardButton weight="primary" disabled={Boolean(busy)} onClick={() => void importFile(pendingZip)}>{zh ? '确认导入' : 'Confirm import'}</CardButton></div>
++      </section> : null}
 +      {pendingMotion.length > 0 ? <section aria-label={zh ? '确认导入模板' : 'Confirm template import'} className={workflowPanel}>
 +        <div className="flex flex-wrap items-center justify-between gap-3">
 +          <div className="min-w-0 space-y-1">
@@ -8637,7 +8715,7 @@ index 0000000..0f19522
 +      </div> : null}
 +      {marketFailed || !market?.items.length ? <div role="status" className="grid min-h-44 place-content-center gap-2 rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-sm">
 +        <FolderOpen size={22} className="mx-auto text-[var(--text-muted)]" />
-+        <p className="font-semibold">{busy === 'market-get' ? (zh ? '正在读取模板…' : 'Loading templates…') : marketFailed ? (zh ? '无法连接模板市场，请刷新重试。' : 'Could not reach the market. Try refreshing.') : (zh ? '当前没有上架模板' : 'No templates published yet')}</p>
++        <p className="font-semibold">{busy === 'market-get' ? (zh ? '正在读取模板…' : 'Loading templates…') : marketFailed ? (zh ? (market?.items.length ? '暂时无法刷新，仍显示上次加载的模板。' : '暂时无法读取模板市场，请稍后重试。') : (market?.items.length ? 'Could not refresh. Showing the last loaded catalog.' : 'Could not load the market. Try again shortly.')) : (zh ? '当前没有上架模板' : 'No templates published yet')}</p>
 +        {!marketFailed && busy !== 'market-get' && <span className="text-xs text-[var(--text-muted)]">{zh ? '你可以先用内置模板开始。' : 'Start with a built-in template.'}</span>}
 +      </div> : null}
 +      {market?.refreshedAt ? <p className="text-xs text-[var(--text-muted)]">{zh ? '最近刷新' : 'Last refreshed'}: {new Date(market.refreshedAt).toLocaleString(zh ? 'zh-CN' : undefined)}</p> : null}
@@ -8780,7 +8858,7 @@ index 2b9d42b..d0d17d1 100644
    return (
      <>
 diff --git a/packages/openfilm/studio/ui/src/components/ProjectSources.tsx b/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
-index c8aa0d1..031fd08 100644
+index c8aa0d1..2e53963 100644
 --- a/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
 +++ b/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
 @@ -93,7 +93,7 @@ export function FolderBrowserDialog({
@@ -8804,6 +8882,73 @@ index c8aa0d1..031fd08 100644
    const place = (id: string) => t(`projects.browse.place.${id}`);
    const lastName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
    const side = (active: boolean) => `flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
+@@ -318,9 +319,13 @@ export function GitHubDialog({
+   title,
+   onDone,
+   onClose,
++  embedded = false,
++  onBusyChange,
+ }: {
+   url?: string;
+   start?: boolean;
++  embedded?: boolean;
++  onBusyChange?: (busy: boolean) => void;
+   /** what is being got, when it is known (an example's title) */
+   title?: string;
+   onDone: (projectId: string) => void;
+@@ -337,6 +342,7 @@ export function GitHubDialog({
+   /* which fetch is the current one: a cancelled one's late answers are let go */
+   const run = React.useRef(0);
+   const running = starting || job?.state === 'running';
++  React.useLayoutEffect(() => { onBusyChange?.(running); return () => onBusyChange?.(false); }, [running, onBusyChange]);
+ 
+   const say = React.useCallback((code: string | null | undefined, message: string) => {
+     const key = fetchErrorKey(code);
+@@ -398,10 +404,7 @@ export function GitHubDialog({
+ 
+   const ready = looksLikeRepoUrl(url) && !running;
+   const failed = error ? <p role="alert" className="text-[12.5px] leading-snug text-[var(--err)]">{error}</p> : null;
+-  return (
+-    <SourceDialog label={title ?? t('projects.fetch.title')} width={520} onClose={close} closeOnOutside={!running}>
+-      <DialogHead title={title ?? t('projects.fetch.title')} onClose={close} />
+-      {example ? (
++  const content = example ? (
+         <div className="px-5 pb-5">
+           {error ? failed : <FetchProgress job={job} />}
+           <div className="mt-4 flex justify-end gap-2">
+@@ -417,12 +420,13 @@ export function GitHubDialog({
+         </div>
+       ) : (
+         <form
+-          className="px-5 pb-5"
++          className={embedded ? 'grid min-w-0 gap-2' : 'px-5 pb-5'}
+           onSubmit={(event) => { event.preventDefault(); if (ready) void get(url.trim()); }}
+         >
+           <label className="block text-[12px] font-medium text-[var(--text-muted)]" htmlFor="openfilm-fetch-url">{t('projects.fetch.urlLabel')}</label>
+-          <div className="mt-1.5 flex items-center gap-2">
+-            <div className="relative min-w-0 flex-1">
++          <div className={embedded ? 'mt-1 flex flex-wrap items-center justify-end gap-2' : 'mt-1.5 flex items-center gap-2'}>
++            <div className={`relative min-w-0 flex-1 ${embedded ? 'basis-48' : ''}`}>
++
+               <Github size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
+               <input
+                 id="openfilm-fetch-url"
+@@ -452,9 +456,12 @@ export function GitHubDialog({
+           ) : null}
+           {failed ? <div className="mt-3">{failed}</div> : null}
+         </form>
+-      )}
+-    </SourceDialog>
+-  );
++      );
++  if (embedded) return content;
++  return <SourceDialog label={title ?? t('projects.fetch.title')} width={520} onClose={close} closeOnOutside={!running}>
++    <DialogHead title={title ?? t('projects.fetch.title')} onClose={close} />
++    {content}
++  </SourceDialog>;
+ }
+ 
+ /**
 diff --git a/packages/openfilm/studio/ui/src/components/ProjectStarts.tsx b/packages/openfilm/studio/ui/src/components/ProjectStarts.tsx
 index 2538671..d979c74 100644
 --- a/packages/openfilm/studio/ui/src/components/ProjectStarts.tsx
@@ -8871,7 +9016,7 @@ index 6e42b37..fb63c6c 100644
  .stepsHole { position: absolute; inset-block: 0; width: 54px; pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
  .sidebarDrag { position: absolute; inset: 0 0 auto; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
 diff --git a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
-index 47f246b..3b2b9d4 100644
+index 47f246b..76b4edb 100644
 --- a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
 +++ b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
 @@ -26,10 +26,12 @@ import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder
@@ -8969,7 +9114,7 @@ index 47f246b..3b2b9d4 100644
        if (e instanceof SourceError && e.code === 'not-found') throw new Error(t('projects.browse.error.notFound'));
        throw e;
      }
-@@ -520,12 +538,30 @@ export function ProjectsPopover({
+@@ -520,12 +538,36 @@ export function ProjectsPopover({
    const framed = (node: React.ReactNode) => !embedded ? node : (
      <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
    );
@@ -8985,7 +9130,13 @@ index 47f246b..3b2b9d4 100644
    const content = (
      <>
 +      {open && templateFolder !== undefined ? <TemplateStartDialog onClose={() => setTemplateFolder(undefined)}
-+        onOpenFolder={() => setBrowser({ mode: 'existing' })} onOpenRepository={() => setGithub({})}
++        onOpenFolder={() => setBrowser({ mode: 'existing' })}
++        onOpenPath={path => openPicked(path, false, true)}
++        onDuplicate={async id => {
++          const original = lib.projects.find(project => project.id === id && !project.missing);
++          if (!original) throw new Error('PROJECT_UNAVAILABLE');
++          return (await api.duplicateProject(id, t('projects.duplicateName').replace('{name}', () => original.name))).id;
++        }}
 +        existingProjects={lib.projects.filter(project => !project.missing)}
 +        onOpenExisting={async id => {
 +          const { project } = await within(api.opened(id), LIST_WAIT_MS);
@@ -9001,7 +9152,7 @@ index 47f246b..3b2b9d4 100644
        {!embedded && <div className="fixed inset-0 z-[10040] bg-black/60" onMouseDown={close} />}
        <div
          role={embedded ? 'region' : 'dialog'}
-@@ -554,14 +590,16 @@ export function ProjectsPopover({
+@@ -554,14 +596,16 @@ export function ProjectsPopover({
                  </span>
                </header>}
                {lib.loaded ? (
@@ -9020,7 +9171,7 @@ index 47f246b..3b2b9d4 100644
                  onOpenFolder={() => void openFolder()}
                  onGetFromGitHub={() => setGithub({})}
                  onLocate={(project) => void locate(project)}
-@@ -598,6 +636,7 @@ export function ProjectsPopover({
+@@ -598,6 +642,7 @@ export function ProjectsPopover({
                  onMoveToFolder={lib.moveProject}
                  onMoveFolder={lib.moveFolder}
                />
@@ -9028,7 +9179,7 @@ index 47f246b..3b2b9d4 100644
                ) : view !== 'projects' ? null : <>{embedded ? (
                  /* the page's head while the projects are read (they draw it once they are) */
  <>
-@@ -662,7 +701,7 @@ export function ProjectsPopover({
+@@ -662,7 +707,7 @@ export function ProjectsPopover({
            mode={browser.mode}
            title={browser.mode === 'locate' ? t('projects.locateTitle').replace('{name}', browser.project.name) : t('projects.browse.title')}
            subtitle={browser.mode === 'locate' ? browser.project.path : undefined}
@@ -9115,7 +9266,7 @@ index f2fb5a4..ad2e195 100644
            </div>
            {inPage ? null : <footer className={styles.status} aria-live="polite">
 diff --git a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
-index c15e1e5..fcf0178 100644
+index c15e1e5..3aa8fce 100644
 --- a/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
 +++ b/packages/openfilm/studio/ui/src/components/SearchPalette.tsx
 @@ -37,7 +37,7 @@ export function SearchPalette({ open, projectId, onClose, onOpenProject, onOpenC
@@ -9127,7 +9278,7 @@ index c15e1e5..fcf0178 100644
    onNewProject: () => void;
    onPage: (page: SidePage) => void;
  }) {
-@@ -106,10 +106,10 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
+@@ -106,15 +106,15 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
      run: () => close(() => onOpenProject(p.id)),
    }));
    const actionLines: Line[] = ([
@@ -9140,16 +9291,33 @@ index c15e1e5..fcf0178 100644
      { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },
    ] satisfies Line[]).filter(line => matches(line.label));
    const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;
+   const pluginLines: Line[] = pluginActions.filter((a) => matches(titleOf(a), a.plugin, a.command)).map((a) => ({
+-    key: `action:${a.id}`, kind: 'actions', icon: <Search size={16} strokeWidth={1.7} />, label: titleOf(a), note: a.command ? `openfilm ${a.command}` : `openfilm ${a.plugin} ${a.name}`,
++    key: `action:${a.id}`, kind: 'actions', icon: <Search size={16} strokeWidth={1.7} />, label: titleOf(a), note: studioHost?.no996 ? undefined : a.command ? `openfilm ${a.command}` : `openfilm ${a.plugin} ${a.name}`,
+     run: () => close(() => {
+       void actions.run(projectId, a.id).then((answer) => {
+         const said = answer.lines.find((line) => line.trim()) ?? '';
+@@ -159,7 +159,7 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
+   const key = (text: string) => <kbd className="min-w-[20px] rounded-[5px] border border-[var(--frame-line)] px-1.5 text-center text-[11px] leading-[18px] text-[var(--text-muted)]">{text}</kbd>;
+   return (
+     <div className="fixed inset-0 z-[10060] flex items-start justify-center bg-black/45 px-4 pt-[14vh]" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
+-      <div role="dialog" aria-modal="true" aria-label={t('desktopNavigation.search')} data-search-palette onKeyDown={onKey}
++      <div role="dialog" aria-modal="true" aria-label={studioHost?.no996 ? (document.documentElement.lang.startsWith('zh') ? '不加班检索' : 'No996 search') : t('desktopNavigation.search')} data-search-palette onKeyDown={onKey}
+         className="flex max-h-[min(640px,76vh)] w-full max-w-[680px] flex-col overflow-hidden rounded-[16px] border border-[var(--frame-line)] bg-[var(--bg-raised)] text-[var(--text)] shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]">
+         <div className="flex items-center gap-3 px-5 pt-4">
+           <Search size={17} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
 diff --git a/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
 new file mode 100644
-index 0000000..1fc1d5c
+index 0000000..cbd9d01
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,308 @@
 +import * as React from 'react';
 +import { createPortal } from 'react-dom';
 +import { openProject } from '@/lib/navigate';
 +import { No996TemplateLibrary } from './No996TemplateLibrary';
++import { No996ProjectIntake } from './No996ProjectIntake';
++import { X } from 'lucide-react';
 +
 +type CreationRatio = '9:16' | '16:9';
 +const creationRatios = ['9:16', '16:9'] as const;
@@ -9353,14 +9521,16 @@ index 0000000..1fc1d5c
 +
 +type Result = { projectId?: string; errorCode?: string; warnings?: string[] };
 +
-+export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenRepository, existingProjects, onOpenExisting }: {
++export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenPath, onDuplicate, existingProjects, onOpenExisting }: {
 +  onClose: () => void; onCreated?: (projectId: string) => void;
-+  onOpenFolder: () => void; onOpenRepository: () => void;
++  onOpenFolder: () => void; onOpenPath: (path: string) => Promise<void>; onDuplicate: (id: string) => Promise<string>;
 +  existingProjects: ReadonlyArray<{ id: string; name: string }>;
 +  onOpenExisting: (id: string) => Promise<void>;
 +}) {
 +  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
-+  const [libraryBusy, setLibraryBusy] = React.useState(false);
++  const [templateBusy, setLibraryBusy] = React.useState(false);
++  const [githubBusy, setGitHubBusy] = React.useState(false);
++  const libraryBusy = templateBusy || githubBusy;
 +  const [pendingBlank, setPendingBlank] = React.useState<CreationRatio | null>(null);
 +  const [busy, setBusy] = React.useState(false);
 +  const [notice, setNotice] = React.useState('');
@@ -9374,7 +9544,6 @@ index 0000000..1fc1d5c
 +    return () => el?.close();
 +  }, []);
 +
-+  const [allowCharacterRenderer, setAllowCharacterRenderer] = React.useState(false);
 +  async function create(channel: string, payload: unknown) {
 +    if (submitting.current) throw new Error('SPOKEN_CREATION_BUSY');
 +    submitting.current = true;
@@ -9382,14 +9551,14 @@ index 0000000..1fc1d5c
 +    setNotice('');
 +    try {
 +      const response = await fetch('/__dsh/official-rpc', {
-+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': payload instanceof File ? 'application/vnd.no996.motion-runtime' : 'application/json' },
-+        body: payload instanceof File ? payload : JSON.stringify({ channel, payload }),
++        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
++        body: JSON.stringify({ channel, payload }),
 +      });
 +      if (!response.ok) throw new Error(/^([A-Z_]+)/.exec((await response.text()).slice(0, 80))?.[1] ?? 'uncertain');
 +      const result: Result = await response.json();
 +      if (result.errorCode) throw new Error(result.errorCode);
 +      if (!result.projectId || !/^[A-Za-z0-9_-]{6,40}$/.test(result.projectId)) throw new Error('uncertain');
-+      if (result.warnings?.length) window.alert(zh ? '项目已创建，但未能保存模板说明或最近偏好。' : 'Project created; template guidance or recent preferences could not be saved.');
++      if (result.warnings?.length) (window as Window & { __no996ShowError?: (message: string, meta: { code: string }) => void }).__no996ShowError?.('Template preferences were not saved', { code: 'PROJECT_CREATED_WITH_WARNING' });
 +      finish(result.projectId);
 +    } finally {
 +      submitting.current = false;
@@ -9403,16 +9572,15 @@ index 0000000..1fc1d5c
 +    next();
 +  };
 +  const finish = (id: string) => leave(() => onCreated(id));
-+  async function openRegistered(id: string) {
++  async function existingAction(task: () => Promise<void>, failure: string) {
 +    if (submitting.current) return;
 +    submitting.current = true;
 +    setBusy(true);
 +    setNotice('');
 +    try {
-+      await onOpenExisting(id);
-+      leave(() => {});
++      await task();
 +    } catch {
-+      setNotice(zh ? '无法打开该项目。请确认原项目文件夹仍在，再重试。' : 'Could not open this project. Check that its original folder still exists.');
++      setNotice(failure);
 +    } finally {
 +      submitting.current = false;
 +      setBusy(false);
@@ -9429,58 +9597,68 @@ index 0000000..1fc1d5c
 +  return createPortal(
 +    <dialog ref={dialog} role="dialog" data-no996-template-start="" aria-label={label}
 +      onCancel={event => { event.preventDefault(); if (!submitting.current && !libraryBusy) onClose(); }}
-+      style={{ width: 'min(1160px, calc(100vw - 32px))', height: 'min(640px, calc(100dvh - 32px))' }}
-+      className="m-auto max-h-none max-w-none overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-xl backdrop:bg-black/55">
++      style={{ width: 'min(900px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)' }}
++      className="m-auto h-[570px] max-w-none overflow-hidden has-[[data-no996-project-intake]]:h-[420px] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-xl backdrop:bg-black/55">
 +      <div className="flex h-full min-h-0 flex-col">
 +        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-5 py-3">
 +          <div className="min-w-0 flex-1"><h2 className="font-semibold">{label}</h2><p className="mt-0.5 text-xs text-[var(--text-muted)]">{help}</p></div>
-+          <button type="button" className={nav} data-no996-runtime-create="" disabled={busy || libraryBusy} onClick={() => {
-+            if (!submitting.current) void create('runtime:demo-create', 'timeline').catch(() => setNotice(zh ? '无法确认演示项目创建结果，请先检查项目列表。' : 'Could not confirm demo creation. Check the project list before retrying.'));
-+          }}>{zh ? '实时动效剪辑演示' : 'Live motion timeline demo'}</button>
-+          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}>×</button>
++          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}><X size={15} aria-hidden="true" /></button>
 +        </header>
 +        <div className="flex min-h-0 flex-1 flex-col">
 +          {notice ? <p role="alert" className="px-6 pt-2 text-sm text-[var(--err)]">{notice}</p> : null}
 +          <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col">
-+            <No996TemplateLibrary onCreate={finish} onBusy={setLibraryBusy}
++            <No996TemplateLibrary onCreate={finish} onBusy={setLibraryBusy} navigationLocked={githubBusy}
 +              builtin={<No996Templates busy={busy} pendingBlank={pendingBlank} onCreate={start} onBlank={ratio => start(undefined, ratio)} onSpoken={input => create('template:create-spoken', input)} />}
-+              importProject={<div className="space-y-3">
-+                <p className="text-sm text-[var(--text-muted)]">{zh ? '打开已有项目继续剪辑，不会用模板覆盖原项目。' : 'Open an existing project without applying a template to it.'}</p>
-+                {existingProjects.length > 0 && <ul className="grid max-h-56 gap-1 overflow-y-auto" aria-label={zh ? '已登记项目' : 'Registered projects'}>
-+                  {existingProjects.map(project => <li key={project.id}>
-+                    <button type="button" className={`${nav} w-full truncate text-left`} title={project.name} onClick={() => void openRegistered(project.id)}>{project.name}</button>
-+                  </li>)}
-+                </ul>}
-+                <div className="flex flex-wrap gap-2">
-+                  <button type="button" className={nav} onClick={() => leave(onOpenFolder)}>{zh ? '打开本地项目文件夹' : 'Open local project folder'}</button>
-+                  <button type="button" className={nav} onClick={() => leave(onOpenRepository)}>{zh ? '从 GitHub 导入项目副本' : 'Import a project copy from GitHub'}</button>
-+                </div>
-+                <p className="text-xs text-[var(--text-muted)]">{zh ? 'GitHub 需要含 OpenFilm 项目的仓库或子目录链接，不是模板目录。普通 .motion 模板请到「我的模板」导入。' : 'GitHub requires a repository or subfolder with an OpenFilm project. Import ordinary .motion templates via My Templates.'}</p>
-+                <div className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-sm">
-+                  <strong>{zh ? '字符剧场 · 本机验证' : 'Character Theater · local preview'}</strong>
-+                  <p>{zh ? '仅支持经核验样本的开头 3 秒；原头像缺失，使用 TEST 占位。导入会新建项目。' : 'Only the opening 3 seconds of the reviewed sample are supported. The missing avatar uses a TEST placeholder. Creates a new project.'}</p>
-+                  <label className="flex items-start gap-2"><input type="checkbox" checked={allowCharacterRenderer} onChange={event => setAllowCharacterRenderer(event.target.checked)} />{zh ? '同意在本机播放经核验的样本渲染器' : 'Allow the reviewed sample renderer to run locally'}</label>
-+                  <label className="flex flex-wrap items-center gap-2">{zh ? '选择字符剧场 .motion' : 'Choose Character Theater .motion'}
-+                    <input type="file" accept=".motion" disabled={!allowCharacterRenderer || libraryBusy} onChange={event => {
-+                      const file = event.target.files?.[0];
-+                      event.target.value = '';
-+                      if (!file || !allowCharacterRenderer || submitting.current) return;
-+                      if (!/\.motion$/i.test(file.name) || file.size > 4 * 1024 * 1024) {
-+                        setNotice(zh ? '请选择不超过 4 MiB 的 .motion 文件。' : 'Choose a .motion file of at most 4 MiB.'); return;
-+                      }
-+                      void create('runtime:character-create', file).catch(error => setNotice(error.message === 'MOTION_RUNTIME_UNREVIEWED'
-+                        ? (zh ? '该文件不是经核验的字符剧场样本。' : 'This is not the reviewed Character Theater sample.')
-+                        : (zh ? '无法导入。请先检查项目列表，再决定是否重试。' : 'Could not confirm import. Check the project list before retrying.')));
-+                    }} />
-+                  </label>
-+                </div>
-+              </div>} />
++              importProject={<No996ProjectIntake zh={zh} busy={busy} projects={existingProjects}
++                onOpen={id => void existingAction(async () => { await onOpenExisting(id); leave(() => {}); }, zh ? '无法打开该项目，请确认原项目文件夹仍在。' : 'Could not open the project. Check its original folder.')}
++                onDuplicate={id => void existingAction(async () => finish(await onDuplicate(id)), zh ? '无法确认副本创建结果，请先检查项目列表。' : 'Could not confirm the copy. Check the project list.')}
++                onFolder={path => void existingAction(async () => { await onOpenPath(path); leave(() => {}); }, zh ? '无法打开这个文件夹。请确认路径有效且目录中已有剪辑项目。' : 'Could not open this folder. Check the path and ensure it contains a project.')}
++                onBrowse={() => leave(onOpenFolder)} onGitHubDone={finish} onGitHubBusy={setGitHubBusy} />} />
 +          </fieldset>
 +        </div>
 +      </div>
 +    </dialog>, document.body,
 +  );
 +}
+diff --git a/packages/openfilm/studio/ui/src/components/Toast.tsx b/packages/openfilm/studio/ui/src/components/Toast.tsx
+index da18756..e96e141 100644
+--- a/packages/openfilm/studio/ui/src/components/Toast.tsx
++++ b/packages/openfilm/studio/ui/src/components/Toast.tsx
+@@ -1,5 +1,5 @@
+ /**
+- * The one-line pill at the bottom center that goes away on its own (4s): "the button did nothing, and here is why"
++ * The one-line pill at the top center that goes away on its own (4s): "the button did nothing, and here is why"
+  * (a notice), or something failed (an error: red text, role alert). A notice may carry one action, a button at its end
+  * (it stays a little longer then).
+  *
+@@ -37,7 +37,14 @@ export function useToast(): ToastState {
+     timer.current = message ? setTimeout(() => setCurrent(null), message.action ? ACTION_MS : TOAST_MS) : null;
+   }, []);
+   const show = React.useCallback((text: string, action?: ToastAction) => put(action ? { text, action: { label: action.label, run: () => { put(null); action.run(); } } } : { text }), [put]);
+-  const showError = React.useCallback((text: string) => put({ text, error: true }), [put]);
++  const showError = React.useCallback((text: string) => {
++    const host = window as Window & { __no996ShowError?: (text: string, meta: { code: string; quiet: boolean }) => void; __no996OpenHostDiagnostics?: () => boolean };
++    const technical = /\b(?:HTTP\s+\d{3}|OpenFilm capability unavailable|signal timed out)\b/i.test(text) || /^\s*[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b/.test(text);
++    host.__no996ShowError?.('Workbench action failed', { code: 'WORKBENCH_ACTION_FAILED', quiet: true });
++    const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++    const action = host.__no996OpenHostDiagnostics ? { label: zh ? '查看详情' : 'View details', run: () => { put(null); host.__no996OpenHostDiagnostics?.(); } } : undefined;
++    put({ text: technical ? (zh ? '这次操作未完成，请稍后重试。' : 'This action did not complete. Try again shortly.') : text, error: true, action });
++  }, [put]);
+   const clear = React.useCallback(() => put(null), [put]);
+   return React.useMemo(() => ({ current, show, showError, clear }), [current, show, showError, clear]);
+ }
+@@ -49,10 +56,7 @@ export function Toast({ toast }: { toast: ToastMessage | null }) {
+       /* keyed by the text so a new message rises again instead of swapping silently */
+       key={toast.text}
+       role={toast.error ? 'alert' : 'status'}
+-      className={`pointer-events-none fixed bottom-6 left-1/2 z-[10200] -translate-x-1/2 rounded-full border bg-[var(--bg-raised)] px-4 py-2 text-[12.5px] font-medium shadow-[var(--shadow-lg)] ${
+-        toast.error ? 'border-[var(--err)]/40 text-[var(--err)]' : 'border-[var(--border)] text-[var(--text)]'
+-      }`}
+-      style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
++      className="pointer-events-none fixed left-1/2 top-4 z-[10200] w-max max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] px-4 py-2 text-[12.5px] font-medium text-[var(--text)] shadow-[var(--shadow-lg)]"
+     >
+       {toast.text}
+       {toast.action ? (
 diff --git a/packages/openfilm/studio/ui/src/components/VisionUpgradeNotice.tsx b/packages/openfilm/studio/ui/src/components/VisionUpgradeNotice.tsx
 new file mode 100644
 index 0000000..bc032e7
@@ -9574,10 +9752,10 @@ index 0000000..bc032e7
 \ No newline at end of file
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..ddb1c4b
+index 0000000..03f2a4a
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,847 @@
+@@ -0,0 +1,852 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -9925,22 +10103,27 @@ index 0000000..ddb1c4b
 +  }, [isFormal]);
 +
 +  React.useEffect(() => {
-+    refreshStatus();
-+    const timer = window.setInterval(refreshStatus, 15_000);
-+    const onAuth = () => {
++    const visible = () => document.visibilityState !== 'hidden' && (window as Window & { __no996SurfaceVisible?: boolean }).__no996SurfaceVisible !== false;
++    let timer: number | undefined;
++    const sync = () => {
++      window.clearInterval(timer);
++      timer = undefined;
++      if (!visible()) return;
 +      refreshStatus();
 +      if (open) void refreshOverview();
++      timer = window.setInterval(() => { if (visible()) refreshStatus(); }, 15_000);
 +    };
-+    const onFocus = () => {
-+      refreshStatus();
-+      if (open) void refreshOverview();
-+    };
-+    window.addEventListener('no996-auth-changed', onAuth);
-+    window.addEventListener('focus', onFocus);
++    sync();
++    window.addEventListener('no996-auth-changed', sync);
++    window.addEventListener('no996:surface-visible', sync);
++    window.addEventListener('focus', sync);
++    document.addEventListener('visibilitychange', sync);
 +    return () => {
 +      window.clearInterval(timer);
-+      window.removeEventListener('no996-auth-changed', onAuth);
-+      window.removeEventListener('focus', onFocus);
++      window.removeEventListener('no996-auth-changed', sync);
++      window.removeEventListener('no996:surface-visible', sync);
++      window.removeEventListener('focus', sync);
++      document.removeEventListener('visibilitychange', sync);
 +    };
 +  }, [open, refreshOverview, refreshStatus]);
 +
@@ -10550,6 +10733,23 @@ index daaeabc..5a47c18 100644
                run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
        </PluginsPage>
      );
+diff --git a/packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx b/packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx
+index 5ee5656..2ea8887 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx
++++ b/packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx
+@@ -437,10 +437,10 @@ export function AgentsSection() {
+   const helpError = helpAgent ? error?.id === help ? error.text : helpAgent.error ?? (helpAgent.problem ? `${t('settings.agents.unreadable')} ${helpAgent.problem}` : undefined) : undefined;
+   const byId = (id: HostAgentId) => list.find((a) => a.id === id);
+   /* always listed: Codex, Claude Code, OpenFilm and your own key; the others appear here once switched on */
+-  const always = (['codex', 'claude', 'openfilm', 'byok'] as const).map(byId).filter((a): a is HostAgent => Boolean(a));
++  const always = (['codex', 'claude', 'openfilm', 'byok'] as const).filter(id => id !== 'openfilm' || !studioHost?.no996).map(byId).filter((a): a is HostAgent => Boolean(a));
+   const others = list.filter((a) => OWN.includes(a.id) && !always.includes(a));
+   const more = others.filter((a) => !a.shown).sort((a, b) => (MORE_ORDER[a.id] ?? 2) - (MORE_ORDER[b.id] ?? 2));
+-  const openfilmAgent = byId('openfilm');
++  const openfilmAgent = studioHost?.no996 ? undefined : byId('openfilm');
+   return (
+     <SettingsPage note={t('settings.agents.intro')}>
+       <div className="mb-3 flex justify-end gap-2">
 diff --git a/packages/openfilm/studio/ui/src/components/settings/DiagnosticsGroup.tsx b/packages/openfilm/studio/ui/src/components/settings/DiagnosticsGroup.tsx
 index b650bb3..0e1e778 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/DiagnosticsGroup.tsx
@@ -11018,7 +11218,7 @@ index d52a20d..99f323e 100644
      </Card>
    );
 diff --git a/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx b/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
-index ed557e9..e558435 100644
+index ed557e9..2933505 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
 @@ -52,6 +52,14 @@ export function ModelsSection() {
@@ -11036,6 +11236,15 @@ index ed557e9..e558435 100644
    /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
    useConnectAsk((id) => setCard(groupLead(id)));
    const shown = card === 'local' ? null : state?.providers.find((p) => p.id === card) ?? null;
+@@ -65,7 +73,7 @@ export function ModelsSection() {
+           <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
+           <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.defaultsNote')}>
+             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
+-            <LibraryRow hook={hook} />
++            {!studioHost?.no996 && <LibraryRow hook={hook} />}
+             <TranslateRow hook={hook} />
+           </SettingsGroup>
+         </>
 diff --git a/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx b/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
 index f012acc..58a9455 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
@@ -11059,7 +11268,7 @@ index f012acc..58a9455 100644
  export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onClose: () => void }) {
    const t = useT();
 diff --git a/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx b/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
-index af7c66a..b2d522d 100644
+index af7c66a..2ff2771 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
 @@ -14,9 +14,9 @@
@@ -11126,7 +11335,7 @@ index af7c66a..b2d522d 100644
        </div>
        {/* a key that was refused says why in its card; a custom service's under its form */}
        {hook.problem && !rows.some((p) => p.id === hook.problemFor) && !customProblem(hook) ? <p className={settingsError}>{hook.problem}</p> : null}
-@@ -138,11 +132,34 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
+@@ -138,12 +132,34 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
    const provider = parts ? foldGroups(members)[0]! : shown;
    const site = siteOf(provider);
    const kinds = SERVICE_VERBS;
@@ -11152,16 +11361,17 @@ index af7c66a..b2d522d 100644
        : t('settings.providers.keyNote');
    return (
      <Card label={provider.name} onClose={onClose}>
+-      {parts ? (
 +      {workbench ? (
 +        <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
 +          status={<span role="status" data-no996-voice-status={voiceState}>{t(`settings.providers.no996Voice.${voiceState}`)}</span>}
 +          actions={voiceState === 'signed-out' ? <SettingsButton variant="primary" onClick={login}>{t('settings.providers.no996Voice.login')}</SettingsButton>
 +            : voiceState === 'unavailable' ? <SettingsButton variant="quiet" onClick={() => void retry()}>{t('settings.providers.no996Voice.retry')}</SettingsButton> : null} />
-+      ) : null}
-       {parts ? (
++      ) : parts ? (
          <>
            <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
-@@ -169,10 +186,10 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
+             website={site ? { href: `https://${site}`, label: site } : undefined} />
+@@ -169,10 +185,10 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
              website={site ? { href: `https://${site}`, label: site } : undefined} actions={action} status={status} />
          )} />
        )}
@@ -11175,7 +11385,7 @@ index af7c66a..b2d522d 100644
    );
  }
 diff --git a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
-index 1253d58..bf90f57 100644
+index 1253d58..7714fd3 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 @@ -6,21 +6,23 @@
@@ -11305,7 +11515,7 @@ index 1253d58..bf90f57 100644
    const [section, setSectionNow] = React.useState<SettingsSection>('general');
    /* a page under General (Storage), opened from its row; any other section shown leaves it */
    const [sub, setSub] = React.useState<'storage' | null>(null);
-@@ -82,14 +118,16 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+@@ -82,14 +118,18 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
  
    React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSub(null); setQuery(''); } }, [open, opening]);
  
@@ -11319,7 +11529,9 @@ index 1253d58..bf90f57 100644
 -  ])) as Record<SettingsSection, string>, [t, language]);
 +  const words = Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map(id => {
 +    const keys = [...[SECTION_WORDS[id]].flat(), ...(id === 'editing' ? editPhrases : id === 'developer' ? developerPhrases : [])];
-+    return [id, [nameOf(id), ...keys.flatMap(under => phrasesUnder(under, language))].join('\n').toLowerCase()];
++    const phrases = keys.flatMap(under => phrasesUnder(under, language));
++    const searchable = studioHost?.no996 && id !== 'developer' ? phrases.filter(text => !/open\s*film/i.test(text)) : phrases;
++    return [id, [nameOf(id), ...searchable].join('\n').toLowerCase()];
 +  })) as Record<SettingsSection, string>;
    const needle = query.trim().toLowerCase();
 -  const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
@@ -11327,7 +11539,7 @@ index 1253d58..bf90f57 100644
      .filter((group) => group.sections.length > 0);
    const found = nav.flatMap((group) => group.sections);
    const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
-@@ -112,11 +150,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+@@ -112,11 +152,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
              </LargeDialogGroup>
            ))}
            {found.length === 0 ? <p className="px-2.5 pt-4 text-[14px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
@@ -11340,7 +11552,7 @@ index 1253d58..bf90f57 100644
          </>
        )}>
        {/* one column in the middle of whatever room the window gives */}
-@@ -132,28 +166,87 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+@@ -132,28 +168,87 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
              {t('settings.storage.group')}
            </span>
          ) : showing ? nameOf(showing) : undefined}>
@@ -11434,7 +11646,7 @@ index 1253d58..bf90f57 100644
              <SettingsSegmented<ThemeMode>
                label={t('settings.appearance.theme')}
                value={mode}
-@@ -183,12 +276,30 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+@@ -183,12 +278,30 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
            )}
          />
        </SettingsGroup>
@@ -11466,7 +11678,7 @@ index 1253d58..bf90f57 100644
      </SettingsPage>
    );
  }
-@@ -216,148 +327,25 @@ function NotificationsGroup() {
+@@ -216,148 +329,25 @@ function NotificationsGroup() {
  }
  
  /**
@@ -11622,7 +11834,7 @@ index 1253d58..bf90f57 100644
  
  /**
   * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
-@@ -367,6 +355,7 @@ function AppAboutGroup() {
+@@ -367,6 +357,7 @@ function AppAboutGroup() {
  function DeveloperSection() {
    const t = useT();
    const developer = studioHost?.developer;
@@ -11630,7 +11842,7 @@ index 1253d58..bf90f57 100644
    const [prefs, setPrefs] = React.useState<HostDeveloper | null>(null);
    React.useEffect(() => {
      if (!developer) return undefined;
-@@ -380,6 +369,9 @@ function DeveloperSection() {
+@@ -380,6 +371,9 @@ function DeveloperSection() {
    return (
      <SettingsPage note={t('settings.developer.intro')}>
        <DiagnosticsGroup />
@@ -13080,7 +13292,7 @@ index fefa2d7..ab73cd3 100644
    news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
    examples: () => call<{ examples: Example[] }>('examples').then((r) => (seen.examples = r.examples), () => seen.examples ?? []),
 diff --git a/packages/openfilm/studio/ui/src/lib/providers.ts b/packages/openfilm/studio/ui/src/lib/providers.ts
-index 1c8899b..146ce5d 100644
+index 1c8899b..65e7f22 100644
 --- a/packages/openfilm/studio/ui/src/lib/providers.ts
 +++ b/packages/openfilm/studio/ui/src/lib/providers.ts
 @@ -55,8 +55,13 @@ export interface OwnProvider {
@@ -13097,16 +13309,24 @@ index 1c8899b..146ce5d 100644
  /** Another account signed in here: `id` names it for switching to or signing out of it; `account`, its email. */
  export interface OtherAccount {
    id: string;
-@@ -235,7 +240,7 @@ const invalidate = () => { revision++; refresh(); };
- const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+@@ -230,12 +235,13 @@ let stopAgents: (() => void) | undefined;
+ const subscribers = new Set<() => void>();
+ const current = () => snapshot;
+ const announce = () => channel?.postMessage('changed');
+-const refresh = () => { void readProviders().catch(() => {}); };
++const visibleSurface = () => document.visibilityState !== 'hidden' && (window as Window & { __no996SurfaceVisible?: boolean }).__no996SurfaceVisible !== false;
++const refresh = () => { if (visibleSurface()) void readProviders().catch(() => {}); };
+ const invalidate = () => { revision++; refresh(); };
+-const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
++const refreshVisible = () => { followSignIn(); refresh(); };
  
  function followSignIn() {
 -  if (subscribers.size && snapshot?.signingIn?.provider) {
-+  if (subscribers.size && (snapshot?.signingIn?.provider || snapshot?.providers.some(p => p.id === 'no996' && p.no996VoiceStatus === 'checking'))) {
++  if (subscribers.size && visibleSurface() && (snapshot?.signingIn?.provider || snapshot?.providers.some(p => p.id === 'no996' && p.no996VoiceStatus === 'checking'))) {
      poll ??= window.setInterval(refresh, 2000);
    } else if (poll !== undefined) {
      window.clearInterval(poll);
-@@ -267,10 +272,10 @@ function publish(next: ProvidersState) {
+@@ -267,10 +273,10 @@ function publish(next: ProvidersState) {
    if (finished) announce();
  }
  
@@ -13119,23 +13339,25 @@ index 1c8899b..146ce5d 100644
      // A read started before a successful change must not put its older state back.
      if (started === revision) publish(next);
    }).finally(() => { if (reading?.result === result) reading = null; });
-@@ -283,6 +288,7 @@ function subscribe(notify: () => void) {
+@@ -283,6 +289,8 @@ function subscribe(notify: () => void) {
    if (subscribers.size === 1) {
      window.addEventListener('focus', refresh);
      document.addEventListener('visibilitychange', refreshVisible);
++    window.addEventListener('no996:surface-visible', refreshVisible);
 +    window.addEventListener('no996-auth-changed', invalidate);
      try {
        channel = new BroadcastChannel('openfilm.providers');
        channel.onmessage = invalidate;
-@@ -304,6 +310,7 @@ function subscribe(notify: () => void) {
+@@ -304,6 +312,8 @@ function subscribe(notify: () => void) {
      followSignIn();
      window.removeEventListener('focus', refresh);
      document.removeEventListener('visibilitychange', refreshVisible);
++    window.removeEventListener('no996:surface-visible', refreshVisible);
 +    window.removeEventListener('no996-auth-changed', invalidate);
      channel?.close();
      channel = undefined;
      stopAgents?.();
-@@ -333,7 +340,7 @@ export interface ProvidersHook {
+@@ -333,7 +343,7 @@ export interface ProvidersHook {
    /** sign out of another account and report whether it succeeded */
    signOutAccount: (id: string, account: string) => Promise<boolean>;
    /** who makes that kind of media: a provider id with its model, or '' (none) */
@@ -13144,7 +13366,7 @@ index 1c8899b..146ce5d 100644
    /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
    chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
    /** the library searched by meaning at OpenFilm's service, or by its words alone */
-@@ -341,7 +348,7 @@ export interface ProvidersHook {
+@@ -341,7 +351,7 @@ export interface ProvidersHook {
    /** the agent, model and thinking that translate; null: the agent the chat is on */
    setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
    /** the state asked again (what Local services makes changed) */
@@ -13153,7 +13375,35 @@ index 1c8899b..146ce5d 100644
    /** one of the person's own services added (id null) or changed; resolves whether it was kept */
    saveService: (id: string | null, fields: OwnServiceFields) => Promise<boolean>;
    removeService: (id: string) => Promise<void>;
-@@ -412,16 +419,17 @@ export function useProviders(): ProvidersHook {
+@@ -362,11 +372,26 @@ export const providerIcon = (id: string): string | undefined => snapshot?.provid
+ /** A service's website as people know it: its plugin's, else Studio's own for OpenFilm. */
+ export const siteOf = (p: Pick<OwnProvider, 'id' | 'site'>): string | undefined => p.site ?? PROVIDER_SITES[p.id];
+ 
++/** No996 model menus use a display projection; saved credentials, choices and upstream ids are untouched. */
++export function workbenchProviders(state: ProvidersState | null): ProvidersState | null {
++  if (!state) return state;
++  const official = 'openfilm';
++  const catalog = Object.fromEntries(Object.entries(state.catalog ?? {}).map(([verb, models]) => [verb, models.flatMap(model => {
++    const ways = model.ways.filter(way => way.via !== official);
++    return ways.length ? [{ ...model, ways }] : [];
++  })]));
++  const defaults = Object.fromEntries(Object.entries(state.defaults ?? {}).map(([verb, model]) => [verb, model && 'via' in model && model.via === official ? null : model]));
++  return { ...state, providers: state.providers.filter(provider => provider.id !== official), catalog, defaults };
++}
++
+ /** The shared providers, with errors and changes in progress local to the control using them. */
+ export function useProviders(): ProvidersHook {
+   const shared = React.useSyncExternalStore(subscribe, current, current);
+   const language = useLanguage();
+-  const state = React.useMemo(() => shared && { ...shared, providers: shared.providers.map((p) => ({ ...p, name: providerName(p, language) })) }, [shared, language]);
++  const state = React.useMemo(() => {
++    const visible = studioHost?.no996 ? workbenchProviders(shared) : shared;
++    return visible && { ...visible, providers: visible.providers.map(p => ({ ...p, name: providerName(p, language) })) };
++  }, [shared, language]);
+   const [problem, setProblem] = React.useState<string | null>(null);
+   const [problemFor, setProblemFor] = React.useState<string | null>(null);
+   const [busy, setBusy] = React.useState<string | null>(null);
+@@ -412,16 +437,17 @@ export function useProviders(): ProvidersHook {
      switchAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}/use`, { method: 'POST' }),
      signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
      cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
@@ -13568,7 +13818,7 @@ index 4470593..d5fd60e 100644
      };
      if (!restoringHost.current) { mirror(); return; }
 diff --git a/packages/openfilm/studio/ui/src/shell/project-read.ts b/packages/openfilm/studio/ui/src/shell/project-read.ts
-index 206b4ab..cbc5fc6 100644
+index 206b4ab..f708c14 100644
 --- a/packages/openfilm/studio/ui/src/shell/project-read.ts
 +++ b/packages/openfilm/studio/ui/src/shell/project-read.ts
 @@ -18,6 +18,7 @@ export function useProjectRead(projectId: string) {
@@ -13579,7 +13829,7 @@ index 206b4ab..cbc5fc6 100644
  
    /** List the project's files again. */
    const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);
-@@ -32,26 +33,44 @@ export function useProjectRead(projectId: string) {
+@@ -32,33 +33,51 @@ export function useProjectRead(projectId: string) {
      setFailure(null);
    }, []);
  
@@ -13631,8 +13881,10 @@ index 206b4ab..cbc5fc6 100644
        void listFiles();
        /* a page's picture depends on the files it loads (its styles, code, pictures): its thumbnails are asked again
           (the server answers an unchanged one in a word) */
-@@ -60,5 +79,5 @@ export function useProjectRead(projectId: string) {
-     return () => { live = false; stop(); };
+       setFilesTick((n) => n + 1);
+     });
+-    return () => { live = false; stop(); };
++    return stop;
    }, [projectId, listFiles]);
  
 -  return { loaded, setLoaded, failure, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };

@@ -19,6 +19,8 @@ export const NO996_SETTINGS_CSS = `
 [data-no996-settings="icon"] { flex: none; }
 
 /* Account bar */
+[data-no996-settings="account-logo"] { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--no996-radius-lg); background: var(--dsw-alias-settings-card-fill); border: 1px solid var(--dsw-alias-settings-card-stroke); }
+[data-no996-settings="account-logo"][data-no996-account-logo="signed-out"] svg { filter: grayscale(1); }
 [data-no996-settings="account-bar"] { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--dsw-alias-settings-card-fill); border: 1px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--no996-radius-lg); }
 [data-no996-settings="avatar"] { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; border-radius: 999px; font-size: 15px; font-weight: 700; color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, transparent); }
 [data-no996-settings="account-main"] { flex: 1; min-width: 0; }

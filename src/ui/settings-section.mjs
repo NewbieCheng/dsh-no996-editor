@@ -16,6 +16,7 @@
 // - exactly one slot registration (`settings.section`); the row icon comes from
 //   the bundle `icon` field.
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from '../studio/focus-layout.mjs';
+import { getStudioBackground, setStudioBackground, subscribeStudioBackground } from '../studio/background-policy.mjs';
 
 import { areaBus } from '../host/area-bus.mjs';
 import { createCapabilityControls } from './capability-controls.mjs';
@@ -28,13 +29,13 @@ import { createSelectControls } from './settings/select.mjs';
 
 export { NO996_SETTINGS_CSS };
 
-export function createNo996SettingsSection(React) {
+export function createNo996SettingsSection(React, BrandMark) {
   const h = React.createElement;
   const S = 'data-no996-settings';
   const kit = createSettingsKit(React);
   const {
     Card, Row, Badge, Btn, Switch, Tabs, Disclosure, Progress, EmptyState,
-    Avatar, Field, Input, Textarea, Icon, Notice, Segmented,
+    Field, Input, Textarea, Icon, Notice, Segmented,
   } = kit;
   const { Select } = createSelectControls(React, { Icon });
   const CreditChip = createCreditChip(React, { Icon });
@@ -67,6 +68,8 @@ export function createNo996SettingsSection(React) {
 
   return function No996SettingsSection() {
     const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+    const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
+    const [confirmRelease, setConfirmRelease] = React.useState(false);
     // Keep `data` as the first useState call: the node test harness feeds the
     // environment fixture through the first state slot.
     const [data, setData] = React.useState(null);
@@ -133,6 +136,7 @@ export function createNo996SettingsSection(React) {
       setMessage('');
       try {
         await postAuth({ action: 'login', account: String(account).trim(), password: String(password), captchaId, captchaCode });
+        window.dispatchEvent(new Event('no996:host-auth-changed'));
         await load();
         return true;
       } catch (fail) {
@@ -148,6 +152,7 @@ export function createNo996SettingsSection(React) {
       setMessage('');
       try {
         await postAuth({ action: 'logout' });
+        window.dispatchEvent(new Event('no996:host-auth-changed'));
         await load();
       } catch (fail) {
         setMessage(String(fail?.message ?? fail));
@@ -192,7 +197,7 @@ export function createNo996SettingsSection(React) {
 
     return h('div', { [S]: 'root' },
       h('header', { [S]: 'account-bar' },
-        h(Avatar, { name: formal ? accountName : '不' }),
+        BrandMark ? h('span', { [S]: 'account-logo', 'data-no996-account-logo': formal ? 'signed-in' : 'signed-out', 'aria-hidden': true }, h(BrandMark, { size: 26 })) : null,
         h('div', { [S]: 'account-main' },
           h('div', { [S]: 'account-name' }, accountName,
             h(Badge, { tone: formal ? 'success' : 'idle' }, formal ? '已登录' : auth?.guest ? '游客' : '未登录')),
@@ -272,6 +277,13 @@ export function createNo996SettingsSection(React) {
           badge: h(Badge, { tone: 'brand' }, presentation === 'focus' ? '沉浸模式' : '嵌入模式'),
           detail: '切换后立即生效，可在工作时随时改回。',
         }),
+        h(Row, {
+          label: '切出剪辑台后保留页面',
+          detail: background === 'keep' ? '保留剪辑页面和草稿，在后台停止状态轮询；返回时重新检查服务。' : '离开时关闭剪辑页面，返回重新连接。离开前请保存编辑和聊天草稿。',
+        }, h(Switch, { checked: background === 'keep', label: '切出剪辑台后保留页面', onChange: value => { if (value) { setConfirmRelease(false); setStudioBackground('keep'); } else setConfirmRelease(true); } })),
+        confirmRelease && background === 'keep' ? h(Row, { label: '关闭后台保留？', detail: '若剪辑台已在后台，确认后立即关闭它。请先保存未保存的编辑和聊天草稿。' },
+          h(Btn, { onClick: () => setConfirmRelease(false) }, '取消'),
+          h(Btn, { variant: 'primary', onClick: () => { setConfirmRelease(false); setStudioBackground('release'); } }, '确认关闭')) : null,
       )),
 
       panel('tools', h(React.Fragment, null,

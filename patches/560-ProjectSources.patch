@@ -1,0 +1,92 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectSources.tsx b/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
+index c8aa0d1..2e53963 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectSources.tsx
+@@ -93,7 +93,7 @@ export function FolderBrowserDialog({
+   onPick,
+   onClose,
+ }: {
+-  mode: 'open' | 'locate';
++  mode: 'open' | 'existing' | 'locate';
+   title: string;
+   subtitle?: string;
+   /** `start`: the person chose to start a film in a folder without one */
+@@ -144,8 +144,9 @@ export function FolderBrowserDialog({
+   const action = mode === 'locate'
+     /* a typed path the browser cannot show (outside the home folder) is still used: the server checks it */
+     ? { label: t('projects.browse.useFolder'), disabled: here ? !here.project : !typed.trim(), start: false }
+-    : here && !here.project ? { label: t('projects.browse.startHere'), disabled: atHome, start: true } : { label: t('projects.browse.open'), disabled: !typed.trim() || atHome, start: false };
+-  const status = !here || atHome ? null : here.project ? t('projects.browse.isProject') : mode === 'locate' ? t('projects.browse.locateNotProject') : t('projects.browse.notProject');
++    : here && !here.project && mode === 'open' ? { label: t('projects.browse.startHere'), disabled: atHome, start: true }
++      : { label: t('projects.browse.open'), disabled: !typed.trim() || atHome || (mode === 'existing' && Boolean(here && !here.project)), start: false };
++  const status = !here || atHome ? null : here.project ? t('projects.browse.isProject') : mode !== 'open' ? t('projects.browse.locateNotProject') : t('projects.browse.notProject');
+   const place = (id: string) => t(`projects.browse.place.${id}`);
+   const lastName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+   const side = (active: boolean) => `flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
+@@ -318,9 +319,13 @@ export function GitHubDialog({
+   title,
+   onDone,
+   onClose,
++  embedded = false,
++  onBusyChange,
+ }: {
+   url?: string;
+   start?: boolean;
++  embedded?: boolean;
++  onBusyChange?: (busy: boolean) => void;
+   /** what is being got, when it is known (an example's title) */
+   title?: string;
+   onDone: (projectId: string) => void;
+@@ -337,6 +342,7 @@ export function GitHubDialog({
+   /* which fetch is the current one: a cancelled one's late answers are let go */
+   const run = React.useRef(0);
+   const running = starting || job?.state === 'running';
++  React.useLayoutEffect(() => { onBusyChange?.(running); return () => onBusyChange?.(false); }, [running, onBusyChange]);
+ 
+   const say = React.useCallback((code: string | null | undefined, message: string) => {
+     const key = fetchErrorKey(code);
+@@ -398,10 +404,7 @@ export function GitHubDialog({
+ 
+   const ready = looksLikeRepoUrl(url) && !running;
+   const failed = error ? <p role="alert" className="text-[12.5px] leading-snug text-[var(--err)]">{error}</p> : null;
+-  return (
+-    <SourceDialog label={title ?? t('projects.fetch.title')} width={520} onClose={close} closeOnOutside={!running}>
+-      <DialogHead title={title ?? t('projects.fetch.title')} onClose={close} />
+-      {example ? (
++  const content = example ? (
+         <div className="px-5 pb-5">
+           {error ? failed : <FetchProgress job={job} />}
+           <div className="mt-4 flex justify-end gap-2">
+@@ -417,12 +420,13 @@ export function GitHubDialog({
+         </div>
+       ) : (
+         <form
+-          className="px-5 pb-5"
++          className={embedded ? 'grid min-w-0 gap-2' : 'px-5 pb-5'}
+           onSubmit={(event) => { event.preventDefault(); if (ready) void get(url.trim()); }}
+         >
+           <label className="block text-[12px] font-medium text-[var(--text-muted)]" htmlFor="openfilm-fetch-url">{t('projects.fetch.urlLabel')}</label>
+-          <div className="mt-1.5 flex items-center gap-2">
+-            <div className="relative min-w-0 flex-1">
++          <div className={embedded ? 'mt-1 flex flex-wrap items-center justify-end gap-2' : 'mt-1.5 flex items-center gap-2'}>
++            <div className={`relative min-w-0 flex-1 ${embedded ? 'basis-48' : ''}`}>
++
+               <Github size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
+               <input
+                 id="openfilm-fetch-url"
+@@ -452,9 +456,12 @@ export function GitHubDialog({
+           ) : null}
+           {failed ? <div className="mt-3">{failed}</div> : null}
+         </form>
+-      )}
+-    </SourceDialog>
+-  );
++      );
++  if (embedded) return content;
++  return <SourceDialog label={title ?? t('projects.fetch.title')} width={520} onClose={close} closeOnOutside={!running}>
++    <DialogHead title={title ?? t('projects.fetch.title')} onClose={close} />
++    {content}
++  </SourceDialog>;
+ }
+ 
+ /**

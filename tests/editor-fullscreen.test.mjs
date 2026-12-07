@@ -137,7 +137,7 @@ test('project rename persists a display title and never forwards a folder rename
   assert.ok(upstream.every(([method]) => method === 'GET'));
 });
 
-test('missing media probes keep the 404, report once per project, and leave the global banner for other failures', async (t) => {
+test('missing media probes keep the 404 and report once per project; background 503 is logged', async (t) => {
   const studio = await boot();
   t.after(() => studio.close());
   const page = await get(studio.origin, '/');
@@ -172,7 +172,8 @@ test('missing media probes keep the 404, report once per project, and leave the 
   await sandbox.fetch(probe + 'broken.jpg');
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(reported.map(entry => entry.code), ['MEDIA_PROBE_MISSING', 'MEDIA_PROBE_MISSING', 'HTTP_404', 'HTTP_503']);
-  assert.deepEqual(bannerChecks, ['no996-diag', 'no996-diag']);
+  assert.deepEqual(bannerChecks, []);
+  assert.equal(reported.at(-1).layer, 'media');
 });
 
 test('missing waveform 404s offer recovery for the active project without sending or replacing a draft', async (t) => {
@@ -240,8 +241,8 @@ test('missing waveform 404s offer recovery for the active project without sendin
   await waitUntil(() => copied.length === 1);
   assert.equal(drafts.length, 1, 'the existing draft is not overwritten');
   await sandbox.fetch(wave + 'unknown');
-  await waitUntil(() => banners.length === 1);
-  assert.equal(entries.at(-1).code, 'HTTP_404');
+  await waitUntil(() => entries.at(-1)?.code === 'HTTP_404');
+  assert.equal(banners.length, 0);
   status = 200;
   await sandbox.fetch(first);
   await sandbox.fetch(second);

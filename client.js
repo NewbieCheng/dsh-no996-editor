@@ -15,7 +15,7 @@
     let sidebarMounted = false;
     let area = "workspaces";
     let useStudioSidebar = false;
-    let command = null;
+    let command2 = null;
     let points = null;
     function emit(event) {
       for (const listener of [...listeners]) {
@@ -75,13 +75,13 @@
       command(action, projectId2) {
         const scoped = ["new-chat", "archived", "reveal", "unlist"].includes(action);
         if (scoped ? !normalizeProjectId(projectId2) : projectId2 !== void 0 || !["projects", "library", "search", "new-project", "account", "diagnostics", "reload", "settings"].includes(action)) return false;
-        command = { type: "command", action, ...scoped ? { projectId: projectId2 } : {} };
-        emit(command);
+        command2 = { type: "command", action, ...scoped ? { projectId: projectId2 } : {} };
+        emit(command2);
         return true;
       },
-      pendingCommand: () => command,
+      pendingCommand: () => command2,
       clearCommand(delivered) {
-        if (command === delivered) command = null;
+        if (command2 === delivered) command2 = null;
       },
       pendingTarget: () => pending,
       acknowledge({ requestId, projectId: project, sessionId, status } = {}) {
@@ -114,8 +114,11 @@
     }
   }
   var CODES = /* @__PURE__ */ new Set(["PANEL_BOOTSTRAP_FAILED", "IFRAME_SILENT_TIMEOUT", "RESTART_REQUIRED", "VERSION_INCOMPATIBLE", "OFFICIAL_SHELL_UNAVAILABLE", "STUDIO_START", "STUDIO_CLOSE", "STUDIO_DEPENDENCY", "STUDIO_PROXY_LISTEN_FAILED", "STUDIO_DISPOSED", "DSH_ORIGIN_REJECTED", "DSH_SESSION_REQUIRED", "DSH_BROWSER_REQUIRED"]);
+  function safeStudioFailureCode(code) {
+    return CODES.has(code) ? code : "PANEL_BOOTSTRAP_FAILED";
+  }
   function studioFailureSummary({ code, httpStatus, traceId, at = /* @__PURE__ */ new Date(), attempt = 0 } = {}) {
-    const safeCode = CODES.has(code) ? code : "PANEL_BOOTSTRAP_FAILED";
+    const safeCode = safeStudioFailureCode(code);
     const stage = safeCode === "IFRAME_SILENT_TIMEOUT" ? "shell-boot" : "host-bootstrap";
     return [
       "No996 Studio \xB7 Startup diagnostic",
@@ -126,6 +129,169 @@
       safeCode === "STUDIO_PROXY_LISTEN_FAILED" && /^bind-[0-9a-f]{8}$/.test(traceId || "") ? `Trace: ${traceId}` : "",
       `Attempt: ${Number.isSafeInteger(attempt) && attempt >= 0 ? attempt + 1 : 1}`
     ].filter(Boolean).join("\n");
+  }
+
+  // src/studio/studio-status-views.mjs
+  var LOG_ID = "no996-failure-log";
+  function createStudioStatusViews(React) {
+    const h = React.createElement;
+    const svg = (props, ...children) => h("svg", {
+      width: 16,
+      height: 16,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 2,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": true,
+      ...props
+    }, ...children);
+    const icons2 = {
+      warn: () => svg(null, h("circle", { cx: 12, cy: 12, r: 10 }), h("line", { x1: 12, y1: 8, x2: 12, y2: 12 }), h("line", { x1: 12, y1: 16, x2: 12.01, y2: 16 })),
+      retry: () => svg(null, h("path", { d: "M21.5 2v6h-6" }), h("path", { d: "M21.34 15.57a10 10 0 1 1-.92-10.39l5.42-5.42" })),
+      contact: () => svg(null, h("path", { d: "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" })),
+      copy: () => svg(null, h("rect", { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })),
+      chevron: () => svg({ width: 12, height: 12 }, h("polyline", { points: "9 18 15 12 9 6" })),
+      mark: () => svg({ width: 44, height: 44 }, h("rect", { x: 2, y: 4, width: 20, height: 16, rx: 4 }), h("path", { d: "M10 9l5 3-5 3V9z", fill: "currentColor", stroke: "none" }))
+    };
+    function renderLoading({ t, brandIcon, recover, recoverLabel, preset }) {
+      return h(
+        "div",
+        { className: "n996s-stage", role: "status", "data-no996-status": "loading" },
+        h(
+          "div",
+          { className: "n996s-loading" },
+          h(
+            "div",
+            { className: "n996s-loader-wrap", "aria-hidden": true },
+            h("div", { className: "n996s-loader-box" }, brandIcon ?? icons2.mark())
+          ),
+          h("h1", { className: "n996s-loading-title" }, t("studioLoading")),
+          h("p", { className: "n996s-loading-sub" }, t("studioLoadingDesc")),
+          h("div", { className: "n996s-progress", "aria-hidden": true }, h("span", null)),
+          h("p", { className: "n996s-loading-status" }, t("studioLoadingHint")),
+          typeof recover === "function" ? h("button", { type: "button", className: "n996s-recover", onClick: recover }, recoverLabel) : null,
+          preset && !preset.ok ? h("p", { className: "n996s-preset" }, `${t("presetMissing")} ${String(preset.detail || "").slice(0, 120)}`) : null
+        )
+      );
+    }
+    function renderFailure({
+      t,
+      code = "PANEL_BOOTSTRAP_FAILED",
+      httpStatus,
+      traceId,
+      attempt = 0,
+      onRetry,
+      recover,
+      recoverLabel,
+      copyStatus = "",
+      showLog = false,
+      onCopySummary,
+      onToggleLog
+    }) {
+      const safeCode = safeStudioFailureCode(code);
+      const summary = studioFailureSummary({ code: safeCode, httpStatus, traceId, attempt });
+      const descKey = safeCode === "IFRAME_SILENT_TIMEOUT" ? "studioSilentHint" : safeCode === "OFFICIAL_SHELL_UNAVAILABLE" ? "studioShellMismatch" : safeCode === "RESTART_REQUIRED" ? "studioRestartHint" : "studioErrorDesc";
+      return h(
+        "div",
+        { className: "n996s-stage", "data-no996-status": "failure" },
+        h(
+          "section",
+          { className: "n996s-card", "aria-labelledby": `${LOG_ID}-title` },
+          h(
+            "span",
+            { className: "n996s-badge" },
+            icons2.warn(),
+            `${t("studioStatusFailed")}${Number.isInteger(httpStatus) ? ` \xB7 HTTP ${httpStatus}` : ""}`
+          ),
+          h("h2", { id: `${LOG_ID}-title`, className: "n996s-title", role: "alert" }, t("studioErrorTitle")),
+          h("p", { className: "n996s-sub" }, t(descKey)),
+          h(
+            "ol",
+            { className: "n996s-steps" },
+            [t("studioStep1"), t("studioStep2"), t("studioStep3")].map((line, index) => h(
+              "li",
+              { key: index, className: "n996s-step" },
+              h("span", { className: "n996s-step-num", "aria-hidden": true }, String(index + 1)),
+              h("span", null, line)
+            ))
+          ),
+          h(
+            "div",
+            { className: "n996s-actions" },
+            h(
+              "button",
+              { type: "button", className: "n996s-btn n996s-btn--primary", onClick: onRetry },
+              icons2.retry(),
+              t("studioRetry")
+            ),
+            h(
+              "button",
+              { type: "button", className: "n996s-btn n996s-btn--secondary", onClick: () => onCopySummary?.(summary) },
+              icons2.copy(),
+              t("studioCopyDiagnostic")
+            ),
+            h(
+              "a",
+              { className: "n996s-btn n996s-btn--tertiary", href: "https://github.com/NewbieCheng/dsh-no996-editor/issues", target: "_blank", rel: "noreferrer" },
+              icons2.contact(),
+              t("studioContact")
+            )
+          ),
+          typeof recover === "function" ? h("button", { type: "button", className: "n996s-recover", onClick: recover }, recoverLabel) : null,
+          h("div", { className: "n996s-copied", role: "status", "aria-live": "polite" }, copyStatus ? t(copyStatus) : ""),
+          h(
+            "div",
+            { className: "n996s-disclosure" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "n996s-toggle",
+                "aria-expanded": showLog,
+                "aria-controls": LOG_ID,
+                onClick: onToggleLog
+              },
+              icons2.chevron(),
+              t(showLog ? "studioFailureDetailsHide" : "studioFailureDetails")
+            ),
+            h(
+              "div",
+              { id: LOG_ID, className: "n996s-log", "data-open": showLog ? "" : void 0, "aria-hidden": !showLog },
+              h(
+                "div",
+                { className: "n996s-log-clip" },
+                h(
+                  "div",
+                  { className: "n996s-log-card" },
+                  h(
+                    "div",
+                    { className: "n996s-log-head" },
+                    h("span", null, t("studioDiagnosticLog")),
+                    h(
+                      "button",
+                      { type: "button", className: "n996s-log-copy", onClick: () => onCopySummary?.(summary) },
+                      icons2.copy(),
+                      t("studioCopyDiagnostic")
+                    )
+                  ),
+                  h("pre", { className: "n996s-pre" }, summary),
+                  h("div", { className: "n996s-log-foot" }, t("studioContactHint"))
+                )
+              )
+            )
+          ),
+          h(
+            "footer",
+            { className: "n996s-card-footer" },
+            h("span", null, `${t("studioErrorCode")}: ${Number.isInteger(httpStatus) ? `HTTP ${httpStatus}` : safeCode}`),
+            h("span", { className: "n996s-brand" }, t("studioFooter"))
+          )
+        )
+      );
+    }
+    return { renderLoading, renderFailure };
   }
 
   // src/studio/focus-layout.mjs
@@ -448,7 +614,10 @@
   // src/studio/studio-panel.mjs
   function createStudioPanel(React) {
     const h = React.createElement;
-    return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon, openDiagnostics }) {
+    const { renderLoading, renderFailure } = createStudioStatusViews(React);
+    return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon, openDiagnostics, visible = true }) {
+      const visibleRef = React.useRef(visible);
+      visibleRef.current = visible;
       const HOST_HTTP = typeof window !== "undefined" && /^https?:$/.test(window.location.protocol);
       const [state, setState] = React.useState({ status: "idle" });
       const [attempt, setAttempt] = React.useState(0);
@@ -515,8 +684,8 @@
         setState({ status: "loading" });
         heardRef.current = false;
         const attemptOnce = (retries) => Promise.resolve().then(() => startStudio(controller.signal)).catch(async (error) => {
-          const transient = /HTTP (404|503)\b/.test(String(error?.message || error));
-          if (transient && retries > 0 && !controller.signal.aborted) {
+          const transient2 = /HTTP (404|503)\b/.test(String(error?.message || error));
+          if (transient2 && retries > 0 && !controller.signal.aborted) {
             await new Promise((resolve) => setTimeout(resolve, 1500));
             if (controller.signal.aborted) throw error;
             return attemptOnce(retries - 1);
@@ -597,11 +766,11 @@
           sidebarHandoff.update({ ...areaBus.sidebar(), embedded: getStudioPresentation() === "embedded" });
         };
         const deliverCommand = () => {
-          const command = areaBus.pendingCommand();
-          if (!chromeReady || !command || !iframeRef.current?.contentWindow) return;
-          const { action, projectId: projectId2 } = command;
+          const command2 = areaBus.pendingCommand();
+          if (!chromeReady || !command2 || !iframeRef.current?.contentWindow) return;
+          const { action, projectId: projectId2 } = command2;
           postChrome({ type: "no996-openfilm:chrome-command", action, ...projectId2 ? { projectId: projectId2 } : {} });
-          areaBus.clearCommand(command);
+          areaBus.clearCommand(command2);
         };
         const stopPresentation = subscribeStudioPresentation(() => {
           postPresentation();
@@ -621,11 +790,12 @@
           }
           if (data?.version === 1) {
             if (data.type === "no996-openfilm:open-diagnostics") {
-              if (typeof document === "undefined" || document.visibilityState !== "hidden") openDiagnostics?.();
+              if (typeof document === "undefined" || document.visibilityState !== "hidden") openDiagnostics?.(data.traceId);
               return;
             }
             if (data.type === "no996-openfilm:chrome-ready") {
               chromeReady = true;
+              postChrome({ type: "no996-openfilm:surface-visible", visible: visibleRef.current });
               postPresentation();
               syncSidebar();
               deliverCommand();
@@ -678,11 +848,14 @@
             if (areaBus.reportProject(data.projectId)) rememberProject(data.projectId);
           }
         };
+        const refreshAccount = () => postChrome({ type: "no996-openfilm:account-changed" });
+        window.addEventListener("no996:host-auth-changed", refreshAccount);
         window.addEventListener("message", receive);
         return () => {
           clearTimeout(timer);
           watchNavigationRef.current = null;
           window.removeEventListener("message", receive);
+          window.removeEventListener("no996:host-auth-changed", refreshAccount);
           stopPresentation();
           themeObserver?.disconnect();
           mediaTheme?.removeEventListener?.("change", postPresentation);
@@ -786,7 +959,12 @@
         };
       }, [state.status, state.url, state.sessionExpiresIn]);
       React.useEffect(() => {
-        if (!HOST_HTTP || state.status !== "ready") return void 0;
+        if (state.status !== "ready" || !state.url) return;
+        const origin = new URL(state.url).origin;
+        iframeRef.current?.contentWindow?.postMessage({ type: "no996-openfilm:surface-visible", version: 1, visible }, origin);
+      }, [visible, state.status, state.url]);
+      React.useEffect(() => {
+        if (!visible || !HOST_HTTP || state.status !== "ready") return void 0;
         let live = true;
         let misses = 0;
         let backoffMs = 2e3;
@@ -824,13 +1002,15 @@
           live = false;
           clearInterval(timer);
           clearTimeout(retryTimer);
+          if (retryTimer) autoRetriedRef.current = false;
         };
-      }, [state.status, attempt]);
+      }, [state.status, attempt, visible]);
       React.useEffect(() => {
         if (!HOST_HTTP || !projectId || state.status !== "ready") {
           setArchive(null);
           return void 0;
         }
+        if (!visible) return void 0;
         let live = true;
         const read = async () => {
           if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -852,7 +1032,7 @@
           live = false;
           clearInterval(timer);
         };
-      }, [projectId, state.status]);
+      }, [projectId, state.status, visible]);
       const changeArchive = async (action) => {
         if (!projectId || archiveBusy) return;
         setArchiveBusy(true);
@@ -872,174 +1052,39 @@
       };
       const [copyStatus, setCopyStatus] = React.useState("");
       const [showLog, setShowLog] = React.useState(false);
-      const failureCard = (code, httpStatus, traceId) => {
-        const summary = studioFailureSummary({ code, httpStatus, traceId, attempt });
-        const descKey = code === "IFRAME_SILENT_TIMEOUT" ? "studioSilentHint" : code === "OFFICIAL_SHELL_UNAVAILABLE" ? "studioShellMismatch" : code === "RESTART_REQUIRED" ? "studioRestartHint" : "studioErrorDesc";
-        const buttonBase = {
-          appearance: "none",
-          cursor: "pointer",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 6,
-          padding: "8px 16px",
-          borderRadius: 6,
-          fontSize: 14,
-          fontWeight: 500,
-          border: "1px solid transparent"
-        };
-        const ghost = { ...buttonBase, color: "var(--dsw-alias-label-secondary)", background: "transparent" };
-        const glyph = (...children) => h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, ...children);
-        const copySummary = async () => {
-          try {
-            await navigator.clipboard.writeText(summary);
-            setCopyStatus("studioCopied");
-          } catch {
-            setCopyStatus("studioCopyFallback");
-          }
-        };
-        return h(
-          "div",
-          { style: { display: "flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: "100%", padding: "clamp(16px, 4vh, 40px)", boxSizing: "border-box" } },
-          h(
-            "section",
-            {
-              style: {
-                width: "100%",
-                maxWidth: 480,
-                margin: "0 auto",
-                padding: 24,
-                boxSizing: "border-box",
-                background: "var(--dsw-alias-bg-base)",
-                border: "1px solid var(--dsw-alias-border-l1)",
-                borderRadius: 8,
-                color: "var(--dsw-alias-label-primary)",
-                boxShadow: "0 4px 6px -1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent), 0 2px 4px -1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent)"
-              }
-            },
-            h(
-              "div",
-              { style: { display: "flex", alignItems: "flex-start", gap: 14, marginBottom: 16 } },
-              h(
-                "span",
-                { "aria-hidden": true, style: { width: 40, height: 40, flexShrink: 0, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--dsw-alias-bg-base))", color: "var(--dsw-alias-state-warn-primary)" } },
-                h(
-                  "svg",
-                  { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-                  h("circle", { cx: 12, cy: 12, r: 10 }),
-                  h("line", { x1: 12, y1: 8, x2: 12, y2: 12 }),
-                  h("line", { x1: 12, y1: 16, x2: 12.01, y2: 16 })
-                )
-              ),
-              h(
-                "div",
-                { style: { flexGrow: 1, minWidth: 0 } },
-                h("span", { style: { display: "block", marginBottom: 4, fontSize: 12, fontWeight: 600, letterSpacing: ".5px", color: "var(--dsw-alias-state-warn-primary)" } }, `${t("studioStatusFailed")}${Number.isInteger(httpStatus) ? ` \xB7 HTTP ${httpStatus}` : ""}`),
-                h("h2", { role: "alert", style: { margin: "0 0 8px", fontSize: 18, lineHeight: 1.4, fontWeight: 600 } }, t("studioErrorTitle")),
-                h("p", { style: { margin: 0, fontSize: 14, lineHeight: 1.6, color: "var(--dsw-alias-label-secondary)" } }, t(descKey))
-              )
-            ),
-            h(
-              "ol",
-              { style: { margin: "16px 0", paddingLeft: 20, fontSize: 14, lineHeight: 1.6, color: "var(--dsw-alias-label-primary)" } },
-              h("li", { style: { marginBottom: 4 } }, t("studioStep1")),
-              h("li", { style: { marginBottom: 4 } }, t("studioStep2")),
-              h("li", { style: { marginBottom: 0 } }, t("studioStep3"))
-            ),
-            h(
-              "div",
-              { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, marginTop: 20 } },
-              h(
-                "button",
-                { type: "button", onClick: () => {
-                  setCopyStatus("");
-                  retry();
-                }, style: { ...buttonBase, color: "var(--dsw-alias-label-primary)", background: "color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)", border: "1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent)" } },
-                glyph(h("path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }), h("path", { d: "M3 3v5h5" })),
-                t("studioRetry")
-              ),
-              h(
-                "button",
-                { type: "button", onClick: () => void copySummary(), style: ghost },
-                glyph(h("rect", { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })),
-                t("studioCopyDiagnostic")
-              ),
-              h(
-                "a",
-                { href: "https://github.com/NewbieCheng/dsh-no996-editor/issues", target: "_blank", rel: "noreferrer", style: { ...ghost, textDecoration: "none" } },
-                glyph(h("path", { d: "M14 3h7v7" }), h("path", { d: "M10 14 21 3" }), h("path", { d: "M21 14v7H3V3h7" })),
-                t("studioContact")
-              )
-            ),
-            recover ? h("button", { type: "button", onClick: recover, style: { ...ghost, marginTop: 12, border: "1px dashed var(--dsw-alias-border-l2)" } }, recoverLabel) : null,
-            h("div", { role: "status", "aria-live": "polite", style: { minHeight: 17, marginTop: 8, fontSize: 11, fontWeight: 600, color: "var(--dsw-alias-state-success-primary)" } }, copyStatus ? t(copyStatus) : ""),
-            h(
-              "div",
-              { style: { marginTop: 12, borderTop: "1px solid var(--dsw-alias-border-l1)", paddingTop: 8 } },
-              h(
-                "button",
-                { type: "button", onClick: () => {
-                  if (openDiagnostics) openDiagnostics();
-                  else setShowLog((value) => !value);
-                }, style: { display: "flex", alignItems: "center", gap: 4, padding: 0, border: 0, background: "transparent", cursor: "pointer", fontSize: 13, color: "var(--dsw-alias-label-secondary)" } },
-                h(
-                  "svg",
-                  { width: 12, height: 12, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, style: { transform: showLog ? "rotate(90deg)" : "none", transition: "transform .2s ease" } },
-                  h("polyline", { points: "9 18 15 12 9 6" })
-                ),
-                t("studioFailureDetails")
-              ),
-              h(
-                "div",
-                { style: { display: showLog ? "block" : "none" } },
-                h("pre", { style: { margin: "16px 0 0", padding: 16, borderRadius: 6, border: "1px solid var(--dsw-alias-border-l1)", background: "var(--dsw-alias-bg-layer-2)", color: "var(--dsw-alias-label-secondary)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace", fontSize: 12, whiteSpace: "pre-wrap", maxHeight: 220, overflow: "auto" } }, summary),
-                h(
-                  "div",
-                  { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 10 } },
-                  h("span", { style: { fontSize: 10, color: "var(--dsw-alias-label-secondary)" } }, t("studioContactHint")),
-                  h(
-                    "button",
-                    { type: "button", onClick: () => void copySummary(), style: { ...ghost, padding: "4px 0", fontSize: 11, fontWeight: 650 } },
-                    glyph(h("rect", { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })),
-                    t("studioCopyDiagnostic")
-                  )
-                )
-              )
-            ),
-            h("div", { style: { marginTop: 10, textAlign: "center", fontSize: 12, color: "var(--dsw-alias-label-secondary)" } }, t("studioFooter"))
-          )
-        );
+      const copyFailureSummary = async (summary) => {
+        try {
+          await navigator.clipboard.writeText(summary);
+          setCopyStatus("studioCopied");
+        } catch {
+          setCopyStatus("studioCopyFallback");
+          setShowLog(true);
+        }
       };
+      const retryFailure = () => {
+        setCopyStatus("");
+        retry();
+      };
+      const toggleFailureLog = () => setShowLog((value) => !value);
       let studio;
       const archived = archive?.available !== false && archive?.archived === true;
       if (state.status === "loading" || state.status === "idle") {
-        const splashCss = "@keyframes no996SplashBreathe{0%,100%{transform:scale(.94);opacity:.86}50%{transform:scale(1.06);opacity:1}}@keyframes no996SplashIndeterminate{0%{transform:translateX(-120%)}100%{transform:translateX(420%)}}";
-        studio = h(
-          "div",
-          { role: "status", style: { display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", minHeight: 320, background: "var(--dsw-alias-bg-base)" } },
-          h("style", {}, splashCss),
-          h(
-            "div",
-            { style: { display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: 24, maxWidth: 420 } },
-            h(
-              "div",
-              { style: { width: 88, height: 88, marginBottom: 27, borderRadius: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "color-mix(in srgb, #f18427 12%, var(--dsw-alias-bg-base))", border: "1px solid color-mix(in srgb, #f18427 28%, transparent)", boxShadow: "0 8px 22px color-mix(in srgb, #f18427 16%, transparent)", animation: "no996SplashBreathe 2.6s ease-in-out infinite", transformOrigin: "center" } },
-              brandIcon ?? null
-            ),
-            h("div", { style: { fontSize: 21, letterSpacing: "-.035em", fontWeight: 720, color: "var(--dsw-alias-label-primary)" } }, t("studioLoading")),
-            h("div", { style: { marginTop: 9, fontSize: 13, color: "var(--dsw-alias-label-secondary)" } }, t("studioLoadingDesc")),
-            h(
-              "div",
-              { "aria-hidden": true, style: { height: 3, width: 220, maxWidth: "70vw", margin: "26px auto 0", borderRadius: 99, overflow: "hidden", background: "color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent)" } },
-              h("div", { style: { display: "block", height: "100%", width: "34%", borderRadius: 99, background: "#f18427", animation: "no996SplashIndeterminate 2.2s ease-in-out infinite" } })
-            ),
-            h("div", { style: { marginTop: 12, fontSize: 11, color: "var(--dsw-alias-label-secondary)" } }, t("studioLoadingHint")),
-            recover ? h("button", { type: "button", onClick: recover, style: { marginTop: 16, appearance: "none", cursor: "pointer", padding: "8px 16px", borderRadius: 10, fontSize: 12, fontWeight: 600, color: "var(--dsw-alias-label-primary)", background: "transparent", border: "1px dashed var(--dsw-alias-border-l2)" } }, recoverLabel) : null,
-            preset && !preset.ok ? h("p", { style: { margin: "12px 0 0", maxWidth: 420, fontSize: 12, lineHeight: 1.6, color: "var(--dsw-alias-label-secondary)" } }, `${t("presetMissing")} ${String(preset.detail || "").slice(0, 120)}`) : null
-          )
-        );
+        studio = renderLoading({ t, brandIcon, recover, recoverLabel, preset });
       } else if (state.status === "error") {
-        studio = failureCard(state.code || "PANEL_BOOTSTRAP_FAILED", state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]), state.traceId);
+        studio = renderFailure({
+          t,
+          attempt,
+          code: state.code || "PANEL_BOOTSTRAP_FAILED",
+          httpStatus: state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]),
+          traceId: state.traceId,
+          onRetry: retryFailure,
+          recover,
+          recoverLabel,
+          copyStatus,
+          showLog,
+          onCopySummary: (summary) => void copyFailureSummary(summary),
+          onToggleLog: toggleFailureLog
+        });
       } else {
         studio = h("iframe", {
           ref: iframeRef,
@@ -1074,7 +1119,18 @@
         {
           style: { position: "absolute", inset: 0, zIndex: 35, padding: 24, overflow: "auto", background: "var(--dsw-alias-bg-base, #18181b)", color: "var(--dsw-alias-label-primary)" }
         },
-        failureCard("IFRAME_SILENT_TIMEOUT")
+        renderFailure({
+          t,
+          attempt,
+          code: "IFRAME_SILENT_TIMEOUT",
+          onRetry: retryFailure,
+          recover,
+          recoverLabel,
+          copyStatus,
+          showLog,
+          onCopySummary: (summary) => void copyFailureSummary(summary),
+          onToggleLog: toggleFailureLog
+        })
       ) : null;
       const banner = archived ? h(
         "div",
@@ -1151,6 +1207,39 @@
       );
     };
   }
+
+  // src/studio/background-policy.mjs
+  var key = "no996.studio.background";
+  var eventName = "no996:studio-background";
+  var transient = "keep";
+  function getStudioBackground() {
+    try {
+      return window.localStorage.getItem(key) === "release" ? "release" : "keep";
+    } catch {
+      return transient;
+    }
+  }
+  function setStudioBackground(value) {
+    if (value !== "keep" && value !== "release") return;
+    transient = value;
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+    }
+    window.dispatchEvent(new Event(eventName));
+  }
+  function subscribeStudioBackground(listener) {
+    const changed = (event) => {
+      if (event.type !== "storage" || event.key === key || event.key === null) listener();
+    };
+    window.addEventListener(eventName, changed);
+    window.addEventListener("storage", changed);
+    return () => {
+      window.removeEventListener(eventName, changed);
+      window.removeEventListener("storage", changed);
+    };
+  }
+  var keepStudioMounted = (shown, visited, policy) => shown || visited && policy === "keep";
 
   // src/ui/capability-controls.mjs
   var ENDPOINT = "/api/no996-openfilm/creation-capabilities";
@@ -1521,6 +1610,8 @@
 [data-no996-settings="icon"] { flex: none; }
 
 /* Account bar */
+[data-no996-settings="account-logo"] { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--no996-radius-lg); background: var(--dsw-alias-settings-card-fill); border: 1px solid var(--dsw-alias-settings-card-stroke); }
+[data-no996-settings="account-logo"][data-no996-account-logo="signed-out"] svg { filter: grayscale(1); }
 [data-no996-settings="account-bar"] { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--dsw-alias-settings-card-fill); border: 1px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--no996-radius-lg); }
 [data-no996-settings="avatar"] { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; border-radius: 999px; font-size: 15px; font-weight: 700; color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, transparent); }
 [data-no996-settings="account-main"] { flex: 1; min-width: 0; }
@@ -1932,7 +2023,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     function Badge({ tone = "idle", children }) {
       return h("span", { [S2]: "badge", [`${S2}-tone`]: tone }, children);
     }
-    function Btn({ variant = "ghost", size = "md", icon, children, ...rest }) {
+    function Btn({ variant = "ghost", size = "md", icon: icon2, children, ...rest }) {
       return h(
         "button",
         {
@@ -1942,18 +2033,18 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           type: "button",
           ...rest
         },
-        icon ? h(Icon, { name: icon }) : null,
+        icon2 ? h(Icon, { name: icon2 }) : null,
         children ? h("span", { [S2]: "btn-label" }, children) : null
       );
     }
-    function IconButton({ icon, label, ...rest }) {
+    function IconButton({ icon: icon2, label, ...rest }) {
       return h("button", {
         [S2]: "icon-btn",
         type: "button",
         "aria-label": label,
         title: label,
         ...rest
-      }, h(Icon, { name: icon }));
+      }, h(Icon, { name: icon2 }));
     }
     function Switch({ checked, onChange, label, disabled }) {
       return h("button", {
@@ -2044,11 +2135,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "aria-valuenow": percent
       }, h("div", { [S2]: "progress-fill", style: { width: `${percent}%` } }));
     }
-    function EmptyState({ icon = "info", title, hint, action }) {
+    function EmptyState({ icon: icon2 = "info", title, hint, action }) {
       return h(
         "div",
         { [S2]: "empty" },
-        h("span", { [S2]: "empty-icon" }, h(Icon, { name: icon, size: 18 })),
+        h("span", { [S2]: "empty-icon" }, h(Icon, { name: icon2, size: 18 })),
         h("div", { [S2]: "empty-title" }, title),
         hint ? h("p", { [S2]: "empty-hint" }, hint) : null,
         action ? h("div", { [S2]: "empty-action" }, action) : null
@@ -2058,7 +2149,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const initial = String(name || "\u4E0D").trim().slice(0, 1).toUpperCase() || "\u4E0D";
       return h("span", { [S2]: "avatar", "aria-hidden": true }, initial);
     }
-    function Modal({ title, subtitle, icon, onClose, children, footer }) {
+    function Modal({ title, subtitle, icon: icon2, onClose, children, footer }) {
       return h(
         "div",
         {
@@ -2073,7 +2164,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           h(
             "header",
             { [S2]: "modal-head" },
-            icon ? h("span", { [S2]: "modal-icon" }, h(Icon, { name: icon, size: 18 })) : null,
+            icon2 ? h("span", { [S2]: "modal-icon" }, h(Icon, { name: icon2, size: 18 })) : null,
             h(
               "div",
               { [S2]: "modal-titles" },
@@ -2162,14 +2253,14 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       bean: "\u8C46\u5B50"
     };
     function captchaHint(prompt, iconTarget) {
-      const icon = ICON_LABEL[iconTarget] || "\u56FE\u6807";
-      if (prompt === "click_largest") return `\u8BF7\u70B9\u51FB\u6700\u5927\u7684${icon}`;
-      if (prompt === "click_smallest") return `\u8BF7\u70B9\u51FB\u6700\u5C0F\u7684${icon}`;
-      if (prompt === "click_second_smallest") return `\u8BF7\u70B9\u51FB\u7B2C\u4E8C\u5C0F\u7684${icon}`;
-      if (prompt === "click_icon") return `\u8BF7\u70B9\u51FB\u56FE\u4E2D\u7684${icon}`;
+      const icon2 = ICON_LABEL[iconTarget] || "\u56FE\u6807";
+      if (prompt === "click_largest") return `\u8BF7\u70B9\u51FB\u6700\u5927\u7684${icon2}`;
+      if (prompt === "click_smallest") return `\u8BF7\u70B9\u51FB\u6700\u5C0F\u7684${icon2}`;
+      if (prompt === "click_second_smallest") return `\u8BF7\u70B9\u51FB\u7B2C\u4E8C\u5C0F\u7684${icon2}`;
+      if (prompt === "click_icon") return `\u8BF7\u70B9\u51FB\u56FE\u4E2D\u7684${icon2}`;
       if (prompt === "click_sequence") return "\u8BF7\u6309\u63D0\u793A\u987A\u5E8F\u70B9\u51FB";
-      if (prompt === "click_size_asc") return `\u8BF7\u6309\u4ECE\u5C0F\u5230\u5927\u70B9\u51FB${icon}`;
-      if (prompt === "click_size_desc") return `\u8BF7\u6309\u4ECE\u5927\u5230\u5C0F\u70B9\u51FB${icon}`;
+      if (prompt === "click_size_asc") return `\u8BF7\u6309\u4ECE\u5C0F\u5230\u5927\u70B9\u51FB${icon2}`;
+      if (prompt === "click_size_desc") return `\u8BF7\u6309\u4ECE\u5927\u5230\u5C0F\u70B9\u51FB${icon2}`;
       return "\u8BF7\u5B8C\u6210\u4EBA\u673A\u9A8C\u8BC1";
     }
     return function LoginDialog({ busy, message, postAuth, onLogin, onClose }) {
@@ -2452,7 +2543,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   }
 
   // src/ui/settings-section.mjs
-  function createNo996SettingsSection(React) {
+  function createNo996SettingsSection(React, BrandMark) {
     const h = React.createElement;
     const S2 = "data-no996-settings";
     const kit = createSettingsKit(React);
@@ -2466,7 +2557,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       Disclosure,
       Progress,
       EmptyState,
-      Avatar,
       Field,
       Input,
       Textarea,
@@ -2502,6 +2592,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     ];
     return function No996SettingsSection() {
       const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+      const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
+      const [confirmRelease, setConfirmRelease] = React.useState(false);
       const [data, setData] = React.useState(null);
       const [tab, setTab] = React.useState("overview");
       const [error, setError] = React.useState("");
@@ -2563,6 +2655,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         setMessage("");
         try {
           await postAuth({ action: "login", account: String(account).trim(), password: String(password), captchaId, captchaCode });
+          window.dispatchEvent(new Event("no996:host-auth-changed"));
           await load();
           return true;
         } catch (fail) {
@@ -2577,6 +2670,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         setMessage("");
         try {
           await postAuth({ action: "logout" });
+          window.dispatchEvent(new Event("no996:host-auth-changed"));
           await load();
         } catch (fail) {
           setMessage(String(fail?.message ?? fail));
@@ -2608,7 +2702,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "aria-label": TABS.find((item) => item.id === id)?.label,
         ...tab === id ? {} : { hidden: true }
       }, children);
-      const modeCard = (value, title, desc, icon) => h(
+      const modeCard = (value, title, desc, icon2) => h(
         "button",
         {
           key: value,
@@ -2618,7 +2712,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           ...presentation === value ? { [`${S2}-active`]: "1" } : {},
           onClick: () => setStudioPresentation(value)
         },
-        h("span", { [S2]: "mode-title" }, h(Icon, { name: icon, size: 14 }), title),
+        h("span", { [S2]: "mode-title" }, h(Icon, { name: icon2, size: 14 }), title),
         h("span", { [S2]: "mode-desc" }, desc)
       );
       return h(
@@ -2627,7 +2721,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         h(
           "header",
           { [S2]: "account-bar" },
-          h(Avatar, { name: formal ? accountName : "\u4E0D" }),
+          BrandMark ? h("span", { [S2]: "account-logo", "data-no996-account-logo": formal ? "signed-in" : "signed-out", "aria-hidden": true }, h(BrandMark, { size: 26 })) : null,
           h(
             "div",
             { [S2]: "account-main" },
@@ -2727,7 +2821,25 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             label: "\u5F53\u524D\u6A21\u5F0F",
             badge: h(Badge, { tone: "brand" }, presentation === "focus" ? "\u6C89\u6D78\u6A21\u5F0F" : "\u5D4C\u5165\u6A21\u5F0F"),
             detail: "\u5207\u6362\u540E\u7ACB\u5373\u751F\u6548\uFF0C\u53EF\u5728\u5DE5\u4F5C\u65F6\u968F\u65F6\u6539\u56DE\u3002"
-          })
+          }),
+          h(Row, {
+            label: "\u5207\u51FA\u526A\u8F91\u53F0\u540E\u4FDD\u7559\u9875\u9762",
+            detail: background === "keep" ? "\u4FDD\u7559\u526A\u8F91\u9875\u9762\u548C\u8349\u7A3F\uFF0C\u5728\u540E\u53F0\u505C\u6B62\u72B6\u6001\u8F6E\u8BE2\uFF1B\u8FD4\u56DE\u65F6\u91CD\u65B0\u68C0\u67E5\u670D\u52A1\u3002" : "\u79BB\u5F00\u65F6\u5173\u95ED\u526A\u8F91\u9875\u9762\uFF0C\u8FD4\u56DE\u91CD\u65B0\u8FDE\u63A5\u3002\u79BB\u5F00\u524D\u8BF7\u4FDD\u5B58\u7F16\u8F91\u548C\u804A\u5929\u8349\u7A3F\u3002"
+          }, h(Switch, { checked: background === "keep", label: "\u5207\u51FA\u526A\u8F91\u53F0\u540E\u4FDD\u7559\u9875\u9762", onChange: (value) => {
+            if (value) {
+              setConfirmRelease(false);
+              setStudioBackground("keep");
+            } else setConfirmRelease(true);
+          } })),
+          confirmRelease && background === "keep" ? h(
+            Row,
+            { label: "\u5173\u95ED\u540E\u53F0\u4FDD\u7559\uFF1F", detail: "\u82E5\u526A\u8F91\u53F0\u5DF2\u5728\u540E\u53F0\uFF0C\u786E\u8BA4\u540E\u7ACB\u5373\u5173\u95ED\u5B83\u3002\u8BF7\u5148\u4FDD\u5B58\u672A\u4FDD\u5B58\u7684\u7F16\u8F91\u548C\u804A\u5929\u8349\u7A3F\u3002" },
+            h(Btn, { onClick: () => setConfirmRelease(false) }, "\u53D6\u6D88"),
+            h(Btn, { variant: "primary", onClick: () => {
+              setConfirmRelease(false);
+              setStudioBackground("release");
+            } }, "\u786E\u8BA4\u5173\u95ED")
+          ) : null
         )),
         panel("tools", h(
           React.Fragment,
@@ -3080,7 +3192,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     let closeMenuListeners = null;
     let closeSwitcherListeners = null;
     let stopSearchWatch = null;
-    const icon = (name, size = 16) => {
+    const icon2 = (name, size = 16) => {
       const span = doc.createElement("span");
       span.className = "n996-icon";
       span.setAttribute("aria-hidden", "true");
@@ -3237,7 +3349,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       button.type = "button";
       button.title = title;
       button.setAttribute("aria-label", title);
-      button.append(icon(iconName, 17));
+      button.append(icon2(iconName, 17));
       button.addEventListener("click", (event) => {
         event.stopPropagation();
         action(button);
@@ -3326,7 +3438,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       closeMenus();
     };
     const pinBadge = () => {
-      const pin = icon("pin", 12);
+      const pin = icon2("pin", 12);
       pin.style.cssText += ";opacity:.78;margin-right:2px;vertical-align:-1px;color:var(--dsw-alias-label-tertiary, currentColor)";
       return pin;
     };
@@ -3335,7 +3447,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       button.type = "button";
       button.className = "n996-row-action";
       button.setAttribute("aria-label", label);
-      button.append(icon(actionIcon, 16));
+      button.append(icon2(actionIcon, 16));
       button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:inherit;opacity:0;cursor:pointer;font:inherit;line-height:1;";
       parent.addEventListener("mouseenter", () => {
         button.style.opacity = ".75";
@@ -3386,7 +3498,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         const chevron = doc.createElement("span");
         chevron.className = "n996-chevron";
         chevron.setAttribute("aria-hidden", "true");
-        chevron.append(icon("chevron", 14));
+        chevron.append(icon2("chevron", 14));
         chevron.style.transform = folderOpen ? "none" : "rotate(-90deg)";
         const name = doc.createElement("span");
         if (project.pinned) name.append(pinBadge());
@@ -3487,9 +3599,9 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         if (container !== list || !mounted || disposed) return;
         sidebarDataReady = true;
         const projects2 = data.projects;
-        const key = JSON.stringify(projects2);
-        if (quiet && key === lastKey) return;
-        lastKey = key;
+        const key2 = JSON.stringify(projects2);
+        if (quiet && key2 === lastKey) return;
+        lastKey = key2;
         renderRows(container, projects2);
       } catch (error) {
         if (container !== list || !mounted || disposed) return;
@@ -3540,13 +3652,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       button.type = "button";
       button.setAttribute("role", "menuitem");
       button.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:0;border-radius:6px;background:none;text-align:left;cursor:pointer;font:inherit;color:" + (danger ? "var(--dsw-alias-state-error-primary, #e5484d)" : "inherit") + ";transition:background-color .12s ease;";
-      if (iconName) button.append(icon(iconName, 15));
+      if (iconName) button.append(icon2(iconName, 15));
       const textNode = doc.createElement("span");
       textNode.style.cssText = "flex:1 1 auto;min-width:0;";
       textNode.textContent = label;
       button.append(textNode);
       if (checked) {
-        const dot = icon("dot", 10);
+        const dot = icon2("dot", 10);
         dot.style.color = "var(--dsw-alias-state-business-primary, #4b7bec)";
         button.append(dot);
       }
@@ -3960,7 +4072,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       trigger.replaceChildren();
       const triggerLabel = doc.createElement("span");
       triggerLabel.textContent = mode === "editing" ? EDITING_LABEL : "\u5DE5\u4F5C\u533A";
-      const triggerCaret = icon("chevron", 12);
+      const triggerCaret = icon2("chevron", 12);
       triggerCaret.classList.add("n996-trigger-chevron");
       trigger.append(triggerLabel, triggerCaret);
       trigger.setAttribute("aria-haspopup", "menu");
@@ -4040,13 +4152,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         button.setAttribute("role", "menuitemradio");
         button.setAttribute("aria-checked", mode === value ? "true" : "false");
         button.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:0;border-radius:6px;background:none;color:inherit;text-align:left;cursor:pointer;font:inherit;transition:background-color .12s ease;";
-        if (iconName) button.append(icon(iconName, 15));
+        if (iconName) button.append(icon2(iconName, 15));
         const textNode = doc.createElement("span");
         textNode.style.cssText = "flex:1 1 auto;min-width:0;";
         textNode.textContent = label;
         button.append(textNode);
         if (mode === value) {
-          const dot = icon("dot", 10);
+          const dot = icon2("dot", 10);
           dot.style.color = "var(--dsw-alias-state-business-primary, #4b7bec)";
           button.append(dot);
         }
@@ -4217,54 +4329,65 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   // src/ui/editing-footer.mjs
   var icons = {
     account: ["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
-    settings: ["M4 6h16M4 12h16M4 18h16", "M8 3v6M16 9v6M10 15v6"],
-    more: ["M5 12h.01M12 12h.01M19 12h.01"]
+    settings: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V21a2 2 0 1 1-4 0v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.63 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.08a1.7 1.7 0 0 0-1.52 1Z"]
   };
-  function createEditingFooter(React, openStudio) {
+  var icon = (h, name) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, icons[name].map((d) => h("path", { key: d, d })));
+  var command = (openStudio, action) => {
+    areaBus.command(action);
+    openStudio();
+  };
+  function createEditingFooter(React, { openStudio, DiagnosticsButton }) {
     const h = React.createElement;
+    const SettingsMenu = createStudioSettingsMenu(React, openStudio);
     return function EditingFooter({ wide, openSettings }) {
-      const points = React.useSyncExternalStore(
-        (listener) => areaBus.subscribe((event) => {
-          if (event.type === "workbench") listener();
-        }),
-        areaBus.points
-      );
-      const more = React.useRef(null);
-      const menu = React.useRef(null);
-      const icon = (name) => h("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: name === "more" ? 3 : 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, icons[name].map((d) => h("path", { key: d, d })));
-      const studio = (action) => {
-        areaBus.command(action);
-        openStudio();
-      };
-      const button = (name, label, onClick, content = null, ref = void 0) => h("button", { ref, type: "button", "aria-label": label, title: label, "data-no996-footer-button": name, onClick }, icon(name), content);
-      const toggleMore = () => {
-        const element = menu.current;
-        if (!element) return;
-        const anchor = more.current?.getBoundingClientRect();
-        if (anchor) {
-          element.style.left = `${Math.max(8, anchor.right - 172)}px`;
-          element.style.bottom = `${window.innerHeight - anchor.top + 6}px`;
-        }
-        if (typeof element.togglePopover === "function") element.togglePopover();
-        else element.hidden = !element.hidden;
-      };
-      const item = (label, action) => h("button", { type: "button", onClick: () => {
-        if (typeof menu.current?.hidePopover === "function") menu.current.hidePopover();
-        else if (menu.current) menu.current.hidden = true;
-        action();
-      } }, label);
+      const points = React.useSyncExternalStore((listener) => areaBus.subscribe((event) => {
+        if (event.type === "workbench") listener();
+      }), areaBus.points);
+      const button = (name, label, onClick, content) => h("button", { type: "button", "aria-label": label, title: label, "data-no996-footer-button": name, onClick }, icon(h, name), content);
       return h(
         "div",
         { "data-no996-account-footer": wide ? "wide" : "rail" },
-        button("account", "\u521B\u4F5C\u8D26\u53F7", () => studio("account"), wide ? h("span", { "data-no996-account-label": "" }, "\u521B\u4F5C\u8D26\u53F7", points === null ? null : h("small", { title: "\u53EF\u7528\u79EF\u5206" }, new Intl.NumberFormat("zh-CN").format(points))) : null),
-        wide && button("settings", "\u526A\u8F91\u8BBE\u7F6E", () => studio("settings")),
-        button("more", "\u66F4\u591A\u526A\u8F91\u53F0\u64CD\u4F5C", toggleMore, null, more),
+        button("account", "\u521B\u4F5C\u8D26\u53F7", () => command(openStudio, "account"), wide && h("span", { "data-no996-account-label": "" }, "\u521B\u4F5C\u8D26\u53F7", points === null ? null : h("small", { title: "\u53EF\u7528\u79EF\u5206" }, new Intl.NumberFormat("zh-CN").format(points)))),
+        h(SettingsMenu, { openSettings }),
+        h(DiagnosticsButton)
+      );
+    };
+  }
+  function createStudioSettingsMenu(React, openStudio) {
+    const h = React.createElement;
+    return function StudioSettingsMenu({ openSettings }) {
+      const anchor = React.useRef(null);
+      const menu = React.useRef(null);
+      const [expanded, setExpanded] = React.useState(false);
+      const toggle = () => {
+        const popup = menu.current;
+        if (popup.matches(":popover-open")) {
+          popup.hidePopover();
+          return;
+        }
+        const rect = anchor.current.getBoundingClientRect();
+        popup.showPopover();
+        const { width, height } = popup.getBoundingClientRect();
+        const above = rect.top - height - 6;
+        const top = above >= 8 ? above : rect.bottom + 6;
+        popup.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
+        popup.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+      };
+      const item = (label, action) => h("button", { type: "button", onClick: () => {
+        menu.current.hidePopover();
+        action();
+      } }, label);
+      return h(
+        React.Fragment,
+        null,
+        h("button", { ref: anchor, type: "button", title: "\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", "aria-label": "\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", "aria-expanded": expanded, "aria-controls": "no996-settings-menu", "data-no996-footer-button": "gear", onClick: toggle }, icon(h, "settings")),
         h(
           "div",
-          { ref: menu, popover: "auto", "data-no996-footer-menu": "", "aria-label": "\u526A\u8F91\u53F0\u64CD\u4F5C" },
-          !wide && item("\u526A\u8F91\u8BBE\u7F6E", () => studio("settings")),
-          item("\u91CD\u65B0\u52A0\u8F7D\u526A\u8F91\u53F0\u2026", () => studio("reload")),
-          item("DSH \u8BBE\u7F6E", () => openSettings?.())
+          { ref: menu, id: "no996-settings-menu", popover: "auto", onToggle: (event) => setExpanded(event.newState === "open"), "data-no996-footer-menu": "", "aria-label": "\u89C6\u9891\u521B\u4F5C\u53F0\u83DC\u5355" },
+          item("\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", () => openSettings("no996-openfilm")),
+          item("\u526A\u8F91\u5DE5\u5177\u8BBE\u7F6E", () => command(openStudio, "settings")),
+          item("\u91CD\u65B0\u52A0\u8F7D\u526A\u8F91\u53F0\u2026", () => command(openStudio, "reload")),
+          item("DSH \u8BBE\u7F6E", () => openSettings())
         )
       );
     };
@@ -4273,7 +4396,9 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     const style = doc.createElement("style");
     style.textContent = `
   [data-no996-account-footer]{width:100%;min-width:0;display:flex;align-items:center;gap:2px;color:var(--dsw-alias-label-primary)}
-  [data-no996-account-footer=rail]{flex-direction:column}
+  [data-no996-account-footer=rail]{gap:0;justify-content:space-between}
+  [data-no996-account-footer=rail]>[data-no996-footer-button]{flex:1 1 0;min-width:0;width:auto}
+  [data-no996-account-footer=rail]>[data-no996-footer-button] svg{width:13px;height:13px}
   [data-no996-footer-button],[data-no996-footer-menu]>button{border:0;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
   [data-no996-footer-button]{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;width:28px;height:30px;padding:0;color:var(--dsw-alias-label-secondary)}
   [data-no996-account-footer=wide]>[data-no996-footer-button=account]{width:auto;min-width:0;flex:1;justify-content:flex-start;padding:0 4px;color:inherit}
@@ -4281,7 +4406,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   [data-no996-account-label]>small{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
   [data-no996-footer-button]:hover,[data-no996-footer-menu]>button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
   [data-no996-footer-button]:focus-visible,[data-no996-footer-menu]>button:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}
-  [data-no996-footer-menu]{position:fixed;inset:auto;z-index:1100;margin:0;width:172px;padding:4px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-size:12px}
+  [data-no996-footer-menu]{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:184px;padding:4px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-size:12px}
   [data-no996-footer-menu]>button{display:block;width:100%;text-align:left;padding:7px 9px}
   `;
     doc.head.append(style);
@@ -4402,9 +4527,9 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const types = data && typeof data.types !== "undefined" ? [...data.types].join(",").slice(0, 60) : "";
       if (type === "boot" && !data) {
       }
-      const key = `${type}|${types}`;
-      const count = (seen.get(key) ?? 0) + 1;
-      seen.set(key, count);
+      const key2 = `${type}|${types}`;
+      const count = (seen.get(key2) ?? 0) + 1;
+      seen.set(key2, count);
       if (count > SEEN_LIMIT) return;
       const target = event?.target;
       const tag = target && target.tagName ? String(target.tagName).slice(0, 20) : "";
@@ -4552,6 +4677,49 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
 
   // src/ui/host-diagnostics.mjs
   var endpoint = "/api/no996-openfilm/logs";
+  function installHostDiagnosticsStyle(doc) {
+    const style = doc.createElement("style");
+    style.textContent = `
+  [data-no996-host-diagnostics]{box-sizing:border-box;width:min(720px,calc(100vw - 24px));max-height:min(640px,calc(100dvh - 32px));padding:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-base,Canvas);color:var(--dsw-alias-label-primary,CanvasText);font:inherit;font-size:13px;line-height:1.45;box-shadow:0 16px 48px color-mix(in srgb,CanvasText 18%,transparent);pointer-events:auto}
+  [data-no996-host-diagnostics][open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+  [data-no996-host-diagnostics]::backdrop{background:var(--dsw-alias-mask,color-mix(in srgb,CanvasText 25%,transparent))}
+  [data-no996-host-diagnostics] [data-log-head]{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:19px 20px 14px}
+  [data-no996-host-diagnostics] h2{margin:0;font-size:17px;font-weight:650}
+  [data-no996-host-diagnostics] p{margin:4px 0 0;color:var(--dsw-alias-label-secondary)}
+  [data-no996-host-diagnostics] button{cursor:pointer;white-space:nowrap;color:inherit;background:none;border:1px solid transparent;border-radius:7px;padding:6px 9px;font:inherit;line-height:1.3}
+  [data-no996-host-diagnostics] button:hover:not(:disabled),[data-no996-host-diagnostics] button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));border-color:var(--dsw-alias-border-l1)}
+  [data-no996-host-diagnostics] button:focus-visible,[data-no996-host-diagnostics] summary:focus-visible{outline:1px solid var(--dsw-alias-brand-primary);outline-offset:-1px}
+  [data-no996-host-diagnostics] button:disabled{opacity:.48;cursor:default}
+  [data-no996-host-diagnostics] [data-log-close]{display:grid;place-items:center;padding:6px}
+  [data-no996-host-diagnostics] [data-log-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+  [data-no996-host-diagnostics] [data-log-filters]{display:flex;gap:2px;max-width:100%;overflow:auto}
+  [data-no996-host-diagnostics] input,[data-no996-host-diagnostics] textarea{flex:1 1 190px;min-width:0;padding:6px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1,Canvas);color:inherit;font:inherit;box-sizing:border-box}
+  [data-no996-host-diagnostics] textarea{width:100%}
+  [data-no996-host-diagnostics] [data-log-list]{min-height:120px;overflow:auto;padding:4px 20px 8px;overscroll-behavior:contain}
+  [data-no996-host-diagnostics] [data-log-state]{padding:24px 0;text-align:center}
+  [data-no996-host-diagnostics] details+details{border-top:1px solid var(--dsw-alias-border-l1)}
+  [data-no996-host-diagnostics] summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto 9px;align-items:center;gap:9px;padding:10px 2px;cursor:pointer;list-style:none}
+  [data-no996-host-diagnostics] summary::-webkit-details-marker{display:none}
+  [data-no996-host-diagnostics] [data-log-badge]{padding:2px 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:600}
+  [data-no996-host-diagnostics] [data-level=error] [data-log-badge]{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
+  [data-no996-host-diagnostics] [data-level=warn] [data-log-badge]{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-primary))}
+  [data-no996-host-diagnostics] [data-log-caption]{font-weight:550;overflow-wrap:anywhere}
+  [data-no996-host-diagnostics] small{margin-inline-start:6px;font-weight:400;color:var(--dsw-alias-brand-primary)}
+  [data-no996-host-diagnostics] time,[data-no996-host-diagnostics] [data-log-expand]{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+  [data-no996-host-diagnostics] details[open] [data-log-expand]{transform:rotate(90deg)}
+  [data-no996-host-diagnostics] dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 12px;margin:0 0 9px;padding:9px 12px;border-radius:8px;background:var(--dsw-alias-bg-layer-1,Canvas)}
+  [data-no996-host-diagnostics] dt{color:var(--dsw-alias-label-secondary);font-size:11px}
+  [data-no996-host-diagnostics] dd{margin:1px 0 0;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,monospace}
+  [data-no996-host-diagnostics] [data-log-factor]{margin:0 0 7px;padding-inline-start:2px}
+  [data-no996-host-diagnostics] footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 20px;border-top:1px solid var(--dsw-alias-border-l1)}
+  [data-no996-host-diagnostics] [data-log-meta]{color:var(--dsw-alias-label-secondary);font-size:11px}
+  [data-no996-host-diagnostics] [data-log-actions]{display:flex;gap:5px;margin-inline-start:auto}
+  [data-no996-host-diagnostics] [data-action=primary]{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,Canvas)}
+  @media(max-width:420px){[data-no996-host-diagnostics] [data-log-head],[data-no996-host-diagnostics] [data-log-controls],[data-no996-host-diagnostics] [data-log-list],[data-no996-host-diagnostics] footer{padding-inline:12px}[data-no996-host-diagnostics] time{max-width:72px;text-align:right}}
+  `;
+    doc.head.append(style);
+    return () => style.remove();
+  }
   async function fetchHostDiagnostics({ fetchImpl = globalThis.fetch, signal } = {}) {
     const response = await fetchImpl(endpoint, {
       method: "POST",
@@ -4568,9 +4736,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   }
   function createDiagnosticsStore() {
     let open = false;
+    let trace = "";
     const listeners = /* @__PURE__ */ new Set();
-    const set = (value) => {
-      if (open === value) return;
+    const set = (value, nextTrace = "") => {
+      const safeTrace = typeof nextTrace === "string" && /^(?:ui|rpc|req|http|project|sse|bind)-[a-z0-9-]{4,48}$/i.test(nextTrace) ? nextTrace : "";
+      if (open === value && trace === safeTrace) return;
+      trace = safeTrace;
       open = value;
       for (const listener of listeners) listener();
     };
@@ -4580,32 +4751,22 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      open: () => set(true),
+      trace: () => trace,
+      open: (traceId) => set(true, traceId),
       close: () => set(false)
     };
   }
-  var dialogStyle = {
-    width: "min(680px, calc(100vw - 24px))",
-    maxHeight: "calc(100dvh - 48px)",
-    boxSizing: "border-box",
-    padding: 16,
-    borderRadius: 12,
-    border: "1px solid var(--dsw-alias-border-l1)",
-    background: "var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base))",
-    color: "var(--dsw-alias-label-primary)",
-    pointerEvents: "auto",
-    zIndex: 1090
-  };
-  var actionStyle = {
-    font: "inherit",
-    cursor: "pointer",
-    padding: "5px 10px",
-    borderRadius: 6,
-    color: "inherit",
-    background: "var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base))",
-    border: "1px solid var(--dsw-alias-border-l1)"
-  };
   var labels = {
+    RECIPE_MARKET_UNAVAILABLE: ["\u6A21\u677F\u5E02\u573A\u5237\u65B0\u5931\u8D25", "Template market unavailable"],
+    RECIPE_MARKET: ["\u6A21\u677F\u5E02\u573A\u5730\u5740\u4E0D\u53D7\u652F\u6301", "Unsupported market address"],
+    RESOURCE_LOAD_FAILED: ["\u9875\u9762\u8D44\u6E90\u52A0\u8F7D\u5931\u8D25", "Page resource failed to load"],
+    NETWORK_ERROR: ["\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25\u6216\u8D85\u65F6", "Connection failed or timed out"],
+    JS_ERROR: ["\u526A\u8F91\u9875\u9762\u811A\u672C\u5F02\u5E38", "Workbench script error"],
+    UNHANDLED_REJECTION: ["\u526A\u8F91\u4EFB\u52A1\u5F02\u5E38\u7ED3\u675F", "Workbench task failed"],
+    REACT_ERROR: ["\u526A\u8F91\u754C\u9762\u7EC4\u4EF6\u5F02\u5E38", "Workbench component error"],
+    SSE_ERROR: ["\u5B9E\u65F6\u8FDE\u63A5\u4E2D\u65AD\u6216\u6B63\u5728\u91CD\u8FDE", "Live connection interrupted or reconnecting"],
+    BOOT_RENDER_TIMEOUT: ["\u526A\u8F91\u9875\u9762\u6E32\u67D3\u8D85\u65F6", "Workbench render timed out"],
+    MEDIA_PROBE_MISSING: ["\u9879\u76EE\u7D20\u6750\u672A\u627E\u5230", "Project media not found"],
     PROJECT_READ_TIMEOUT: ["\u9879\u76EE\u8BFB\u53D6\u8D85\u65F6", "Project read timed out"],
     PROJECT_READ_FAILED: ["\u9879\u76EE\u8BFB\u53D6\u5931\u8D25", "Project read failed"],
     PROJECT_READ_TRANSPORT: ["\u9879\u76EE\u8BFB\u53D6\u4F20\u8F93\u5F02\u5E38", "Project read transport failed"],
@@ -4630,8 +4791,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "aria-label": label,
         "aria-haspopup": "dialog",
         "data-no996-host-logs": "",
-        onClick: store.open,
-        style: { ...actionStyle, border: 0, background: "transparent", width: 28, height: 30, padding: 0, display: "inline-grid", placeItems: "center" }
+        "data-no996-footer-button": "logs",
+        onClick: () => store.open()
       }, h(
         "svg",
         { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
@@ -4641,10 +4802,19 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     function Overlay() {
       const t = useLabels();
       const shown = React.useSyncExternalStore(store.subscribe, store.get);
+      const traceId = React.useSyncExternalStore(store.subscribe, store.trace);
       const dialog = React.useRef(null);
       const [revision, refresh] = React.useReducer((n) => n + 1, 0);
       const [state, setState] = React.useState({ busy: false, data: null, error: "" });
       const [copy, setCopy] = React.useState("");
+      const [filter, setFilter] = React.useState("all");
+      const [query, setQuery] = React.useState("");
+      React.useEffect(() => {
+        if (shown) {
+          setFilter("all");
+          setQuery("");
+        }
+      }, [shown, traceId]);
       const title = t("\u526A\u8F91\u8BCA\u65AD\u65E5\u5FD7", "Video Workbench diagnostics");
       React.useLayoutEffect(() => {
         const element = dialog.current;
@@ -4679,51 +4849,156 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       if (!shown) return null;
       const { busy, data, error } = state;
       const report = data ? JSON.stringify(data, null, 2) : "";
-      const button = (name, onClick, disabled = false) => h("button", { type: "button", style: actionStyle, onClick, disabled }, name);
+      const entries = data?.entries.slice().sort((a, b) => Number(b.traceId === traceId && !!traceId) - Number(a.traceId === traceId && !!traceId));
+      const factors = { unconfigured: ["\u672A\u914D\u7F6E\u5E02\u573A\u5730\u5740", "Market address not configured"], timeout: ["\u5E02\u573A\u54CD\u5E94\u8D85\u65F6", "Market request timed out"], transport: ["\u65E0\u6CD5\u8FDE\u63A5\u5E02\u573A", "Could not reach the market"], "upstream-status": ["\u5E02\u573A\u8FD4\u56DE\u5F02\u5E38\u72B6\u6001", "Market returned an error status"], "body-read": ["\u65E0\u6CD5\u8BFB\u53D6\u5E02\u573A\u76EE\u5F55", "Could not read the market catalog"], "size-limit": ["\u76EE\u5F55\u8D85\u51FA\u5927\u5C0F\u9650\u5236", "Catalog size limit exceeded"], "invalid-json": ["\u5E02\u573A\u54CD\u5E94\u4E0D\u662F JSON", "Market returned invalid JSON"], "invalid-catalog": ["\u5E02\u573A\u76EE\u5F55\u683C\u5F0F\u4E0D\u517C\u5BB9", "Market catalog format is incompatible"] };
+      const names = { error: t("\u9519\u8BEF", "Error"), warn: t("\u8B66\u544A", "Warning"), info: t("\u4FE1\u606F", "Info") };
+      const caption = (item) => Object.hasOwn(labels, item.code) ? t(...labels[item.code]) : t("\u526A\u8F91\u8BCA\u65AD\u4E8B\u4EF6", "Workbench event");
+      const counts = (entries ?? []).reduce((out, item) => {
+        if (item.level in names) out[item.level]++;
+        return out;
+      }, { error: 0, warn: 0, info: 0 });
+      const needle = query.trim().toLowerCase();
+      const shownEntries = (entries ?? []).filter((item) => (filter === "all" || item.level === filter) && (!needle || [caption(item), item.code, item.channel, item.traceId, item.httpStatus, item.projectId].some((value) => String(value ?? "").toLowerCase().includes(needle))));
+      const button = (name, onClick, disabled = false, primary = false) => h("button", { type: "button", "data-action": primary ? "primary" : "", onClick, disabled }, name);
+      const stamp = (timestamp) => {
+        const date = new Date(timestamp);
+        return timestamp && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(void 0, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(date) : "\u2014";
+      };
+      const status = copy === "ok" ? t("\u5DF2\u590D\u5236\u8131\u654F\u8BCA\u65AD\u3002", "Redacted report copied.") : busy ? t("\u6B63\u5728\u8BFB\u53D6\u5BBF\u4E3B\u65E5\u5FD7\u2026", "Reading host logs\u2026") : "";
       return h(
         "dialog",
-        { ref: dialog, style: dialogStyle, "aria-label": title, "data-no996-host-diagnostics": "", onCancel: (event) => {
+        { ref: dialog, "aria-labelledby": "no996-logs-heading", "data-no996-host-diagnostics": "", onCancel: (event) => {
           event.preventDefault();
           store.close();
         } },
-        h("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } }, h("strong", null, title), button(t("\u5173\u95ED", "Close"), store.close)),
-        h("p", null, t("\u7531 DSH \u5916\u58F3\u8BFB\u53D6\u3002\u9879\u76EE\u6216\u526A\u8F91\u9875\u9762\u52A0\u8F7D\u5931\u8D25\u65F6\u4E5F\u53EF\u6253\u5F00\uFF1B\u4E0D\u4F1A\u542F\u52A8\u5DE5\u4F5C\u53F0\u6216\u4FEE\u6539\u9879\u76EE\u3002", "Read by the DSH shell, even when the project or workbench page fails. This does not start the workbench or change the project.")),
+        h(
+          "header",
+          { "data-log-head": "" },
+          h("div", null, h("h2", { id: "no996-logs-heading" }, title), h("p", null, t("\u67E5\u770B\u6700\u8FD1\u7684\u526A\u8F91\u4E8B\u4EF6\uFF0C\u4E0D\u5F71\u54CD\u6B63\u5728\u7F16\u8F91\u7684\u9879\u76EE\u3002", "Review recent events without changing the project."))),
+          h("button", { type: "button", "data-log-close": "", "aria-label": t("\u5173\u95ED", "Close"), onClick: store.close }, h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", "aria-hidden": true }, h("path", { d: "m6 6 12 12M18 6 6 18", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" })))
+        ),
         h(
           "div",
-          { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
-          button(t("\u5237\u65B0\u65E5\u5FD7", "Refresh"), refresh, busy),
-          button(t("\u590D\u5236\u8131\u654F\u8BCA\u65AD", "Copy redacted report"), async () => {
+          { "data-log-controls": "" },
+          h("div", { "data-log-filters": "", role: "group", "aria-label": t("\u65E5\u5FD7\u7EA7\u522B", "Event severity") }, ["all", "error", "warn", "info"].map((level) => h("button", { key: level, type: "button", "aria-pressed": filter === level, onClick: () => setFilter(level) }, level === "all" ? t("\u5168\u90E8", "All") : names[level], " ", level === "all" ? entries?.length ?? 0 : counts[level]))),
+          h("input", { type: "search", "aria-label": t("\u641C\u7D22\u8BCA\u65AD\u65E5\u5FD7", "Search events"), placeholder: t("\u641C\u7D22\u9519\u8BEF\u7801\u3001\u5173\u952E\u8BCD\u6216\u7F16\u53F7", "Search keywords, codes or trace ID"), value: query, onChange: (event) => setQuery(event.target.value) })
+        ),
+        h(
+          "section",
+          { "data-log-list": "", "aria-label": t("\u6700\u8FD1\u4E8B\u4EF6", "Recent events"), "aria-busy": busy },
+          error && h("p", { role: "alert", "data-log-state": "" }, t("\u6682\u65F6\u8BFB\u4E0D\u5230\u5BBF\u4E3B\u65E5\u5FD7\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5\u3002", "Could not read host logs. Try refreshing.")),
+          !busy && !error && !shownEntries.length && h("p", { "data-log-state": "" }, entries?.length ? t("\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u8BB0\u5F55\u3002", "No matching events.") : t("\u6CA1\u6709\u8FD1\u671F\u8BCA\u65AD\u8BB0\u5F55\u3002", "No recent diagnostic records.")),
+          shownEntries.map((item, index) => {
+            const selected = Boolean(traceId && traceId === item.traceId);
+            const fields = [[t("\u9519\u8BEF\u7801", "Code"), item.code], [t("\u64CD\u4F5C", "Operation"), item.channel], [t("\u5173\u8054\u7F16\u53F7", "Trace ID"), item.traceId], [t("\u72B6\u6001", "Status"), item.httpStatus && "HTTP " + item.httpStatus], [t("\u4E0A\u6E38\u72B6\u6001", "Upstream status"), item.upstreamStatus && "HTTP " + item.upstreamStatus], [t("\u8017\u65F6", "Time spent"), item.durationMs != null && item.durationMs + " ms"], [t("\u9636\u6BB5", "Phase"), item.phase], [t("\u7B49\u5F85\u54CD\u5E94\u5934", "Response headers"), item.upstreamHeadersMs != null && item.upstreamHeadersMs + " ms"], [t("\u9879\u76EE", "Project"), item.projectId], [t("\u539F\u59CB\u65F6\u95F4", "Timestamp"), item.ts]].filter(([, value]) => Boolean(value));
+            return h(
+              "details",
+              { key: [item.ts, item.code, item.traceId, index].join(":"), open: selected || void 0 },
+              h("summary", { "data-level": item.level }, h("span", { "data-log-badge": "" }, names[item.level] ?? names.info), h("span", { "data-log-caption": "" }, caption(item), selected && h("small", null, t("\u672C\u6B21\u95EE\u9898", "Selected issue"))), h("time", { dateTime: item.ts }, stamp(item.ts)), h("span", { "aria-hidden": true, "data-log-expand": "" }, "\u203A")),
+              item.factor && Object.hasOwn(factors, item.factor) && h("p", { "data-log-factor": "" }, t(...factors[item.factor])),
+              h("dl", null, fields.map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value))))
+            );
+          }),
+          copy === "manual" && h("textarea", { readOnly: true, rows: 5, "aria-label": t("\u624B\u52A8\u590D\u5236\u8BCA\u65AD", "Copy report manually"), value: report, ref: (element) => {
+            if (element) {
+              element.focus();
+              element.select();
+            }
+          } })
+        ),
+        h(
+          "footer",
+          null,
+          h("div", { "data-log-meta": "" }, status ? h("span", { role: "status" }, status) : data && h("span", null, "No996 ", data.pluginVersion, " \xB7 ", data.source === "memory" ? t("\u672C\u6B21\u8FD0\u884C\u8BB0\u5F55", "Current run only") : t("\u6700\u8FD1 24 \u5C0F\u65F6", "Last 24 hours"))),
+          h("div", { "data-log-actions": "" }, button(t("\u5237\u65B0\u65E5\u5FD7", "Refresh"), refresh, busy), button(t("\u590D\u5236\u8131\u654F\u8BCA\u65AD", "Copy redacted report"), async () => {
             try {
               await navigator.clipboard.writeText(report);
               setCopy("ok");
             } catch {
               setCopy("manual");
             }
-          }, !report)
-        ),
-        busy && h("p", { role: "status" }, t("\u6B63\u5728\u8BFB\u53D6\u5BBF\u4E3B\u65E5\u5FD7\u2026", "Reading host logs\u2026")),
-        error && h("p", { role: "alert" }, `${t("\u6682\u65F6\u8BFB\u4E0D\u5230\u5BBF\u4E3B\u65E5\u5FD7\uFF0C\u53EF\u4EE5\u5237\u65B0\u3002", "Host logs are unavailable. Try refreshing.")} (${error})`),
-        copy === "ok" && h("p", { role: "status" }, t("\u5DF2\u590D\u5236\u3002", "Copied.")),
-        copy === "manual" && h("textarea", { readOnly: true, rows: 6, style: { width: "100%", boxSizing: "border-box" }, "aria-label": t("\u624B\u52A8\u590D\u5236\u8BCA\u65AD", "Copy report manually"), value: report, ref: (element) => {
-          if (element) {
-            element.focus();
-            element.select();
-          }
-        } }),
-        data && h("p", null, `No996 ${data.pluginVersion} \xB7 OpenFilm ${data.openfilmVersion} \xB7 ${data.platform} \xB7 ${data.entries.length}${data.source === "memory" ? t(" \xB7 \u4EC5\u672C\u6B21\u8FD0\u884C\u5185\u5B58\u65E5\u5FD7", " \xB7 Current-process logs only") : ""}`),
-        data && (data.entries.length ? h("ol", { style: { maxHeight: "48dvh", overflow: "auto", paddingInlineStart: 24, overflowWrap: "anywhere" } }, data.entries.map((item, index) => h(
-          "li",
-          { key: index, style: { marginBlockEnd: 8 } },
-          h("strong", null, labels[item.code] ? t(...labels[item.code]) : item.code),
-          " \xB7 ",
-          item.level,
-          " \xB7 ",
-          item.layer,
-          h("div", null, [item.ts, item.projectId && `project ${item.projectId}`, item.traceId && `trace ${item.traceId}`, item.httpStatus && `HTTP ${item.httpStatus}`, item.durationMs != null && `${item.durationMs} ms`, item.phase, item.upstreamHeadersMs != null && `headers ${item.upstreamHeadersMs} ms`].filter(Boolean).join(" \xB7 "))
-        ))) : h("p", null, t("\u6CA1\u6709\u8FD1\u671F\u8BCA\u65AD\u8BB0\u5F55\u3002", "No recent diagnostic records.")))
+          }, !report, true))
+        )
       );
     }
     return { FooterAction, Overlay };
+  }
+
+  // src/studio/studio-status-styles.mjs
+  var STUDIO_STATUS_CSS = `
+.n996s-stage{--n996s-accent:#f18427;--n996s-text:var(--dsw-alias-label-primary);--n996s-muted:var(--dsw-alias-label-secondary);--n996s-hairline:color-mix(in srgb,var(--n996s-text) 8%,transparent);--n996s-ease:cubic-bezier(.25,.1,.25,1);--n996s-spring:cubic-bezier(.175,.885,.32,1.275);position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:clamp(16px,4vh,40px);box-sizing:border-box;overflow:auto;color:var(--n996s-text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+.n996s-stage::before,.n996s-stage::after{content:"";position:absolute;z-index:-1;border-radius:50%;pointer-events:none;opacity:.65}
+.n996s-stage::before{width:min(420px,70vw);aspect-ratio:1;top:-14%;left:-8%;background:radial-gradient(circle at center,rgba(241,132,39,.17),transparent 68%);animation:n996s-drift 14s ease-in-out infinite alternate}
+.n996s-stage::after{width:min(480px,76vw);aspect-ratio:1;right:-10%;bottom:-20%;background:radial-gradient(circle at center,rgba(10,132,255,.12),transparent 70%);animation:n996s-drift 17s ease-in-out -6s infinite alternate-reverse}
+.n996s-loading{display:flex;flex-direction:column;align-items:center;width:min(100%,480px);padding:12px 0 24px;text-align:center;animation:n996s-rise .5s var(--n996s-ease) both}
+.n996s-loader-wrap{position:relative;width:104px;height:104px;margin-bottom:34px;animation:n996s-float 3.2s ease-in-out infinite}
+.n996s-loader-box{position:relative;display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:30px;border:1px solid color-mix(in srgb,var(--n996s-accent) 24%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-bg-base) 92%,#fff) 0%,color-mix(in srgb,var(--n996s-accent) 12%,var(--dsw-alias-bg-base)) 100%);box-shadow:0 18px 36px -10px rgba(241,132,39,.3),inset 0 2px 4px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);animation:n996s-breathe 3.2s ease-in-out infinite}
+.n996s-loader-box::after{content:"";position:absolute;inset:-60%;background:linear-gradient(to bottom right,rgba(255,255,255,0) 42%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 58%);transform:rotate(45deg);animation:n996s-shimmer 3.2s linear infinite}
+.n996s-loader-box>span{position:relative;z-index:2;display:inline-flex;filter:drop-shadow(0 2px 4px rgba(241,132,39,.22))}
+.n996s-loading-title{margin:0 0 8px;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-.5px;color:var(--n996s-text)}
+.n996s-loading-sub{margin:0 0 40px;font-size:14.5px;line-height:1.6;letter-spacing:.1px;color:var(--n996s-muted);animation:n996s-fade 2.4s ease-in-out infinite}
+.n996s-progress{position:relative;width:min(320px,78%);height:4px;margin:0 auto 16px;overflow:hidden;border-radius:99px;background:color-mix(in srgb,var(--n996s-text) 6%,transparent)}
+.n996s-progress>span{position:absolute;top:0;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--n996s-accent),#ffb340);box-shadow:0 0 10px rgba(241,132,39,.55);animation:n996s-progress 1.9s var(--n996s-ease) infinite}
+.n996s-loading-status{margin:0;font-size:12.5px;font-weight:600;letter-spacing:.5px;background:linear-gradient(90deg,var(--n996s-muted) 0%,var(--n996s-text) 50%,var(--n996s-muted) 100%);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:n996s-text 2.2s linear infinite}
+.n996s-recover{margin-top:18px;padding:9px 18px;border-radius:11px;border:1px dashed color-mix(in srgb,var(--n996s-text) 22%,transparent);background:transparent;color:var(--n996s-text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+.n996s-recover:hover{background:color-mix(in srgb,var(--n996s-accent) 8%,transparent);border-color:color-mix(in srgb,var(--n996s-accent) 55%,transparent);transform:translateY(-1px)}
+.n996s-preset{max-width:420px;margin:14px 0 0;font-size:12px;line-height:1.6;color:var(--n996s-muted)}
+.n996s-card{position:relative;width:min(100%,560px);margin:auto;padding:clamp(24px,4vw,38px);border-radius:28px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 72%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 74%,transparent);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);box-shadow:0 24px 48px -16px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.32);animation:n996s-rise .45s var(--n996s-ease) both}
+.n996s-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:color-mix(in srgb,var(--n996s-accent) 12%,transparent);color:color-mix(in srgb,var(--n996s-accent) 78%,var(--n996s-text));font-size:12.5px;font-weight:650;letter-spacing:.02em}
+.n996s-badge svg{width:16px;height:16px;flex:none}
+.n996s-title{margin:18px 0 10px;font-size:clamp(22px,3vw,26px);line-height:1.25;font-weight:700;letter-spacing:-.5px;color:var(--n996s-text)}
+.n996s-sub{max-width:52ch;margin:0 0 24px;font-size:14.5px;line-height:1.6;color:var(--n996s-muted)}
+.n996s-steps{display:grid;gap:14px;margin:0 0 28px;padding:20px 22px;list-style:none;border-radius:18px;border:1px solid color-mix(in srgb,var(--n996s-text) 6%,transparent);background:color-mix(in srgb,var(--n996s-text) 3%,transparent)}
+.n996s-step{display:flex;gap:14px;font-size:13.5px;line-height:1.55;color:var(--n996s-text)}
+.n996s-step-num{flex:none;display:grid;place-items:center;width:22px;height:22px;margin-top:1px;border-radius:50%;background:color-mix(in srgb,var(--n996s-text) 7%,transparent);color:var(--n996s-muted);font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.n996s-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:24px}
+.n996s-btn{appearance:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:11px 20px;border-radius:13px;border:1px solid transparent;font:inherit;font-size:14px;font-weight:600;line-height:1.2;text-decoration:none;transition:transform .2s var(--n996s-ease),background-color .2s var(--n996s-ease),box-shadow .2s var(--n996s-ease),border-color .2s var(--n996s-ease),color .2s var(--n996s-ease)}
+.n996s-btn svg{flex:none;transition:transform .35s var(--n996s-ease)}
+.n996s-btn:focus-visible,.n996s-toggle:focus-visible,.n996s-log-copy:focus-visible,.n996s-recover:focus-visible{outline:2px solid color-mix(in srgb,var(--n996s-accent) 80%,transparent);outline-offset:2px}
+.n996s-btn:active{transform:scale(.985)}
+.n996s-btn--primary{flex:1 1 180px;color:var(--dsw-alias-bg-base);background:var(--n996s-text);box-shadow:0 6px 16px -8px rgba(0,0,0,.45)}
+.n996s-btn--primary:hover{background:color-mix(in srgb,var(--n996s-text) 88%,var(--n996s-accent));transform:translateY(-1px);box-shadow:0 10px 22px -10px rgba(0,0,0,.5)}
+.n996s-btn--primary:hover svg{transform:rotate(180deg)}
+.n996s-btn--secondary{flex:1 1 160px;color:var(--n996s-text);background:color-mix(in srgb,var(--dsw-alias-bg-base) 88%,transparent);border-color:color-mix(in srgb,var(--n996s-text) 10%,transparent);box-shadow:0 2px 6px -3px rgba(0,0,0,.16)}
+.n996s-btn--secondary:hover{background:var(--dsw-alias-bg-base);transform:translateY(-1px)}
+.n996s-btn--tertiary{padding-inline:12px;color:var(--n996s-muted)}
+.n996s-btn--tertiary:hover{color:var(--n996s-text);background:color-mix(in srgb,var(--n996s-text) 5%,transparent)}
+.n996s-copied{min-height:16px;margin-top:8px;font-size:11px;font-weight:650;color:var(--dsw-alias-state-success-primary)}
+.n996s-disclosure{margin-top:2px;padding-top:16px;border-top:1px solid var(--n996s-hairline)}
+.n996s-toggle{display:flex;align-items:center;gap:8px;width:100%;padding:4px 0;border:0;background:transparent;color:var(--n996s-muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:color .18s ease}
+.n996s-toggle:hover{color:var(--n996s-text)}
+.n996s-toggle svg{flex:none;transition:transform .26s var(--n996s-ease)}
+.n996s-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.n996s-log{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .34s var(--n996s-ease),opacity .24s ease,visibility 0s linear .34s}
+.n996s-log[data-open]{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .34s var(--n996s-ease),opacity .24s ease,visibility 0s}
+.n996s-log-clip{min-height:0;overflow:hidden}
+.n996s-log-card{margin-top:10px;overflow:hidden;border-radius:14px;border:1px solid color-mix(in srgb,var(--n996s-text) 8%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base)) 74%,transparent)}
+.n996s-log-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--n996s-hairline);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--n996s-muted)}
+.n996s-log-copy{display:inline-flex;align-items:center;gap:5px;padding:3px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:10.5px;letter-spacing:0;text-transform:none;cursor:pointer}
+.n996s-log-copy:hover{color:var(--n996s-text);background:color-mix(in srgb,var(--n996s-text) 7%,transparent)}
+.n996s-pre{max-height:190px;margin:0;padding:12px 14px;overflow:auto;font:11.5px/1.7 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:var(--n996s-text)}
+.n996s-log-foot{padding:8px 12px;border-top:1px solid var(--n996s-hairline);font-size:10.5px;line-height:1.5;color:var(--n996s-muted)}
+.n996s-card-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--n996s-hairline);font-size:11.5px;font-weight:500;color:var(--n996s-muted)}
+.n996s-brand{font-weight:750;letter-spacing:.09em}
+@media(max-width:520px){.n996s-card{padding:26px 20px;border-radius:22px}.n996s-actions{flex-direction:column;align-items:stretch}.n996s-btn{width:100%}.n996s-btn--tertiary{justify-content:center}}
+@media(prefers-reduced-motion:reduce){.n996s-stage::before,.n996s-stage::after,.n996s-loading,.n996s-loader-wrap,.n996s-loader-box,.n996s-loader-box::after,.n996s-progress>span,.n996s-loading-status,.n996s-loading-sub,.n996s-card{animation:none!important}.n996s-log,.n996s-toggle svg,.n996s-btn,.n996s-btn svg{transition:none!important}}
+@keyframes n996s-rise{from{opacity:0;transform:translateY(14px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes n996s-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes n996s-breathe{0%,100%{box-shadow:0 18px 36px -10px rgba(241,132,39,.3),inset 0 2px 4px rgba(255,255,255,.9)}50%{box-shadow:0 26px 44px -12px rgba(241,132,39,.45),inset 0 2px 4px rgba(255,255,255,.9)}}
+@keyframes n996s-shimmer{0%{transform:translateX(-80%) rotate(45deg)}100%{transform:translateX(80%) rotate(45deg)}}
+@keyframes n996s-progress{0%{left:-20%;width:20%}40%{left:20%;width:60%}80%{left:80%;width:20%}100%{left:100%;width:20%}}
+@keyframes n996s-text{0%{background-position:200% center}100%{background-position:-200% center}}
+@keyframes n996s-fade{0%,100%{opacity:.72}50%{opacity:1}}
+@keyframes n996s-drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(24px,30px,0) scale(1.06)}}
+`;
+  function installStudioStatusStyle(doc) {
+    if (!doc || typeof doc.createElement !== "function") return () => {
+    };
+    const style = doc.createElement("style");
+    style.setAttribute("data-no996-status-style", "");
+    style.textContent = STUDIO_STATUS_CSS;
+    doc.head.append(style);
+    return () => style.remove();
   }
 
   // src/studio/studio-entry.js
@@ -4760,9 +5035,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         studioUpdateHint: "The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.",
         studioRestartHint: "The workbench files were replaced while DSH was running. Save your work, then completely quit DSH (including the tray) and open it again.",
         studioCopyDiagnostic: "Copy diagnostic log",
+        studioDiagnosticLog: "Diagnostic log",
         studioCopied: "Diagnostic copied.",
         studioCopyFallback: "Clipboard unavailable. Select the text below to copy it.",
         studioFailureDetails: "View diagnostic log",
+        studioFailureDetailsHide: "Hide diagnostic log",
+        studioErrorCode: "Error code",
         studioContact: "Contact the developer",
         studioContactHint: "Still stuck? Bring the diagnostic above when you reach out.",
         studioRetry: "Reconnect",
@@ -4807,9 +5085,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         studioUpdateHint: "\u5DE5\u4F5C\u53F0\u5728 DSH \u8FD0\u884C\u671F\u95F4\u88AB\u66F4\u65B0\uFF0C\u5F53\u524D\u8FDB\u7A0B\u91CC\u7684\u7EC4\u4EF6\u4E0E\u65B0\u6587\u4EF6\u5DF2\u7ECF\u4E0D\u4E00\u81F4\uFF0C\u65E0\u6CD5\u4ECE\u8FD9\u91CC\u542F\u52A8\u3002",
         studioRestartHint: "\u5DE5\u4F5C\u53F0\u6587\u4EF6\u5DF2\u66F4\u65B0\uFF0C\u4F46 DSH \u8FD8\u5728\u7528\u66F4\u65B0\u524D\u7684\u7248\u672C\u3002\u8BF7\u4FDD\u5B58\u5DE5\u4F5C\uFF0C\u5B8C\u5168\u9000\u51FA DSH\uFF08\u542B\u6258\u76D8\uFF09\u540E\u91CD\u65B0\u6253\u5F00\u3002",
         studioCopyDiagnostic: "\u590D\u5236\u8BCA\u65AD\u65E5\u5FD7",
+        studioDiagnosticLog: "\u8BCA\u65AD\u4FE1\u606F",
         studioCopied: "\u5DF2\u590D\u5236\u8BCA\u65AD\u3002",
         studioCopyFallback: "\u65E0\u6CD5\u4F7F\u7528\u526A\u8D34\u677F\uFF0C\u8BF7\u9009\u4E2D\u4E0B\u65B9\u6587\u672C\u624B\u52A8\u590D\u5236\u3002",
         studioFailureDetails: "\u67E5\u770B\u8BCA\u65AD\u65E5\u5FD7",
+        studioFailureDetailsHide: "\u6536\u8D77\u8BCA\u65AD\u65E5\u5FD7",
+        studioErrorCode: "\u9519\u8BEF\u7801",
         studioContact: "\u8054\u7CFB\u5F00\u53D1\u8005",
         studioContactHint: "\u8FD8\u6CA1\u89E3\u51B3\uFF1F\u5E26\u4E0A\u4E0A\u9762\u7684\u8BCA\u65AD\u4FE1\u606F\uFF0C\u5F00\u53D1\u8005\u80FD\u66F4\u5FEB\u5B9A\u4F4D\u3002",
         studioRetry: "\u91CD\u65B0\u8FDE\u63A5",
@@ -4829,7 +5110,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         logout: "\u9000\u51FA"
       };
       const Panel = createStudioPanel(React);
-      const SettingsSection = createNo996SettingsSection(React);
+      const SettingsSection = createNo996SettingsSection(React, IconMark);
       const activation = createActivationStore();
       function PanelSeat() {
         const ref = React.useRef(null);
@@ -4855,6 +5136,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         }), []);
         const { layout } = props;
         const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
+        const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
         const focus = mode === "focus";
         const desktopCaption = focus && (DESKTOP_PROTOCOL || navigator.windowControlsOverlay?.visible === true) && /^Win/i.test(navigator.platform);
         const captionOffset = desktopCaption ? "max(40px, env(titlebar-area-height, 40px))" : "0px";
@@ -4901,7 +5183,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             clearInterval(timer);
           };
         }, [shown, focus]);
-        if (!mounted) return null;
+        if (!keepStudioMounted(shown, mounted, background)) return null;
         return h("dialog", {
           ref: box,
           "data-no996-presentation": focus ? "focus" : "embedded",
@@ -4926,7 +5208,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             background: "var(--dsw-alias-bg-base, #fff)",
             borderLeft: focus ? 0 : "1px solid var(--dsw-alias-separator, #0000)"
           }
-        }, h("div", { style: { flex: "1 1 auto", minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, recover: focus ? recover : void 0, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
+        }, h("div", { style: { flex: "1 1 auto", minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, visible: shown, recover: focus ? recover : void 0, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
       }
       const DESKTOP_PROTOCOL = ["dsh-app:", "app:"].includes(window.location.protocol);
       const CONSOLE_URL = "http://127.0.0.1:47821/api/studio-url";
@@ -4979,7 +5261,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           const t = ctx.locale.bind(NS);
           const diagnostics = createDiagnosticsStore();
           const { FooterAction, Overlay } = createHostDiagnostics(React, diagnostics);
-          ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "no996-host-diagnostics", order: 20 }, FooterAction));
+          ctx.effect(() => installHostDiagnosticsStyle(document), "openfilm: diagnostics styles");
+          ctx.effect(() => installStudioStatusStyle(document), "openfilm: status views styles");
           ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "no996-host-diagnostics", order: 90 }, Overlay));
           ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL, locale: NS }, PanelSeat));
           ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: 21, locale: NS, label: () => t("panel") }, PanelIcon));
@@ -5016,8 +5299,9 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           });
           if (typeof document !== "undefined") {
             ctx.effect(() => installEditingFooterStyle(document), "openfilm: editing footer styles");
+            const openStudio = () => ctx.get("layout")?.selectPanel?.(PANEL);
             ctx.slots.inject("settings.launcher", () => {
-              const Footer = createEditingFooter(React, () => ctx.get("layout")?.selectPanel?.(PANEL));
+              const Footer = createEditingFooter(React, { openStudio, DiagnosticsButton: FooterAction });
               let unregister;
               const sync = () => {
                 const { area, mounted, useStudioSidebar } = areaBus.sidebar();

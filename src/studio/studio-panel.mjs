@@ -12,7 +12,7 @@
 
 
 import { areaBus } from '../host/area-bus.mjs';
-import { studioFailureSummary } from './panel-failure.mjs';
+import { createStudioStatusViews } from './studio-status-views.mjs';
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from './focus-layout.mjs';
 import { STUDIO_FRAME_ALLOW } from './mic-delegation.mjs';
 import { createFrameCaptureHost } from './frame-capture.mjs';
@@ -27,7 +27,10 @@ export function templateProjectUrl(editorOrigin, projectId) {
 
 export function createStudioPanel(React) {
   const h = React.createElement;
-  return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon, openDiagnostics }) {
+  const { renderLoading, renderFailure } = createStudioStatusViews(React);
+  return function StudioPanel({ t, startStudio, recover, recoverLabel, brandIcon, openDiagnostics, visible = true }) {
+    const visibleRef = React.useRef(visible);
+    visibleRef.current = visible;
     const HOST_HTTP = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol);
     const [state, setState] = React.useState({ status: 'idle' });
     const [attempt, setAttempt] = React.useState(0);
@@ -214,11 +217,12 @@ export function createStudioPanel(React) {
         }
         if (data?.version === 1) {
           if (data.type === 'no996-openfilm:open-diagnostics') {
-            if (typeof document === 'undefined' || document.visibilityState !== 'hidden') openDiagnostics?.();
+            if (typeof document === 'undefined' || document.visibilityState !== 'hidden') openDiagnostics?.(data.traceId);
             return;
           }
           if (data.type === 'no996-openfilm:chrome-ready') {
             chromeReady = true;
+            postChrome({ type: 'no996-openfilm:surface-visible', visible: visibleRef.current });
             postPresentation();
             syncSidebar();
             deliverCommand();
@@ -279,6 +283,8 @@ export function createStudioPanel(React) {
           if (areaBus.reportProject(data.projectId)) rememberProject(data.projectId);
         }
       };
+      const refreshAccount = () => postChrome({ type: 'no996-openfilm:account-changed' });
+      window.addEventListener('no996:host-auth-changed', refreshAccount);
       window.addEventListener('message', receive);
       // A frame that never boots cannot report its own failure; surface silence.
 
@@ -286,6 +292,7 @@ export function createStudioPanel(React) {
         clearTimeout(timer);
         watchNavigationRef.current = null;
         window.removeEventListener('message', receive);
+        window.removeEventListener('no996:host-auth-changed', refreshAccount);
         stopPresentation();
         themeObserver?.disconnect();
         mediaTheme?.removeEventListener?.('change', postPresentation);
@@ -381,11 +388,16 @@ export function createStudioPanel(React) {
         if (acknowledge) acknowledge(false);
       };
     }, [state.status, state.url, state.sessionExpiresIn]);
+    React.useEffect(() => {
+      if (state.status !== 'ready' || !state.url) return;
+      const origin = new URL(state.url).origin;
+      iframeRef.current?.contentWindow?.postMessage({ type: 'no996-openfilm:surface-visible', version: 1, visible }, origin);
+    }, [visible, state.status, state.url]);
     // Poll the Host's Studio state while the panel is up. On outage: silent
     // re-bootstrap with backoff — no "stopped" card, no copy asking anyone to
     // quit OpenFilm. Keep retrying until health recovers or the panel unmounts.
     React.useEffect(() => {
-      if (!HOST_HTTP || state.status !== 'ready') return undefined;
+      if (!visible || !HOST_HTTP || state.status !== 'ready') return undefined;
       let live = true;
       let misses = 0;
       let backoffMs = 2000;
@@ -416,12 +428,13 @@ export function createStudioPanel(React) {
       };
       check();
       const timer = setInterval(check, 5000);
-      return () => { live = false; clearInterval(timer); clearTimeout(retryTimer); };
-    }, [state.status, attempt]);
+      return () => { live = false; clearInterval(timer); clearTimeout(retryTimer); if (retryTimer) autoRetriedRef.current = false; };
+    }, [state.status, attempt, visible]);
     // Archive polling: archiving in the DSH sidebar has no channel into this
     // frame, and a stalled send is the symptom we are removing.
     React.useEffect(() => {
       if (!HOST_HTTP || !projectId || state.status !== 'ready') { setArchive(null); return undefined; }
+      if (!visible) return undefined;
       let live = true;
       const read = async () => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -438,7 +451,7 @@ export function createStudioPanel(React) {
       read();
       const timer = setInterval(read, 15000);
       return () => { live = false; clearInterval(timer); };
-    }, [projectId, state.status]);
+    }, [projectId, state.status, visible]);
     const changeArchive = async action => {
       if (!projectId || archiveBusy) return;
       setArchiveBusy(true);
@@ -456,89 +469,28 @@ export function createStudioPanel(React) {
 
     const [copyStatus, setCopyStatus] = React.useState('');
     const [showLog, setShowLog] = React.useState(false);
-    const failureCard = (code, httpStatus, traceId) => {
-      const summary = studioFailureSummary({ code, httpStatus, traceId, attempt });
-      const descKey = code === 'IFRAME_SILENT_TIMEOUT' ? 'studioSilentHint'
-        : code === 'OFFICIAL_SHELL_UNAVAILABLE' ? 'studioShellMismatch'
-          : code === 'RESTART_REQUIRED' ? 'studioRestartHint' : 'studioErrorDesc';
-      const buttonBase = {
-        appearance: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center',
-        justifyContent: 'center', gap: 6, padding: '8px 16px', borderRadius: 6,
-        fontSize: 14, fontWeight: 500, border: '1px solid transparent',
-      };
-      const ghost = { ...buttonBase, color: 'var(--dsw-alias-label-secondary)', background: 'transparent' };
-      const glyph = (...children) => h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, ...children);
-      const copySummary = async () => {
-        try { await navigator.clipboard.writeText(summary); setCopyStatus('studioCopied'); }
-        catch { setCopyStatus('studioCopyFallback'); }
-      };
-      return h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: '100%', padding: 'clamp(16px, 4vh, 40px)', boxSizing: 'border-box' } },
-        h('section', {
-          style: {
-            width: '100%', maxWidth: 480, margin: '0 auto', padding: 24, boxSizing: 'border-box',
-            background: 'var(--dsw-alias-bg-base)', border: '1px solid var(--dsw-alias-border-l1)',
-            borderRadius: 8, color: 'var(--dsw-alias-label-primary)',
-            boxShadow: '0 4px 6px -1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent), 0 2px 4px -1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent)',
-          },
-        },
-        h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 16 } },
-          h('span', { 'aria-hidden': true, style: { width: 40, height: 40, flexShrink: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--dsw-alias-bg-base))', color: 'var(--dsw-alias-state-warn-primary)' } },
-            h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-              h('circle', { cx: 12, cy: 12, r: 10 }),
-              h('line', { x1: 12, y1: 8, x2: 12, y2: 12 }),
-              h('line', { x1: 12, y1: 16, x2: 12.01, y2: 16 }))),
-          h('div', { style: { flexGrow: 1, minWidth: 0 } },
-            h('span', { style: { display: 'block', marginBottom: 4, fontSize: 12, fontWeight: 600, letterSpacing: '.5px', color: 'var(--dsw-alias-state-warn-primary)' } }, `${t('studioStatusFailed')}${Number.isInteger(httpStatus) ? ` · HTTP ${httpStatus}` : ''}`),
-            h('h2', { role: 'alert', style: { margin: '0 0 8px', fontSize: 18, lineHeight: 1.4, fontWeight: 600 } }, t('studioErrorTitle')),
-            h('p', { style: { margin: 0, fontSize: 14, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } }, t(descKey)))),
-        h('ol', { style: { margin: '16px 0', paddingLeft: 20, fontSize: 14, lineHeight: 1.6, color: 'var(--dsw-alias-label-primary)' } },
-          h('li', { style: { marginBottom: 4 } }, t('studioStep1')),
-          h('li', { style: { marginBottom: 4 } }, t('studioStep2')),
-          h('li', { style: { marginBottom: 0 } }, t('studioStep3'))),
-        h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 20 } },
-          h('button', { type: 'button', onClick: () => { setCopyStatus(''); retry(); }, style: { ...buttonBase, color: 'var(--dsw-alias-label-primary)', background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)', border: '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent)' } },
-            glyph(h('path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }), h('path', { d: 'M3 3v5h5' })), t('studioRetry')),
-          h('button', { type: 'button', onClick: () => void copySummary(), style: ghost },
-            glyph(h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })), t('studioCopyDiagnostic')),
-          h('a', { href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer', style: { ...ghost, textDecoration: 'none' } },
-            glyph(h('path', { d: 'M14 3h7v7' }), h('path', { d: 'M10 14 21 3' }), h('path', { d: 'M21 14v7H3V3h7' })), t('studioContact'))),
-        recover ? h('button', { type: 'button', onClick: recover, style: { ...ghost, marginTop: 12, border: '1px dashed var(--dsw-alias-border-l2)' } }, recoverLabel) : null,
-        h('div', { role: 'status', 'aria-live': 'polite', style: { minHeight: 17, marginTop: 8, fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' } }, copyStatus ? t(copyStatus) : ''),
-        h('div', { style: { marginTop: 12, borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: 8 } },
-          h('button', { type: 'button', onClick: () => { if (openDiagnostics) openDiagnostics(); else setShowLog(value => !value); }, style: { display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 0, background: 'transparent', cursor: 'pointer', fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } },
-            h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { transform: showLog ? 'rotate(90deg)' : 'none', transition: 'transform .2s ease' } },
-              h('polyline', { points: '9 18 15 12 9 6' })),
-            t('studioFailureDetails')),
-          h('div', { style: { display: showLog ? 'block' : 'none' } },
-            h('pre', { style: { margin: '16px 0 0', padding: 16, borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-secondary)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: 12, whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' } }, summary),
-            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 10 } },
-              h('span', { style: { fontSize: 10, color: 'var(--dsw-alias-label-secondary)' } }, t('studioContactHint')),
-              h('button', { type: 'button', onClick: () => void copySummary(), style: { ...ghost, padding: '4px 0', fontSize: 11, fontWeight: 650 } },
-                glyph(h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })), t('studioCopyDiagnostic'))))),
-        h('div', { style: { marginTop: 10, textAlign: 'center', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, t('studioFooter'))));
+    const copyFailureSummary = async summary => {
+      try { await navigator.clipboard.writeText(summary); setCopyStatus('studioCopied'); }
+      catch { setCopyStatus('studioCopyFallback'); setShowLog(true); }
     };
+    const retryFailure = () => { setCopyStatus(''); retry(); };
+    const toggleFailureLog = () => setShowLog(value => !value);
+
     let studio;
     const archived = archive?.available !== false && archive?.archived === true;
     if (state.status === 'loading' || state.status === 'idle') {
-      // Centered splash: breathing mark, title, one-line description, an
-      // indeterminate bar and a connection hint. Keyframes ride in a scoped
-      // <style> so the Host page needs no new CSS.
-      const splashCss = '@keyframes no996SplashBreathe{0%,100%{transform:scale(.94);opacity:.86}50%{transform:scale(1.06);opacity:1}}'
-        + '@keyframes no996SplashIndeterminate{0%{transform:translateX(-120%)}100%{transform:translateX(420%)}}';
-      studio = h('div', { role: 'status', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', minHeight: 320, background: 'var(--dsw-alias-bg-base)' } },
-        h('style', {}, splashCss),
-        h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: 24, maxWidth: 420 } },
-          h('div', { style: { width: 88, height: 88, marginBottom: 27, borderRadius: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, #f18427 12%, var(--dsw-alias-bg-base))', border: '1px solid color-mix(in srgb, #f18427 28%, transparent)', boxShadow: '0 8px 22px color-mix(in srgb, #f18427 16%, transparent)', animation: 'no996SplashBreathe 2.6s ease-in-out infinite', transformOrigin: 'center' } },
-            brandIcon ?? null),
-          h('div', { style: { fontSize: 21, letterSpacing: '-.035em', fontWeight: 720, color: 'var(--dsw-alias-label-primary)' } }, t('studioLoading')),
-          h('div', { style: { marginTop: 9, fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } }, t('studioLoadingDesc')),
-          h('div', { 'aria-hidden': true, style: { height: 3, width: 220, maxWidth: '70vw', margin: '26px auto 0', borderRadius: 99, overflow: 'hidden', background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent)' } },
-            h('div', { style: { display: 'block', height: '100%', width: '34%', borderRadius: 99, background: '#f18427', animation: 'no996SplashIndeterminate 2.2s ease-in-out infinite' } })),
-          h('div', { style: { marginTop: 12, fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, t('studioLoadingHint')),
-          recover ? h('button', { type: 'button', onClick: recover, style: { marginTop: 16, appearance: 'none', cursor: 'pointer', padding: '8px 16px', borderRadius: 10, fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', background: 'transparent', border: '1px dashed var(--dsw-alias-border-l2)' } }, recoverLabel) : null,
-          preset && !preset.ok ? h('p', { style: { margin: '12px 0 0', maxWidth: 420, fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } }, `${t('presetMissing')} ${String(preset.detail || '').slice(0, 120)}`) : null));
+      studio = renderLoading({ t, brandIcon, recover, recoverLabel, preset });
     } else if (state.status === 'error') {
-      studio = failureCard(state.code || 'PANEL_BOOTSTRAP_FAILED', state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]), state.traceId);
+      studio = renderFailure({
+        t, attempt,
+        code: state.code || 'PANEL_BOOTSTRAP_FAILED',
+        httpStatus: state.httpStatus ?? Number(/\bHTTP ([45]\d\d)\b/.exec(state.message)?.[1]),
+        traceId: state.traceId,
+        onRetry: retryFailure, recover, recoverLabel,
+        copyStatus, showLog,
+        onCopySummary: summary => void copyFailureSummary(summary),
+        onToggleLog: toggleFailureLog,
+      });
     } else {
       studio = h('iframe', {
         ref: iframeRef, title: t('studioTitle'), src: state.url,
@@ -571,7 +523,13 @@ export function createStudioPanel(React) {
     const silentOverlay = state.status === 'ready' && silent ? h('section', {
       style: { position: 'absolute', inset: 0, zIndex: 35, padding: 24, overflow: 'auto', background: 'var(--dsw-alias-bg-base, #18181b)', color: 'var(--dsw-alias-label-primary)' },
     },
-    failureCard('IFRAME_SILENT_TIMEOUT')) : null;
+    renderFailure({
+      t, attempt, code: 'IFRAME_SILENT_TIMEOUT',
+      onRetry: retryFailure, recover, recoverLabel,
+      copyStatus, showLog,
+      onCopySummary: summary => void copyFailureSummary(summary),
+      onToggleLog: toggleFailureLog,
+    })) : null;
 
     const banner = archived
       ? h('div', {

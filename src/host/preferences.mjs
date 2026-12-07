@@ -63,7 +63,7 @@ function sanitizeMarket(raw) {
   }
   const refreshedAt = typeof raw?.refreshedAt === 'string' ? raw.refreshedAt.slice(0, 40) : '';
   const seen = new Set();
-  const items = Array.isArray(raw?.items) ? raw.items.slice(0, 100).flatMap(item => {
+  const items = Array.isArray(raw?.items) ? raw.items.slice(0, 1000).flatMap(item => {
     let itemUrl = '';
     if (typeof item?.url === 'string' && item.url.length <= 1000 && /^https:\/\/[^\s]+$/i.test(item.url)) {
       try { const parsed = new URL(item.url); if (!parsed.username && !parsed.password) itemUrl = parsed.href; } catch { /* drop unsafe entry */ }

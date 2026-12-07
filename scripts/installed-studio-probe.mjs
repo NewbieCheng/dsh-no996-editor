@@ -15,6 +15,7 @@ const pkgDir = process.env.NO996_PROBE_PACKAGE_DIR ? resolve(process.env.NO996_P
 const temp = mkdtempSync(join(tmpdir(), 'openfilm-installed-probe-'));
 process.env.OPENFILM_HOME = join(temp, 'home');
 process.env.OPENFILM_SHARED_HOME = join(temp, 'home');
+process.env.OPENFILM_SAVED = join(temp, 'saved');
 
 process.env.OPENFILM_NO_UPDATE_CHECK = '1';
 process.env.OPENFILM_NO_STATS = '1';

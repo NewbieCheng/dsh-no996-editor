@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/host.ts b/packages/openfilm/studio/ui/src/lib/host.ts
+index d645d38..2814f34 100644
+--- a/packages/openfilm/studio/ui/src/lib/host.ts
++++ b/packages/openfilm/studio/ui/src/lib/host.ts
+@@ -67,6 +67,8 @@ export type HostSkillLook =
+ export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
+ 
+ export interface StudioHost {
++  /** The embedding product supplies onboarding, templates and updates. */
++  no996?: true;
+   /** the version of this interface the app speaks */
+   version: 1;
+   /** The desktop chat supplies its current title control and the projects' conversations. */
+@@ -113,6 +115,8 @@ export interface StudioHost {
+    * (the examples' "Explain how it's made"). Sent only when the person sends it.
+    */
+   ask?: (request: { text: string; refs: Reference[] }) => void;
++  /** DSH-only: place a cover request as an authorized draft, never send it. */
++  askCover?: (request: { projectId: string; text: string; signal?: AbortSignal }) => Promise<boolean>;
+   /**
+    * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
+    * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside

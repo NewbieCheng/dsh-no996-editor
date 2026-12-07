@@ -39,7 +39,9 @@ test('the entry keeps the panel in a slot rendered for the whole frame', async (
   assert.match(entry, /name: 'main', key: PANEL, locale: NS \}, PanelSeat\)/);
   assert.match(entry, /name: 'shell\.overlay', id: 'no996-openfilm-panel'/);
   assert.doesNotMatch(entry, /name: 'main', key: PANEL[^\n]*\}, Panel\)/);
-  assert.match(entry, /if \(!mounted\) return null/);
+  assert.match(entry, /if \(!keepStudioMounted\(shown, mounted, background\)\) return null/);
+  assert.doesNotMatch(entry, /name: 'sidebar\.footer\.action', id: 'no996-(studio-settings|host-diagnostics)'/);
+  assert.match(entry, /createEditingFooter\(React, \{ openStudio, DiagnosticsButton: FooterAction \}\)/);
   assert.match(entry, /display: shown \? 'flex' : 'none'/);
   assert.doesNotMatch(entry, /data-no996-return-to-dsh|panel-strip/);
   assert.match(entry, /recover: focus \? recover : undefined/);

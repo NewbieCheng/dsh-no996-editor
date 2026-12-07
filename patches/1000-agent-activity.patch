@@ -1,0 +1,12 @@
+diff --git a/packages/shared/src/agent-activity.ts b/packages/shared/src/agent-activity.ts
+index 97f4fff..1feb263 100644
+--- a/packages/shared/src/agent-activity.ts
++++ b/packages/shared/src/agent-activity.ts
+@@ -42,6 +42,7 @@ export const AGENT_ACTS = [
+   'files.search',
+   'files.edit',
+   'command.run',
++  'tool.call',
+   /* Asking the person a question (see publicAsk): only the question and its options are shown. */
+   'chat.ask',
+   /* Anything not recognized (rule ① above). */
