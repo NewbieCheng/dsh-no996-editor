@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 96e4bd7..005ddd3 100644
+index 96e4bd7..6162624 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,7 +8,7 @@
@@ -20,7 +20,7 @@ index 96e4bd7..005ddd3 100644
  import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
  import { ModelPopover } from '@/components/ModelPopover';
  import { Popover } from '@/components/Popover';
-+import { WorkModePill } from '@/components/WorkModePill';
++import { BatchProgressPill, WorkModePill } from '@/components/WorkModePill';
  import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
  import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
  import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
@@ -575,7 +575,7 @@ index 96e4bd7..005ddd3 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1389,17 +1727,74 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1389,17 +1727,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -617,6 +617,7 @@ index 96e4bd7..005ddd3 100644
 +          </Popover>
 +          <WorkModePill projectId={projectKey} conversation={sessionId} agent={agent} disabled={stopping} />
 +          <ContextUsage used={agentContext?.used ?? 0} size={agentContext?.size ?? 0} />
++          <BatchProgressPill disabled={stopping} />
 +          <div className="min-w-0 flex-1" />
 +          <input
 +            ref={attachInputRef}
@@ -654,7 +655,7 @@ index 96e4bd7..005ddd3 100644
              <button
                type="button"
                onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-@@ -1408,11 +1803,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1408,11 +1804,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
                aria-label={sendLabel}
              >
@@ -683,7 +684,7 @@ index 96e4bd7..005ddd3 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1421,19 +1832,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1421,19 +1833,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -704,7 +705,7 @@ index 96e4bd7..005ddd3 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1453,8 +1854,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1453,8 +1855,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -746,7 +747,7 @@ index 96e4bd7..005ddd3 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1481,6 +1915,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1481,6 +1916,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -754,7 +755,7 @@ index 96e4bd7..005ddd3 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
-@@ -1495,6 +1930,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1495,6 +1931,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />

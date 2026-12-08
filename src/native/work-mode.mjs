@@ -7,8 +7,15 @@
  * and pushes live `mode_update` SSE frames when the user or `no996_mode` changes phase.
  */
 
-export const WORK_MODES = Object.freeze(['auto', 'chat', 'design', 'produce']);
+export const WORK_MODES = Object.freeze(['auto', 'chat', 'design', 'batch', 'produce']);
 export const EFFECTIVE_PHASES = Object.freeze(['chat', 'design', 'produce']);
+
+/**
+ * Which phase a mode runs in. `batch` deliberately maps to `chat`: it must talk
+ * the plan and the scripts through with the person before anything is produced.
+ * A mode is not a phase — the phase is what the turn is doing right now.
+ */
+const PHASE_OF_MODE = Object.freeze({ auto: 'chat', chat: 'chat', design: 'design', produce: 'produce', batch: 'chat' });
 
 export const WORK_MODE_META = Object.freeze({
   auto: {
@@ -26,6 +33,11 @@ export const WORK_MODE_META = Object.freeze({
     shortLabel: '设计',
     description: '先全盘盘点素材并出「导演视觉与动效设计卡」与分镜，确认后再执行制作。',
   },
+  batch: {
+    label: '批量制片',
+    shortLabel: '批量',
+    description: '先问清这次做几条、每条差在哪，再为每条写一份剧本；确认剧本后才开工，成片逐条交付。',
+  },
   produce: {
     label: '制片执行',
     shortLabel: '制片',
@@ -35,9 +47,9 @@ export const WORK_MODE_META = Object.freeze({
 
 export function normalizeWorkModeState(raw) {
   const mode = WORK_MODES.includes(raw?.mode) ? raw.mode : 'auto';
-  const defaultPhase = mode === 'auto' ? 'chat' : mode;
+  const defaultPhase = PHASE_OF_MODE[mode] ?? 'chat';
   const effective = EFFECTIVE_PHASES.includes(raw?.effective)
-    ? (mode === 'auto' ? raw.effective : mode)
+    ? (mode === 'auto' ? raw.effective : defaultPhase)
     : defaultPhase;
   const autoExport = raw?.autoExport === true;
   const reason = typeof raw?.reason === 'string' ? raw.reason.slice(0, 160) : '';

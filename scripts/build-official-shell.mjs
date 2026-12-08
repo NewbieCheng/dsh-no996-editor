@@ -141,7 +141,8 @@ function main() {
     "plugins/cut/src/components/ProjectView.tsx",
     "plugins/cut/src/components/cover/CoverDesigner.tsx",
     "plugins/cut/src/components/cover/CoverInspector.tsx",
-    "plugins/cut/src/components/cover/No996CoverDraft.tsx"
+    "plugins/cut/src/components/cover/No996CoverDraft.tsx",
+  "packages/openfilm/studio/ui/src/components/WhatsNew.tsx"
 ];
   // Include staged + unstaged edits, and brand-new files on the PATCHED
   // allowlist (plain --untracked-files=no would omit OnboardingGate-style adds).

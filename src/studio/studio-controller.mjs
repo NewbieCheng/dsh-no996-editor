@@ -68,7 +68,7 @@ import { createVisionTools } from '../tools/vision-tool.mjs';
 import { createGetTool } from '../tools/get-tool.mjs';
 
 import { createClipTool } from '../tools/clip-tool.mjs';
-import { createAssetsTool } from '../tools/assets-tool.mjs';
+import { createBatchTool } from '../tools/batch-tool.mjs';import { createAssetsTool } from '../tools/assets-tool.mjs';
 import { createAudioTool } from '../tools/audio-tool.mjs';
 import { createExportTool } from '../tools/export-tool.mjs';
 import { createCliTool } from '../tools/cli-tool.mjs';
@@ -124,6 +124,13 @@ import { createDiagLogsController } from './studio-controller/routes/diag-logs.m
 import { createEnvironmentRoute } from './studio-controller/routes/environment.mjs';
 import { createDiagnosticsRoutes } from './studio-controller/routes/diagnostics.mjs';
 import { createEditingRoutes } from './studio-controller/routes/editing.mjs';
+import { createBatchRoutes } from './studio-controller/routes/batch.mjs';
+import { createPerfRoutes } from './studio-controller/routes/perf.mjs';
+import { createPerfMetrics } from '../host/perf-metrics.mjs';
+import { openBatchStore } from '../batch/batch-store.mjs';
+import { createBatchService } from '../batch/service.mjs';
+import { createStudioBatchPort } from '../batch/studio-port.mjs';
+import { ensureWorkConversation, createChatProjectState } from '../official/work-conversation.mjs';
 import { createEditingArchiveBatch } from '../project/editing-archive-batch.mjs';
 import { createSystemRoutes } from './studio-controller/routes/system.mjs';
 import { createTurnLog } from './studio-controller/turns.mjs';
@@ -377,6 +384,54 @@ export function createStudioController(ctx, createProxy, {
     }
     return brandMemory;
   } });
+  // Batch producing: opened on first use, because it needs the Studio client and
+  // the DSH session service that are assembled further down. A failed open is not
+  // cached, so the next request can retry after Studio restarts.
+  let batchServicePromise;
+  // The part projects this Host opened for batch works, by id. They exist and can
+  // be edited, but the project library deliberately never lists them.
+  const partProjects = new Map();
+  const batchService = () => {
+    if (disposed) return Promise.reject(new Error('Studio disposed'));
+    if (!batchServicePromise) {
+      batchServicePromise = (async () => {
+        const store = await openBatchStore({ storageDomain: ctx.storageDomain, z });
+        const port = createStudioBatchPort({
+          http: studioHttp(),
+          verifyProject: verifyOfficialProject,
+          // Part projects are opened by us, not listed in the library; remember
+          // them so the chat surface can accept them without widening the global
+          // project check.
+          onPart: part => { if (part?.projectId) partProjects.set(part.projectId, part.path ?? null); },
+        });
+        return createBatchService({
+          store,
+          studio: port,
+          subagents: ctx.get?.('subagents'),
+          resolveAgent: sessionId => ctx.sessionController?.resolveAgent?.(sessionId),
+          // A work's chat is its child session: bind the id the batch created to the
+          // work's own project conversation, so the left panel can read and continue
+          // it as that work's own chat.
+          bindChild: async input => {
+            await nativeAgentService?.bindChildSession?.(input.projectId, input.conversation, {
+              childId: input.childId,
+              parentSessionId: input.parentSessionId,
+            });
+            // The left panel lists conversations from the project's own chat
+            // store; this is what makes the work's chat appear (and be selected).
+            const chat = await officialStore();
+            await ensureWorkConversation(chat, {
+              projectId: input.projectId,
+              conversation: input.conversation,
+              title: input.title,
+            });
+          },
+        });
+      })();
+      batchServicePromise.catch(() => { batchServicePromise = undefined; });
+    }
+    return batchServicePromise;
+  };
   void preferences.get().then((p) => {
     if (p?.logRetentionDays) diagLog.setRetentionDays(p.logRetentionDays);
   }).catch(() => {});
@@ -434,7 +489,18 @@ export function createStudioController(ctx, createProxy, {
   const officialStore = () => {
     if (disposed) throw new Error('Studio disposed');
     if (!officialStorePromise) {
-      officialStorePromise = openOfficialChatStore(ctx, { z, requireVerifiedProject: verifyOfficialProject });
+      officialStorePromise = openOfficialChatStore(ctx, {
+        z,
+        // Part projects opened by this Host are real chat targets even though the
+        // project library never lists them; everything else is verified as before.
+        requireVerifiedProject: async projectId => {
+          if (partProjects.has(projectId)) {
+            const path = partProjects.get(projectId);
+            if (typeof path === 'string' && path) return { projectId, path };
+          }
+          return verifyOfficialProject(projectId);
+        },
+      });
       officialStorePromise.catch(() => { officialStorePromise = undefined; });
     }
     return officialStorePromise;
@@ -1107,7 +1173,7 @@ export function createStudioController(ctx, createProxy, {
     // an archived project withholds history and refuses writes, and both
     // surfaces (DSH sidebar, this panel) mutate the same durable set.
     return createOfficialChatRpc(await officialStore(), agentService, {
-      state: archiveState,
+      state: createChatProjectState({ isPartProject: id => partProjects.has(id), archiveState, available: archive.available }),
       hasExactSession: (projectId, conversation) => nativeSessions.hasExactSession(projectId, conversation),
       archive: async projectId => { const current = await archiveState(projectId); await archive.archive(current.sessionId, { stopActivity: true }); },
       unarchive: async projectId => { const current = await archiveState(projectId); await archive.unarchive(current.sessionId); },
@@ -1267,8 +1333,7 @@ export function createStudioController(ctx, createProxy, {
     log: (event, fields) => void log.info(event, fields),
     diag: diagLog,
   });
-  const agentService = officialShell ? nativeAgentService : null;
-  const disposeSearchRouter = searchRouter.mount();
+  const agentService = officialShell ? nativeAgentService : null;  const disposeSearchRouter = searchRouter.mount();
   void capabilitySettings.get().then(searchRouter.syncAllLiveAgents).catch(() => {});
   const registerProjectTool = tool => ctx.tools.register(capabilities.wrap(tool, isProjectAgent), {
     when: async ({ agent }) => isProjectAgent(agent) && await capabilities.visible(tool.name).catch(() => false),
@@ -1340,6 +1405,9 @@ export function createStudioController(ctx, createProxy, {
     createGetTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp, prepareVoice: voiceSettings.prepare }),
 
     createClipTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp }),
+    // Batch producing: plan first, start when asked. The service is lazy because it
+    // needs the Studio client and the DSH session service assembled below.
+    createBatchTool({ isProjectAgent, projectOf: projectOfAgent, service: batchService }),
     createAssetsTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp }),
     createExportTool({
       isProjectAgent,
@@ -1402,6 +1470,12 @@ export function createStudioController(ctx, createProxy, {
   const rollbackRoutes = router.rollback;
   trackRoute(registerCapabilityRoute({ ctx, register: registerRoute, settings: capabilitySettings, policy: capabilities, onChange: searchRouter.syncAllLiveAgents }));
   trackRoute(registerCreationLibraryRoute({ ctx, register: registerRoute, library: creationLibrary, verifyProject: verifyOfficialProject }));
+  trackRoute(createBatchRoutes({ ctx, register: registerRoute, track: trackRoute, getService: batchService }));
+
+  // Performance numbers the panel records as it mounts, rebuilds and exports.
+  // Read-only by design: the page asks for a snapshot, nothing can tune it.
+  const perfMetrics = createPerfMetrics();
+  trackRoute(createPerfRoutes({ ctx, register: registerRoute, track: trackRoute, metrics: perfMetrics }));
 
   // System capability (installed tools, downloads, ASR weights): one snapshot
   // shared by the Host RPC and the panel routes, defined in its own module.
@@ -1889,6 +1963,7 @@ export function createStudioController(ctx, createProxy, {
     const perm = await permissionsPromise?.catch?.(() => undefined);
     try { await perm?.close?.(); } catch { /* already closed */ }
     try { await (await brandMemory?.catch(() => undefined))?.close(); } catch { /* already closed */ }
+    try { await (await batchServicePromise?.catch?.(() => undefined))?.close?.(); } catch { /* already closed */ }
     const chat = await officialStorePromise?.catch(() => undefined);
     try { await chat?.close(); }
     finally { await studioCliGuard.stop(); await runtime.close(); }

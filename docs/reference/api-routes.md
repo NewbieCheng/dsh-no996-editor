@@ -8,7 +8,7 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 
 # HTTP 路由（自动生成）
 
-> 生成命令：`npm run docs:gen`。共 **26** 条。**不要手改**——改了也会被 `--check` 判为过期。
+> 生成命令：`npm run docs:gen`。共 **28** 条。**不要手改**——改了也会被 `--check` 判为过期。
 > 方法列来自 handler 里的 `request.method` 判断，可能不完整；镜像路由（如代理）不在此表。
 
 ## /api/no996-openfilm/
@@ -19,6 +19,7 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 | POST | `/api/no996-openfilm/asr` | exact | `src/studio/studio-controller/routes/system.mjs:9` |
 | GET/HEAD | `/api/no996-openfilm/attachment` | exact | `src/studio/studio-controller/routes/assets.mjs:16` |
 | POST | `/api/no996-openfilm/auth` | exact | `src/auth/auth-bridge.mjs:103` |
+| POST | `/api/no996-openfilm/batch` | exact | `src/studio/studio-controller/routes/batch.mjs:20` |
 | POST | `/api/no996-openfilm/bootstrap` | exact | `src/studio/studio-controller/routes/bootstrap.mjs:21` |
 | POST | `/api/no996-openfilm/client-diag` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:212` |
 | POST | `/api/no996-openfilm/client-log` | exact | `src/studio/studio-controller/routes/diagnostics.mjs:11` |
@@ -36,7 +37,8 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 | GET | `/api/no996-openfilm/editing-sessions` | exact | `src/studio/studio-controller/routes/editing.mjs:36` |
 | GET | `/api/no996-openfilm/environment` | exact | `src/studio/studio-controller/routes/environment.mjs:53` |
 | POST | `/api/no996-openfilm/logs` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:185` |
-| GET/POST | `/api/no996-openfilm/models` | exact | `src/studio/studio-controller.mjs:1412` |
+| GET/POST | `/api/no996-openfilm/models` | exact | `src/studio/studio-controller.mjs:1486` |
+| POST | `/api/no996-openfilm/perf` | exact | `src/studio/studio-controller/routes/perf.mjs:14` |
 | POST | `/api/no996-openfilm/renew-session` | exact | `src/studio/studio-controller/routes/bootstrap.mjs:83` |
 | POST | `/api/no996-openfilm/system/check` | exact | `src/studio/studio-controller/routes/system.mjs:75` |
 | POST | `/api/no996-openfilm/system/install` | exact | `src/studio/studio-controller/routes/system.mjs:87` |

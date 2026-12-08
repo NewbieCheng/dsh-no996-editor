@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 72cad6b..dee628d 100644
+index 72cad6b..d6bdb16 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -84,7 +84,7 @@ index 72cad6b..dee628d 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -331,12 +371,50 @@ export const enUS = {
+@@ -331,12 +371,53 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -97,14 +97,17 @@ index 72cad6b..dee628d 100644
 +    short_auto: 'Auto',
 +    short_chat: 'Chat',
 +    short_design: 'Design',
++    short_batch: 'Batch',
 +    short_produce: 'Produce',
 +    label_auto: 'Smart Auto',
 +    label_chat: 'Quick Chat',
 +    label_design: 'Director Design',
++    label_batch: 'Batch Production',
 +    label_produce: 'Full Production',
 +    desc_auto: 'Automatically switches between design and production by task complexity',
 +    desc_chat: 'Light Q&A or small edits without triggering full storyboards',
 +    desc_design: 'Audit assets and draft visual & motion storyboard first, then confirm',
++    desc_batch: 'Settle how many films and how they differ, write the scripts first, then produce after you confirm',
 +    desc_produce: 'Execute storyboard with continuous-growth motion & 100-pt check to preview',
 +    shortExport: 'Export',
 +    autoExportLabel: 'Auto-export when done',
@@ -137,7 +140,7 @@ index 72cad6b..dee628d 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -493,4 +571,24 @@ export const enUS = {
+@@ -493,4 +574,24 @@ export const enUS = {
      revertTitle: 'Undo what this turn changed?',
      revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',
    },

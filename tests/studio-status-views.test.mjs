@@ -29,7 +29,7 @@ test('the failure log expands inline and never opens a host dialog', () => {
     onCopySummary: () => { copied += 1; },
   };
   let tree = renderFailure(props);
-  const toggle = find(tree, 'button').find(button => String(button.props.className).includes('n996s-toggle'));
+  const toggle = find(tree, 'button').find(button => String(button.props.className).includes('n996s-log-toggle'));
   assert.ok(toggle, 'the card renders a log toggle');
   assert.equal(toggle.props['aria-expanded'], false);
   const logBefore = find(tree, 'div').find(node => node.props.id === toggle.props['aria-controls']);
@@ -38,12 +38,12 @@ test('the failure log expands inline and never opens a host dialog', () => {
   assert.equal(toggled, 1, 'the toggle stays in the card instead of opening a dialog');
 
   tree = renderFailure({ ...props, showLog: true });
-  const toggleAfter = find(tree, 'button').find(button => String(button.props.className).includes('n996s-toggle'));
+  const toggleAfter = find(tree, 'button').find(button => String(button.props.className).includes('n996s-log-toggle'));
   assert.equal(toggleAfter.props['aria-expanded'], true);
   const logAfter = find(tree, 'div').find(node => node.props.id === toggleAfter.props['aria-controls']);
   assert.equal(logAfter.props['aria-hidden'], false);
   assert.match(text(logAfter), /No996 Studio · Startup diagnostic/);
-  const copy = find(tree, 'button').find(button => String(button.props.className).includes('n996s-log-copy'));
+  const copy = find(tree, 'button').find(button => String(button.props.className).includes('n996s-text-btn'));
   copy.props.onClick();
   assert.equal(copied, 1);
   const retry = find(tree, 'button').find(button => String(button.props.className).includes('n996s-btn--primary'));

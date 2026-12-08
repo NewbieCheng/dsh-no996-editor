@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index bc2002b..51eb237 100644
+index bc2002b..6c73b41 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
 @@ -54,6 +54,7 @@ export const ko: Words = {
@@ -18,7 +18,7 @@ index bc2002b..51eb237 100644
      command: {
        run: '명령 실행함',
      },
-@@ -326,12 +328,36 @@ export const ko: Words = {
+@@ -326,12 +328,39 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },
@@ -31,14 +31,17 @@ index bc2002b..51eb237 100644
 +    short_auto: '자동',
 +    short_chat: '대화',
 +    short_design: '설계',
++    short_batch: '일괄',
 +    short_produce: '제작',
 +    label_auto: '스마트 자동',
 +    label_chat: '빠른 대화',
 +    label_design: '디렉터 설계',
++    label_batch: '일괄 제작',
 +    label_produce: '전체 제작',
 +    desc_auto: '작업 복잡도에 따라 설계 또는 제작 단계를 자동 전환합니다',
 +    desc_chat: '간단한 질문이나 부분 수정만 처리합니다',
 +    desc_design: '소재 점검 후 비주얼·모션 스토리보드를 설계하고 확인을 받습니다',
++    desc_batch: '몇 편인지 확인하고 각 편의 차이를 정한 뒤 대본을 먼저 만든 다음 확인 후 제작합니다',
 +    desc_produce: '연속 성장 모션과 100점 자체 점검을 거쳐 미리보기로 전달합니다',
 +    shortExport: '내보내기',
 +    autoExportLabel: '완료 후 자동 내보내기',

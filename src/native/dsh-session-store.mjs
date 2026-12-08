@@ -53,6 +53,13 @@ export function createDshSessionStore({ file, fs } = {}) {
     return record && typeof record === 'object' && record.sessions && typeof record.sessions === 'object' ? record : undefined;
   };
   const keyOf = conversation => (typeof conversation === 'string' && CONVERSATION.test(conversation) ? conversation : '');
+  /** A conversation's child binding: a batch work's session and the Agent that spawned it. */
+  const childEntryOf = (record, key) => {
+    const raw = record?.children?.[key];
+    if (!raw || typeof raw !== 'object') return undefined;
+    if (typeof raw.parentSessionId !== 'string' || !raw.parentSessionId) return undefined;
+    return { parentSessionId: raw.parentSessionId, mode: raw.mode === 'one-shot' ? 'one-shot' : 'continuable' };
+  };
   const selectionOf = (record, key) => {
     const raw = record?.selections?.[key];
     if (raw && typeof raw.provider === 'string' && raw.provider && typeof raw.model === 'string' && raw.model) {
@@ -124,11 +131,36 @@ export function createDshSessionStore({ file, fs } = {}) {
       const sessionId = record?.sessions[key];
       if (typeof sessionId !== 'string') return undefined;
       const selection = selectionOf(record, key);
+      const child = childEntryOf(record, key);
       return {
         sessionId,
+        ...(child ? { child: true, parentSessionId: child.parentSessionId, mode: child.mode } : {}),
         ...(typeof record.cwd === 'string' ? { cwd: record.cwd } : {}),
         ...(selection ? { selection } : {}),
       };
+    },
+    /**
+     * Remember that this conversation is a DSH child session created by a batch:
+     * the child id is the session, and the parent is the Agent that spawned it.
+     * It never creates an ordinary Session for it.
+     */
+    setChildSession(projectId, conversation, value) {
+      if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return;
+      if (!value || typeof value.sessionId !== 'string' || !value.sessionId) return;
+      if (typeof value.parentSessionId !== 'string' || !value.parentSessionId) return;
+      const record = data.projects[projectId] ?? (data.projects[projectId] = { sessions: {} });
+      const key = keyOf(conversation);
+      record.sessions ??= {};
+      record.sessions[key] = value.sessionId;
+      record.children ??= {};
+      // A spawned child starts fresh and accepts later messages; `fork` children
+      // inherit the parent's turns and are one-shot, which a work never is.
+      record.children[key] = { parentSessionId: value.parentSessionId, mode: value.mode === 'one-shot' ? 'one-shot' : 'continuable' };
+      flush();
+    },
+    /** The child binding of one conversation, or undefined for an ordinary Session. */
+    childOf(projectId, conversation) {
+      return childEntryOf(recordOf(projectId), keyOf(conversation));
     },
     setSession(projectId, conversation, value) {
       if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return;
@@ -179,6 +211,7 @@ export function createDshSessionStore({ file, fs } = {}) {
       const key = keyOf(conversation);
       if (record.sessions[key] === undefined) return;
       delete record.sessions[key];
+      if (record.children) delete record.children[key];
       if (Object.keys(record.sessions).length === 0) delete data.projects[projectId];
       flush();
     },

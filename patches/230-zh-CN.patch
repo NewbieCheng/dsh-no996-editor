@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9ee9d8c..adac41e 100644
+index 9ee9d8c..62e48b8 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -84,7 +84,7 @@ index 9ee9d8c..adac41e 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -330,12 +370,50 @@ export const zhCN: Words = {
+@@ -330,12 +370,53 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -97,14 +97,17 @@ index 9ee9d8c..adac41e 100644
 +    short_auto: '自动',
 +    short_chat: '对话',
 +    short_design: '设计',
++    short_batch: '批量',
 +    short_produce: '制片',
 +    label_auto: '智能自动',
 +    label_chat: '快速对话',
 +    label_design: '导演设计',
++    label_batch: '批量制片',
 +    label_produce: '制片执行',
 +    desc_auto: '按需求复杂度与素材状态自动切换设计或直接执行',
 +    desc_chat: '轻量问答、改单句字幕或微调，不开重分镜流程',
 +    desc_design: '先盘点素材出视觉设计卡与分镜，确认后再执行',
++    desc_batch: '先说清做几条、每条差在哪，先出剧本，确认后逐条成片',
 +    desc_produce: '按分镜全速出片，过连续生长与 100 分自检后交付预览',
 +    shortExport: '导出',
 +    autoExportLabel: '完成后自动导出',
@@ -137,7 +140,7 @@ index 9ee9d8c..adac41e 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -492,4 +570,24 @@ export const zhCN: Words = {
+@@ -492,4 +573,24 @@ export const zhCN: Words = {
      revertTitle: '撤销这一轮的改动？',
      revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',
    },

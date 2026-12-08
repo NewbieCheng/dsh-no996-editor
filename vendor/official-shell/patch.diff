@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 96e4bd7..005ddd3 100644
+index 96e4bd7..6162624 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,7 +8,7 @@
@@ -20,7 +20,7 @@ index 96e4bd7..005ddd3 100644
  import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
  import { ModelPopover } from '@/components/ModelPopover';
  import { Popover } from '@/components/Popover';
-+import { WorkModePill } from '@/components/WorkModePill';
++import { BatchProgressPill, WorkModePill } from '@/components/WorkModePill';
  import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
  import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
  import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
@@ -575,7 +575,7 @@ index 96e4bd7..005ddd3 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1389,17 +1727,74 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1389,17 +1727,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -617,6 +617,7 @@ index 96e4bd7..005ddd3 100644
 +          </Popover>
 +          <WorkModePill projectId={projectKey} conversation={sessionId} agent={agent} disabled={stopping} />
 +          <ContextUsage used={agentContext?.used ?? 0} size={agentContext?.size ?? 0} />
++          <BatchProgressPill disabled={stopping} />
 +          <div className="min-w-0 flex-1" />
 +          <input
 +            ref={attachInputRef}
@@ -654,7 +655,7 @@ index 96e4bd7..005ddd3 100644
              <button
                type="button"
                onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-@@ -1408,11 +1803,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1408,11 +1804,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
                aria-label={sendLabel}
              >
@@ -683,7 +684,7 @@ index 96e4bd7..005ddd3 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1421,19 +1832,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1421,19 +1833,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -704,7 +705,7 @@ index 96e4bd7..005ddd3 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1453,8 +1854,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1453,8 +1855,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -746,7 +747,7 @@ index 96e4bd7..005ddd3 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1481,6 +1915,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1481,6 +1916,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -754,7 +755,7 @@ index 96e4bd7..005ddd3 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
-@@ -1495,6 +1930,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1495,6 +1931,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />
@@ -2234,10 +2235,10 @@ index 0000000..ee4fb56
 +}
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..aaa1f6f
+index 0000000..1d5fa83
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,313 @@
 +'use client';
 +
 +import React from 'react';
@@ -2255,6 +2256,7 @@ index 0000000..aaa1f6f
 +  { id: 'auto', icon: Sparkles },
 +  { id: 'chat', icon: MessageSquare },
 +  { id: 'design', icon: Compass },
++  { id: 'batch', icon: Clapperboard },
 +  { id: 'produce', icon: Clapperboard },
 +];
 +
@@ -2391,6 +2393,161 @@ index 0000000..aaa1f6f
 +            />
 +          </span>
 +        </button>
++      </div>
++    </Popover>
++  );
++}
++
++// ---- 批量制片进度入口（合并进本文件以避免新增源文件：补丁只允许改既有文件）----
++
++
++/**
++ * 批量制片进度入口。
++ *
++ * 它只读本机 Host 的批次状态，不启动任何东西：批次由对话里的 no996_batch 决定。
++ * 没有批次时完全不渲染——平时剪辑不该多出一个常驻按钮。
++ */
++
++type WorkState = 'queued' | 'making' | 'checking' | 'reviewable' | 'renderQueued' | 'rendering' | 'delivered' | 'needsAttention';
++
++interface WorkView {
++  workId: string;
++  title: string;
++  state: WorkState;
++  lastError?: { code?: string; message?: string };
++}
++
++interface BatchView {
++  batchId: string;
++  deliveryPolicy?: 'autoDeliver' | 'reviewFirst';
++  works: WorkView[];
++}
++
++const LABEL: Record<WorkState, string> = {
++  queued: '排队中',
++  making: '制作中',
++  checking: '检查中',
++  reviewable: '待你确认',
++  renderQueued: '开始导出',
++  rendering: '导出中',
++  delivered: '已交付',
++  needsAttention: '需要处理',
++};
++
++async function callBatch(body: unknown): Promise<any> {
++  const response = await fetch('/api/no996-openfilm/batch', {
++    method: 'POST',
++    credentials: 'same-origin',
++    headers: { 'content-type': 'application/json', accept: 'application/json' },
++    body: JSON.stringify(body),
++  });
++  const value = await response.json().catch(() => null);
++  if (!response.ok) throw new Error(value?.message || `HTTP ${response.status}`);
++  return value;
++}
++
++export function BatchProgressPill({ disabled = false }: { disabled?: boolean }) {
++  const [batches, setBatches] = React.useState<BatchView[]>([]);
++  const [open, setOpen] = React.useState(false);
++  const [busy, setBusy] = React.useState('');
++  const [error, setError] = React.useState('');
++  const anchorRef = React.useRef<HTMLButtonElement>(null);
++
++  React.useEffect(() => {
++    let live = true;
++    let timer: ReturnType<typeof setInterval> | undefined;
++    const load = async () => {
++      try {
++        const value = await callBatch({ action: 'list' });
++        if (live) { setBatches(Array.isArray(value?.batches) ? value.batches : []); setError(''); }
++      } catch {
++        if (live) setError('读不到制片进度');
++      }
++    };
++    void load();
++    timer = setInterval(load, 10000);
++    return () => { live = false; if (timer) clearInterval(timer); };
++  }, []);
++
++  const latest = batches[0];
++  const works = latest?.works ?? [];
++  if (!latest || works.length === 0) return null;
++
++  const done = works.filter(work => work.state === 'delivered').length;
++  const stalled = works.some(work => work.state === 'needsAttention');
++  const ratio = works.length ? done / works.length : 0;
++
++  const openWork = async (work: WorkView) => {
++    if (busy) return;
++    setBusy(work.workId);
++    setError('');
++    try {
++      const value = await callBatch({ action: 'open', batchId: latest.batchId, workId: work.workId });
++      if (!value?.projectId) { setError('这条影片还没准备好'); return; }
++      window.location.assign(`/projects/${value.projectId}`);
++    } catch (cause) {
++      setError(cause instanceof Error ? cause.message : '打不开这条影片');
++    } finally {
++      setBusy('');
++    }
++  };
++
++  return (
++    <Popover
++      open={open}
++      onOpenChange={setOpen}
++      placement="top"
++      align="start"
++      anchorRef={anchorRef}
++      bare
++      trigger={(
++        <button
++          ref={anchorRef}
++          type="button"
++          aria-haspopup="dialog"
++          aria-expanded={open}
++          aria-label={`制片进度 ${done}/${works.length}`}
++          title={error || `这次制片：${done}/${works.length} 个成片`}
++          disabled={disabled}
++          onClick={() => setOpen(!open)}
++          className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] data-[stalled=true]:text-[var(--text)]"
++          data-stalled={stalled ? 'true' : undefined}
++        >
++          <Clapperboard size={15} strokeWidth={1.75} />
++          <span className="tabular-nums">{done}/{works.length}</span>
++          <span className="relative h-[3px] w-8 overflow-hidden rounded-full bg-[var(--bg-hover)]">
++            <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--text)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
++          </span>
++          {stalled ? <span aria-hidden>!</span> : null}
++        </button>
++      )}
++    >
++      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`} onKeyDown={keepFocus}>
++        <div className="flex items-center justify-between px-1 pb-2 text-[11px] text-[var(--text-muted)]">
++          <span>{latest.deliveryPolicy === 'reviewFirst' ? '先看草稿' : '自动交付'}</span>
++          <span className="tabular-nums">{done}/{works.length}</span>
++        </div>
++        {error ? <p className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
++        <ul className="flex flex-col">
++          {works.map(work => (
++            <li key={work.workId} className="flex items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-[var(--bg-hover)]">
++              <span className="min-w-0 flex-1 truncate" title={work.title}>{work.title}</span>
++              <span className="shrink-0 text-[11px] text-[var(--text-muted)]" title={work.lastError?.message}>{LABEL[work.state] ?? work.state}</span>
++              {work.state === 'queued'
++                ? null
++                : (
++                  <button
++                    type="button"
++                    onClick={() => void openWork(work)}
++                    disabled={Boolean(busy)}
++                    className="shrink-0 rounded border border-[var(--bg-hover)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
++                  >
++                    {busy === work.workId ? '打开中…' : '打开'}
++                  </button>
++                )}
++            </li>
++          ))}
++        </ul>
 +      </div>
 +    </Popover>
 +  );
@@ -2552,7 +2709,7 @@ index 91081bc..c8aee6e 100644
          const given = new Map(references?.map((reference) => [reference.id, reference]));
          editor.update(() => $renderValue(text, (id) => given.get(id) ?? lookupRef.current(id), true));
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 72cad6b..dee628d 100644
+index 72cad6b..d6bdb16 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -2637,7 +2794,7 @@ index 72cad6b..dee628d 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -331,12 +371,50 @@ export const enUS = {
+@@ -331,12 +371,53 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -2650,14 +2807,17 @@ index 72cad6b..dee628d 100644
 +    short_auto: 'Auto',
 +    short_chat: 'Chat',
 +    short_design: 'Design',
++    short_batch: 'Batch',
 +    short_produce: 'Produce',
 +    label_auto: 'Smart Auto',
 +    label_chat: 'Quick Chat',
 +    label_design: 'Director Design',
++    label_batch: 'Batch Production',
 +    label_produce: 'Full Production',
 +    desc_auto: 'Automatically switches between design and production by task complexity',
 +    desc_chat: 'Light Q&A or small edits without triggering full storyboards',
 +    desc_design: 'Audit assets and draft visual & motion storyboard first, then confirm',
++    desc_batch: 'Settle how many films and how they differ, write the scripts first, then produce after you confirm',
 +    desc_produce: 'Execute storyboard with continuous-growth motion & 100-pt check to preview',
 +    shortExport: 'Export',
 +    autoExportLabel: 'Auto-export when done',
@@ -2690,7 +2850,7 @@ index 72cad6b..dee628d 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -493,4 +571,24 @@ export const enUS = {
+@@ -493,4 +574,24 @@ export const enUS = {
      revertTitle: 'Undo what this turn changed?',
      revertDescription: 'The files this turn changed go back to how they were before it; what changed since (yours in Studio, later turns\') stays. The turn stays in the chat.',
    },
@@ -2716,7 +2876,7 @@ index 72cad6b..dee628d 100644
 +  },
  };
 diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
-index da0ac5e..d264cab 100644
+index da0ac5e..9bf3b4f 100644
 --- a/apps/desktop/chat/src/i18n/locales/es.ts
 +++ b/apps/desktop/chat/src/i18n/locales/es.ts
 @@ -58,6 +58,7 @@ export const es: Words = {
@@ -2735,7 +2895,7 @@ index da0ac5e..d264cab 100644
      command: {
        run: 'Ejecutó un comando',
      },
-@@ -330,12 +332,36 @@ export const es: Words = {
+@@ -330,12 +332,39 @@ export const es: Words = {
      unarchive: 'Desarchivar',
      unpin: 'Dejar de fijar',
    },
@@ -2748,14 +2908,17 @@ index da0ac5e..d264cab 100644
 +    short_auto: 'Auto',
 +    short_chat: 'Chat',
 +    short_design: 'Diseño',
++    short_batch: 'Lote',
 +    short_produce: 'Prod',
 +    label_auto: 'Automático',
 +    label_chat: 'Chat rápido',
 +    label_design: 'Diseño de director',
++    label_batch: 'Producción por lotes',
 +    label_produce: 'Producción completa',
 +    desc_auto: 'Alterna automáticamente entre diseño y producción según la complejidad',
 +    desc_chat: 'Consultas breves y ajustes pequeños sin flujo completo',
 +    desc_design: 'Revisa recursos y diseña el guion visual antes de producir',
++    desc_batch: 'Primero define cuántas películas y en qué se diferencian, escribe los guiones y produce tras tu confirmación',
 +    desc_produce: 'Ejecuta el guion con crecimiento continuo y control de calidad hasta vista previa',
 +    shortExport: 'Exp',
 +    autoExportLabel: 'Autoexportar al terminar',
@@ -2775,7 +2938,7 @@ index da0ac5e..d264cab 100644
    turnAsk: {
      collapse: 'Contraer',
 diff --git a/apps/desktop/chat/src/i18n/locales/ja.ts b/apps/desktop/chat/src/i18n/locales/ja.ts
-index 68d41a3..2736399 100644
+index 68d41a3..fc1162f 100644
 --- a/apps/desktop/chat/src/i18n/locales/ja.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ja.ts
 @@ -58,6 +58,7 @@ export const ja: Words = {
@@ -2794,7 +2957,7 @@ index 68d41a3..2736399 100644
      command: {
        run: 'コマンドを実行しました',
      },
-@@ -330,12 +332,36 @@ export const ja: Words = {
+@@ -330,12 +332,39 @@ export const ja: Words = {
      unarchive: 'アーカイブを解除',
      unpin: 'ピン留めを外す',
    },
@@ -2807,14 +2970,17 @@ index 68d41a3..2736399 100644
 +    short_auto: '自動',
 +    short_chat: '会話',
 +    short_design: '設計',
++    short_batch: 'バッチ',
 +    short_produce: '制作',
 +    label_auto: 'スマート自動',
 +    label_chat: 'クイック会話',
 +    label_design: 'ディレクター設計',
++    label_batch: 'バッチ制作',
 +    label_produce: 'フル制作',
 +    desc_auto: 'タスクの複雑さに応じて設計・制作フェーズを自動切替',
 +    desc_chat: '簡単な質問や微調整のみ（絵コンテ工程は開かない）',
 +    desc_design: '素材確認と演出設計カード・絵コンテ作成後に確認して実行',
++    desc_batch: '本数を確認し、各本の違いを決めてから台本を先に作り、確認後に順次制作します',
 +    desc_produce: '連続成長モーションと100点検査でプレビューまで仕上げます',
 +    shortExport: '書出',
 +    autoExportLabel: '完了後に自動書き出し',
@@ -2834,7 +3000,7 @@ index 68d41a3..2736399 100644
    turnAsk: {
      collapse: '折りたたむ',
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index bc2002b..51eb237 100644
+index bc2002b..6c73b41 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
 @@ -54,6 +54,7 @@ export const ko: Words = {
@@ -2853,7 +3019,7 @@ index bc2002b..51eb237 100644
      command: {
        run: '명령 실행함',
      },
-@@ -326,12 +328,36 @@ export const ko: Words = {
+@@ -326,12 +328,39 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },
@@ -2866,14 +3032,17 @@ index bc2002b..51eb237 100644
 +    short_auto: '자동',
 +    short_chat: '대화',
 +    short_design: '설계',
++    short_batch: '일괄',
 +    short_produce: '제작',
 +    label_auto: '스마트 자동',
 +    label_chat: '빠른 대화',
 +    label_design: '디렉터 설계',
++    label_batch: '일괄 제작',
 +    label_produce: '전체 제작',
 +    desc_auto: '작업 복잡도에 따라 설계 또는 제작 단계를 자동 전환합니다',
 +    desc_chat: '간단한 질문이나 부분 수정만 처리합니다',
 +    desc_design: '소재 점검 후 비주얼·모션 스토리보드를 설계하고 확인을 받습니다',
++    desc_batch: '몇 편인지 확인하고 각 편의 차이를 정한 뒤 대본을 먼저 만든 다음 확인 후 제작합니다',
 +    desc_produce: '연속 성장 모션과 100점 자체 점검을 거쳐 미리보기로 전달합니다',
 +    shortExport: '내보내기',
 +    autoExportLabel: '완료 후 자동 내보내기',
@@ -2893,7 +3062,7 @@ index bc2002b..51eb237 100644
    turnAsk: {
      collapse: '접기',
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9ee9d8c..adac41e 100644
+index 9ee9d8c..62e48b8 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -2978,7 +3147,7 @@ index 9ee9d8c..adac41e 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -330,12 +370,50 @@ export const zhCN: Words = {
+@@ -330,12 +370,53 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -2991,14 +3160,17 @@ index 9ee9d8c..adac41e 100644
 +    short_auto: '自动',
 +    short_chat: '对话',
 +    short_design: '设计',
++    short_batch: '批量',
 +    short_produce: '制片',
 +    label_auto: '智能自动',
 +    label_chat: '快速对话',
 +    label_design: '导演设计',
++    label_batch: '批量制片',
 +    label_produce: '制片执行',
 +    desc_auto: '按需求复杂度与素材状态自动切换设计或直接执行',
 +    desc_chat: '轻量问答、改单句字幕或微调，不开重分镜流程',
 +    desc_design: '先盘点素材出视觉设计卡与分镜，确认后再执行',
++    desc_batch: '先说清做几条、每条差在哪，先出剧本，确认后逐条成片',
 +    desc_produce: '按分镜全速出片，过连续生长与 100 分自检后交付预览',
 +    shortExport: '导出',
 +    autoExportLabel: '完成后自动导出',
@@ -3031,7 +3203,7 @@ index 9ee9d8c..adac41e 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -492,4 +570,24 @@ export const zhCN: Words = {
+@@ -492,4 +573,24 @@ export const zhCN: Words = {
      revertTitle: '撤销这一轮的改动？',
      revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',
    },
@@ -3749,7 +3921,7 @@ index 0000000..5a7f9b2
 +  };
 +}
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index c15006b..40894cb 100644
+index c15006b..7e3a0cf 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -4033,7 +4205,7 @@ index c15006b..40894cb 100644
    );
  }
  
-+export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
++export type WorkMode = 'auto' | 'chat' | 'design' | 'batch' | 'produce';
 +export type WorkPhase = 'chat' | 'design' | 'produce';
 +export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
 +
@@ -9798,6 +9970,33 @@ index 0000000..bc032e7
 +  );
 +}
 \ No newline at end of file
+diff --git a/packages/openfilm/studio/ui/src/components/WhatsNew.tsx b/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
+index c2fa426..0f935f8 100644
+--- a/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
++++ b/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
+@@ -41,6 +41,14 @@ export function WhatsNew() {
+     return () => { live = false; };
+   }, []);
+ 
++  /* 本插件的更新公告：按版本记一次，看过就不再弹；只看本地，不依赖内核版本 */
++  React.useEffect(() => {
++    let seen: string | null = null;
++    try { seen = localStorage.getItem('no996.whats-new.seen'); } catch { /* private mode */ }
++    if (seen === RELEASE.version) return;
++    setShown(RELEASE);
++  }, []);
++
+   /* asked for (Settings › About, Developer): this release's notes */
+   React.useEffect(() => {
+     const onAsk = () => setShown(RELEASE);
+@@ -49,6 +57,7 @@ export function WhatsNew() {
+   }, []);
+ 
+   const close = React.useCallback(() => {
++    try { localStorage.setItem('no996.whats-new.seen', RELEASE.version); } catch { /* private mode */ }
+     if (marking) void api.setPrefs({ seenVersion: marking }).catch(() => {});
+     setMarking(null);
+     setShown(null);
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
 index 0000000..03f2a4a
@@ -13473,84 +13672,476 @@ index 1c8899b..65e7f22 100644
    };
  }
 diff --git a/packages/openfilm/studio/ui/src/lib/whats-new.ts b/packages/openfilm/studio/ui/src/lib/whats-new.ts
-index 108bfe1..94928a3 100644
+index 108bfe1..2dfe4d3 100644
 --- a/packages/openfilm/studio/ui/src/lib/whats-new.ts
 +++ b/packages/openfilm/studio/ui/src/lib/whats-new.ts
-@@ -105,6 +105,14 @@ export const RELEASE: ReleaseNotes = {
-       {
-         "kind": "fixed",
-         "text": "A web page or a film built to be slow to read can no longer stall Studio."
-+      },
-+      {
-+        "kind": "new",
-+        "text": "0.24.0: editing kernel upgraded to OpenFilm 0.5.2; the previous 0.4.0 stays available for rollback."
-+      },
-+      {
-+        "kind": "new",
-+        "text": "Work-mode picker, sign-in gate, recovery overlay and environment checks are wired into the new shell."
-       }
-     ],
-     "zh-CN": [
-@@ -191,6 +199,14 @@ export const RELEASE: ReleaseNotes = {
-       {
-         "kind": "fixed",
-         "text": "故意写得很难解析的网页或影片，不会再让 Studio 卡住。"
-+      },
-+      {
-+        "kind": "new",
-+        "text": "0.24.0：剪辑内核升到 OpenFilm 0.5.2；旧版 0.4.0 保留，可随时回退。"
-+      },
-+      {
-+        "kind": "new",
-+        "text": "工作模式选择、登录门、断线恢复与环境检查，已接回新版工作台。"
-       }
-     ],
-     "ja": [
-@@ -277,6 +293,14 @@ export const RELEASE: ReleaseNotes = {
-       {
-         "kind": "fixed",
-         "text": "読み込みに時間がかかるよう作られた Web ページや動画で Studio が止まらなくなりました。"
-+      },
-+      {
-+        "kind": "new",
-+        "text": "0.24.0：編集カーネルを OpenFilm 0.5.2 に更新。旧 0.4.0 も残し、いつでも戻せます。"
-+      },
-+      {
-+        "kind": "new",
-+        "text": "ワークモード切替、ログイン画面、復旧表示と環境チェックを新しいシェルに接続しました。"
-       }
-     ],
-     "ko": [
-@@ -363,6 +387,14 @@ export const RELEASE: ReleaseNotes = {
-       {
-         "kind": "fixed",
-         "text": "읽기 느리게 만든 웹 페이지나 영상이 더 이상 Studio를 멈추게 하지 못합니다."
-+      },
-+      {
-+        "kind": "new",
-+        "text": "0.24.0: 편집 커널을 OpenFilm 0.5.2로 올렸습니다. 이전 0.4.0도 남아 있어 언제든 되돌릴 수 있습니다."
-+      },
-+      {
-+        "kind": "new",
-+        "text": "작업 모드 선택, 로그인 화면, 복구 표시와 환경 검사를 새 셸에 연결했습니다."
-       }
-     ],
-     "es": [
-@@ -449,6 +481,14 @@ export const RELEASE: ReleaseNotes = {
-       {
-         "kind": "fixed",
-         "text": "Una página web o un vídeo hecho para leerse despacio ya no puede atascar Studio."
-+      },
-+      {
-+        "kind": "new",
-+        "text": "0.24.0: núcleo de edición actualizado a OpenFilm 0.5.2; el anterior 0.4.0 sigue disponible para volver atrás."
-+      },
-+      {
-+        "kind": "new",
-+        "text": "Selector de modo de trabajo, inicio de sesión, recuperación y comprobación del entorno, conectados al nuevo shell."
-       }
-     ]
-   }
+@@ -17,444 +17,31 @@ export type NoteKind = 'new' | 'improved' | 'fixed';
+ export interface ReleaseNote { kind: NoteKind; text: string }
+ export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
+ 
++/**
++ * 本插件的更新公告：只写中文。其它语言沿用同一份——半翻译的公告比中文更糟，
++ * 而这里说的都是这个插件自己的变化，跟编辑内核的版本没有关系。
++ */
++const NO996_NOTES: ReleaseNote[] = [
++  { kind: 'new', text: '批量制片模式：选它之后先说清做几条、每条差在哪，AI 先出剧本，你确认后才开工。' },
++  { kind: 'new', text: '剧本文件面板：每条影片一份剧本，可在右侧查看、修改，也能一键引用到对话里。' },
++  { kind: 'new', text: '对话内进度面板：输入框那一排显示进度，点开能看到逐条状态，并可进入草稿。' },
++  { kind: 'improved', text: '设置重写：通用、性能、品牌与 Logo 各自独立，性能面板自动记录剪辑台的加载与刷新。' },
++];
++
++export const NO996_ANNOUNCEMENT_VERSION = '0.27.0';
++
+ export const RELEASE: ReleaseNotes = {
+-  "version": "0.5.2",
+-  "date": "2026-11-30",
+-  "notes": {
+-    "en": [
+-      {
+-        "kind": "new",
+-        "text": "Cut has layouts for vertical films, as 剪映 has: the Layout button in Cut's top bar offers Vertical (viewer right) and Vertical (viewer left), with the viewer a full-height column, so a 9:16 film fills it."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "The Community's Articles are now Posts, in boards (Showcase, Tutorial, Questions, Discussion and more), listed hot, new or top, with the pinned and the most liked as highlights."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "A post's comments are threads, answers to answers, with likes on comments; a comment takes emoji and formatting, and Share is one button everywhere in the Community."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Translate a post or a comment in another language with your own agent: Settings › Services › Translation picks the agent and model."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Inworld makes video: MiniMax's Hailuo 3 Turbo, clips with sound, 5 to 10 seconds long."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "iPhone HDR footage keeps its look when graded: it is turned into SDR as the preview shows it, no longer flat and grey, and HDR and SDR clips match in every export."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "Premiere Pro and DaVinci Resolve XML also bring the footage itself, on a switched-off track under each clip with a look, with the whole file to trim into and its sound linked."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "The sidebar shows every project as the app opens, not only the open ones first and the rest a few seconds later."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "A Community profile's followers list says how many followers have no Community page yet, so its count and its list agree."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "On Windows, OpenFilm's folder goes in your Videos folder wherever you moved it, and a projects folder you choose in Settings › Storage gets the asset library beside it."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Agents and exports work on Intel Macs again."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Exports on Windows no longer fail with \"EBUSY: resource busy or locked, rename … resume.json\"."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Exports on Windows no longer repeat parts of the picture down the frame, as some H.264 and HEVC exports did."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Cut's and the canvas's shortcuts no longer act while the Community, the library or the projects cover the editor."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Renaming a project from the sidebar says why it could not, as the title bar does."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "The cover design says why when Remove background or another step fails, and its Design with AI works again."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Switch account for CodeBuddy works: CodeBuddy opens in a terminal to sign out and in with another account."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Updating Google Antigravity from Settings › Agents works on Windows."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "A new conversation's Assets chip has the name and icon of the Assets button it opens."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Liking, saving and commenting on a Community post work, and Esc closes only the window over a Community page."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "A web page or a film built to be slow to read can no longer stall Studio."
+-      }
+-    ],
+-    "zh-CN": [
+-      {
+-        "kind": "new",
+-        "text": "剪辑新增竖屏布局，和剪映一样：剪辑顶栏的布局按钮里有「竖屏创作（右）」「竖屏创作（左）」，预览占满一侧整列，9:16 的片子正好铺满。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "社区的文章改成了帖子，分在各个版块里（作品分享、教程、问答、讨论等），可以按热门、最新、最高排序，置顶和最受欢迎的帖子放在精选里。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "帖子的评论可以层层回复，评论也能点赞；写评论可以加表情和格式；社区里的分享统一成一个按钮。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "别的语言写的帖子和评论，可以用你自己的智能体翻译：在「设置 › 服务 › 翻译」里选智能体和模型。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Inworld 可以生成视频了：MiniMax 海螺 3 Turbo，带声音，5 到 10 秒。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "iPhone 拍的 HDR 素材调色后保持原样：先按预览里看到的样子转成 SDR 再调色，不再一调就发灰发平；HDR 和 SDR 片段在各种导出里也一致。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "导出 Premiere Pro 和达芬奇 XML 时，带效果的片段下方会多一条关闭的原素材轨道：整段原文件可以随意修剪，声音也连在一起。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "侧边栏打开应用时就显示全部项目，不再先出打开的几个、其余的过几秒才出来。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "社区主页的粉丝列表会说明有几位还没有社区主页，数字和列表对得上。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "Windows 上，OpenFilm 的文件夹跟着「视频」文件夹走，你把它挪到哪都行；在「设置 › 存储」里换了项目文件夹，素材库也会放在它旁边。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Intel 芯片的 Mac 上，智能体和导出恢复正常。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows 上导出不再报「EBUSY: resource busy or locked, rename … resume.json」。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows 上导出的视频不再出现图形纵向重复、错位，部分 H.264 和 HEVC 导出曾有这个问题。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "社区、资源库或项目页盖住编辑器时，剪辑和画布的快捷键不再生效。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "在侧边栏重命名项目失败时，会和标题栏一样说明原因。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "封面设计里「抠图」等操作失败时会说明原因；AI 设计封面也恢复正常。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "CodeBuddy 的切换账号可以用了：会在终端里打开 CodeBuddy，退出后换另一个账号登录。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows 上在「设置 › 智能体」里更新 Google Antigravity 恢复正常。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "新对话里的「素材」标签和它打开的素材按钮名字、图标一致了。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "社区帖子的点赞、收藏和评论恢复正常；在社区页面上的弹窗里按 Esc 只关掉这个弹窗。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "故意写得很难解析的网页或影片，不会再让 Studio 卡住。"
+-      }
+-    ],
+-    "ja": [
+-      {
+-        "kind": "new",
+-        "text": "編集に縦型動画のレイアウトが加わりました（CapCut と同じく）。編集のトップバーにあるレイアウトボタンから「縦型編集（右）」「縦型編集（左）」を選ぶと、プレビューが片側の縦一列になり、9:16 の動画がぴったり収まります。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "コミュニティの記事は「投稿」になり、ボード（作品紹介、チュートリアル、質問、雑談など）に分かれました。人気順、新着順、トップ順で並べられ、固定された投稿と人気の投稿がハイライトに並びます。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "投稿のコメントはスレッドになり、返信に返信でき、コメントにいいねできます。コメントには絵文字と書式が使え、コミュニティの共有はどこでも同じボタンになりました。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "ほかの言語の投稿やコメントを、自分のエージェントで翻訳できます。「設定 › サービス › 翻訳」でエージェントとモデルを選びます。"
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Inworld で動画を作れます。MiniMax の Hailuo 3 Turbo、音声付きで 5〜10 秒です。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "iPhone の HDR 素材は色を調整しても見た目が保たれます。プレビューの見た目どおり SDR に変換してから調整するので、くすんで平板になりません。HDR と SDR のクリップはどの書き出しでもそろいます。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "Premiere Pro と DaVinci Resolve の XML に、効果付きクリップの下に元素材そのもののトラック（オフ）が付くようになりました。ファイル全体をトリムでき、音声もリンクされています。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "サイドバーはアプリを開いた時点ですべてのプロジェクトを表示します。開いているものが先に出て、残りが数秒遅れることはなくなりました。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "コミュニティのプロフィールのフォロワー一覧に、まだコミュニティのページがないフォロワーの数が表示され、数と一覧が合うようになりました。"
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "Windows では OpenFilm のフォルダが、移動先にかかわらず「ビデオ」フォルダに置かれます。「設定 › ストレージ」でプロジェクトフォルダを選ぶと、素材ライブラリはその隣に置かれます。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Intel Mac でエージェントと書き出しが再び動くようになりました。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows での書き出しが「EBUSY: resource busy or locked, rename … resume.json」で失敗しなくなりました。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows で書き出した動画で、図形が縦に繰り返されたりずれたりしなくなりました（一部の H.264 と HEVC の書き出しで起きていました）。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "コミュニティ、ライブラリ、プロジェクトの画面がエディタを覆っている間、編集とキャンバスのショートカットが効かなくなりました。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "サイドバーでプロジェクトの名前を変えられなかったとき、タイトルバーと同じく理由が表示されます。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "カバーデザインで「背景除去」などが失敗したとき理由が表示され、AI でデザインも再び動くようになりました。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "CodeBuddy のアカウント切り替えが動くようになりました。ターミナルで CodeBuddy が開き、ログアウトして別のアカウントでログインできます。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows で「設定 › エージェント」から Google Antigravity を更新できるようになりました。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "新しい会話の「素材」チップが、開く素材ボタンと同じ名前とアイコンになりました。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "コミュニティの投稿へのいいね、保存、コメントが動くようになり、コミュニティのページ上のウィンドウで Esc を押すとそのウィンドウだけが閉じます。"
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "読み込みに時間がかかるよう作られた Web ページや動画で Studio が止まらなくなりました。"
+-      }
+-    ],
+-    "ko": [
+-      {
+-        "kind": "new",
+-        "text": "편집에 세로 영상용 레이아웃이 생겼습니다(CapCut처럼). 편집 상단 바의 레이아웃 버튼에서 \"세로 편집 (오른쪽)\" 또는 \"세로 편집 (왼쪽)\"을 고르면 뷰어가 한쪽 전체 높이를 차지해 9:16 영상이 꽉 찹니다."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "커뮤니티의 글은 이제 게시물이며 게시판(작품 소개, 튜토리얼, 질문, 토론 등)에 나뉩니다. 인기순, 최신순, 최고순으로 볼 수 있고, 고정된 게시물과 인기 게시물이 하이라이트에 모입니다."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "게시물 댓글은 스레드로 답글에 답글을 달 수 있고, 댓글에 좋아요를 누를 수 있습니다. 댓글에 이모지와 서식을 쓸 수 있으며, 커뮤니티의 공유는 어디서나 같은 버튼입니다."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "다른 언어로 쓴 게시물과 댓글을 내 에이전트로 번역할 수 있습니다. 설정 › 서비스 › 번역에서 에이전트와 모델을 고릅니다."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Inworld로 영상을 만들 수 있습니다. MiniMax Hailuo 3 Turbo, 소리 포함 5~10초."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "iPhone HDR 영상은 색을 보정해도 모습이 유지됩니다. 미리보기에 보이는 대로 SDR로 바꾼 뒤 보정하므로 더 이상 회색으로 밋밋해지지 않고, HDR과 SDR 클립이 모든 내보내기에서 맞습니다."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "Premiere Pro와 DaVinci Resolve XML에 효과가 있는 클립 아래로 원본 영상 트랙(꺼짐)이 함께 들어갑니다. 파일 전체를 트림할 수 있고 소리도 연결되어 있습니다."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "사이드바가 앱을 열 때 모든 프로젝트를 바로 보여 줍니다. 열린 프로젝트만 먼저 나오고 나머지가 몇 초 뒤에 나오던 문제가 없어졌습니다."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "커뮤니티 프로필의 팔로워 목록에 아직 커뮤니티 페이지가 없는 팔로워 수가 표시되어, 숫자와 목록이 맞습니다."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "Windows에서 OpenFilm 폴더는 동영상 폴더를 어디로 옮겼든 그 안에 생깁니다. 설정 › 저장소에서 프로젝트 폴더를 고르면 에셋 라이브러리는 그 옆에 놓입니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Intel Mac에서 에이전트와 내보내기가 다시 됩니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows에서 내보내기가 더 이상 \"EBUSY: resource busy or locked, rename … resume.json\"으로 실패하지 않습니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows에서 내보낸 영상에 도형이 세로로 반복되거나 어긋나지 않습니다(일부 H.264, HEVC 내보내기에서 생기던 문제)."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "커뮤니티, 라이브러리, 프로젝트 화면이 에디터를 덮고 있을 때 편집과 캔버스 단축키가 동작하지 않습니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "사이드바에서 프로젝트 이름을 바꾸지 못하면 제목 표시줄처럼 그 이유를 알려 줍니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "표지 디자인에서 \"배경 제거\" 등이 실패하면 이유를 알려 주고, AI로 디자인도 다시 됩니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "CodeBuddy 계정 전환이 됩니다. 터미널에서 CodeBuddy가 열려 로그아웃 후 다른 계정으로 로그인할 수 있습니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Windows에서 설정 › 에이전트의 Google Antigravity 업데이트가 됩니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "새 대화의 에셋 칩이 열어 주는 에셋 버튼과 같은 이름과 아이콘이 되었습니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "커뮤니티 게시물의 좋아요, 저장, 댓글이 되고, 커뮤니티 페이지 위 창에서 Esc를 누르면 그 창만 닫힙니다."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "읽기 느리게 만든 웹 페이지나 영상이 더 이상 Studio를 멈추게 하지 못합니다."
+-      }
+-    ],
+-    "es": [
+-      {
+-        "kind": "new",
+-        "text": "Edición tiene diseños para vídeos verticales, como CapCut: el botón de diseño de su barra superior ofrece Vertical (visor a la derecha) y Vertical (visor a la izquierda), con el visor en una columna de toda la altura, donde un vídeo 9:16 cabe entero."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Los artículos de la Comunidad ahora son publicaciones, en foros (Escaparate, Tutorial, Preguntas, Debate y más), ordenadas por populares, nuevas o mejores, con las fijadas y las que más gustan como destacadas."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Los comentarios de una publicación son hilos, con respuestas a respuestas y me gusta en los comentarios; un comentario admite emoji y formato, y Compartir es un mismo botón en toda la Comunidad."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Traduce una publicación o un comentario en otro idioma con tu propio agente: Ajustes › Servicios › Traducción elige el agente y el modelo."
+-      },
+-      {
+-        "kind": "new",
+-        "text": "Inworld hace vídeo: Hailuo 3 Turbo de MiniMax, clips con sonido de 5 a 10 segundos."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "El material HDR del iPhone conserva su aspecto al etalonarlo: se pasa a SDR tal como lo muestra la vista previa, ya no queda plano y gris, y los clips HDR y SDR coinciden en todas las exportaciones."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "El XML de Premiere Pro y DaVinci Resolve trae también el material original, en una pista desactivada bajo cada clip con efectos, con el archivo entero para recortar y su sonido vinculado."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "La barra lateral muestra todos los proyectos al abrir la app, no solo los abiertos primero y el resto unos segundos después."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "La lista de seguidores de un perfil de la Comunidad dice cuántos aún no tienen página en la Comunidad, así el número y la lista coinciden."
+-      },
+-      {
+-        "kind": "improved",
+-        "text": "En Windows, la carpeta de OpenFilm va en tu carpeta Vídeos, dondequiera que la hayas movido, y una carpeta de proyectos elegida en Ajustes › Almacenamiento lleva la biblioteca de recursos al lado."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Los agentes y las exportaciones vuelven a funcionar en los Mac con Intel."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Las exportaciones en Windows ya no fallan con \"EBUSY: resource busy or locked, rename … resume.json\"."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Las exportaciones en Windows ya no repiten partes de la imagen hacia abajo, como pasaba en algunas exportaciones H.264 y HEVC."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Los atajos de Edición y del lienzo ya no actúan mientras la Comunidad, la biblioteca o los proyectos cubren el editor."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Cambiar el nombre de un proyecto desde la barra lateral dice por qué no se pudo, como la barra de título."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "El diseño de portada dice por qué falla Quitar fondo u otro paso, y Diseñar con IA vuelve a funcionar."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Cambiar de cuenta en CodeBuddy funciona: CodeBuddy se abre en una terminal para cerrar sesión y entrar con otra cuenta."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Actualizar Google Antigravity desde Ajustes › Agentes funciona en Windows."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "El chip Recursos de una conversación nueva tiene el nombre y el icono del botón Recursos que abre."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Dar me gusta, guardar y comentar una publicación de la Comunidad funcionan, y Esc cierra solo la ventana sobre una página de la Comunidad."
+-      },
+-      {
+-        "kind": "fixed",
+-        "text": "Una página web o un vídeo hecho para leerse despacio ya no puede atascar Studio."
+-      }
+-    ]
+-  }
++  version: NO996_ANNOUNCEMENT_VERSION,
++  date: '2026-12-08',
++  notes: {
++    en: NO996_NOTES,
++    'zh-CN': NO996_NOTES,
++    ja: NO996_NOTES,
++    ko: NO996_NOTES,
++    es: NO996_NOTES,
++  } as ReleaseNotes['notes'],
+ };
+ 
+-/** -1, 0 or 1 as `a` is older than, the same as or newer than `b` (x.y.z; a pre-release is older than its release). */
+ export function compareVersions(a: string, b: string): number {
+   const parse = (v: string) => {
+     const at = v.indexOf('-');
 diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 index 18c685b..486d1a7 100644
 --- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx

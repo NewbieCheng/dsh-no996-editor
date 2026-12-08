@@ -58,7 +58,7 @@ test('the settings section factory builds a component without a browser', () => 
   assert.ok(tree && typeof tree === 'object');
   assert.match(JSON.stringify(tree), /沉浸模式/);
   assert.match(JSON.stringify(tree), /嵌入模式/);
-  assert.match(JSON.stringify(tree), /概览/);
+  assert.match(JSON.stringify(tree), /通用/);
   assert.match(JSON.stringify(tree), /技能与提示词/);
   assert.equal(typeof injectSettingsCss, 'function');
 });
@@ -149,7 +149,7 @@ test('the old detail wall is gone; the detail seat reuses the new component', ()
 
 test('the settings page is split into tabs with a componentized kit', () => {
   const section = codeOf('src/ui/settings-section.mjs');
-  for (const label of ['概览', '外观', '技能与提示词', '模型与组件', '高级与诊断']) {
+  for (const label of ['通用', '外观', '性能', '技能与提示词', '模型与组件', '高级与诊断']) {
     assert.match(section, new RegExp(label), `missing tab ${label}`);
   }
   assert.match(section, /h\(Tabs, \{/);

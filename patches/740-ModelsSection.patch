@@ -1,0 +1,28 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx b/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
+index ed557e9..2933505 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
++++ b/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
+@@ -52,6 +52,14 @@ export function ModelsSection() {
+   const state = hook.state;
+   /* the card open over the page: a provider's id, or 'local' (this computer's models) */
+   const [card, setCard] = React.useState<string | null>(null);
++  /* Empty chat "Install ASR" sets this before opening Settings → Services. */
++  React.useEffect(() => {
++    try {
++      if (sessionStorage.getItem('openfilm.settings.card') !== 'local') return;
++      sessionStorage.removeItem('openfilm.settings.card');
++      setCard('local');
++    } catch { /* private mode */ }
++  }, []);
+   /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
+   useConnectAsk((id) => setCard(groupLead(id)));
+   const shown = card === 'local' ? null : state?.providers.find((p) => p.id === card) ?? null;
+@@ -65,7 +73,7 @@ export function ModelsSection() {
+           <ServicesBar hook={hook} onOpen={setCard} local={<LocalModelsChip hook={local} onOpen={() => setCard('local')} />} />
+           <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.defaultsNote')}>
+             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
+-            <LibraryRow hook={hook} />
++            {!studioHost?.no996 && <LibraryRow hook={hook} />}
+             <TranslateRow hook={hook} />
+           </SettingsGroup>
+         </>

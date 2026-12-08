@@ -1,16 +1,55 @@
+/**
+ * How long the editing page stays mounted after the person leaves it.
+ *
+ * Three choices, one stored value:
+ *   keep  — always keep it (the original default)
+ *   auto  — keep it for N minutes after leaving, then release the page
+ *   leave — release as soon as the person leaves
+ *
+ * "Release" only drops the page: the Host keeps running, no job stops, no draft
+ * is deleted. A page that is still showing is never released.
+ *
+ * Values written by 0.26.x are plain `keep` / `release` strings and keep working;
+ * `release` is read as `leave`, which is what it meant.
+ */
+
 const key = 'no996.studio.background';
 const eventName = 'no996:studio-background';
-let transient = 'keep';
 
+export const BACKGROUND_MODES = Object.freeze(['keep', 'auto', 'leave']);
+export const RELEASE_MINUTES = Object.freeze([1, 5, 15]);
+export const DEFAULT_RELEASE_MINUTES = 5;
+
+let transient = Object.freeze({ mode: 'keep', minutes: DEFAULT_RELEASE_MINUTES });
+
+/** Anything stored, written by hand, or passed by an older caller, as one shape. */
+export function normalizeBackground(raw) {
+  if (typeof raw === 'string') {
+    // 0.26.x: `release` meant "drop it when I leave".
+    return Object.freeze({ mode: raw === 'release' ? 'leave' : 'keep', minutes: DEFAULT_RELEASE_MINUTES });
+  }
+  const mode = BACKGROUND_MODES.includes(raw?.mode) ? raw.mode : 'keep';
+  const asked = Number(raw?.minutes);
+  const minutes = RELEASE_MINUTES.includes(asked) ? asked : DEFAULT_RELEASE_MINUTES;
+  return Object.freeze({ mode, minutes });
+}
+
+/** The stored choice; never throws, never returns something a caller must re-check. */
 export function getStudioBackground() {
-  try { return window.localStorage.getItem(key) === 'release' ? 'release' : 'keep'; }
-  catch { return transient; }
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null || raw === '') return transient;
+    if (raw === 'keep' || raw === 'release') return normalizeBackground(raw);
+    return normalizeBackground(JSON.parse(raw));
+  } catch {
+    return transient;
+  }
 }
 
 export function setStudioBackground(value) {
-  if (value !== 'keep' && value !== 'release') return;
-  transient = value;
-  try { window.localStorage.setItem(key, value); } catch { /* current window still keeps the choice */ }
+  const next = normalizeBackground(value);
+  transient = next;
+  try { window.localStorage.setItem(key, JSON.stringify({ version: 1, ...next })); } catch { /* this window still keeps the choice */ }
   window.dispatchEvent(new Event(eventName));
 }
 
@@ -21,4 +60,26 @@ export function subscribeStudioBackground(listener) {
   return () => { window.removeEventListener(eventName, changed); window.removeEventListener('storage', changed); };
 }
 
-export const keepStudioMounted = (shown, visited, policy) => shown || (visited && policy === 'keep');
+/** Whether the page should still be in the document: shown, or kept per the choice. */
+export function keepStudioMounted(shown, visited, policy) {
+  const { mode } = normalizeBackground(policy);
+  if (shown) return true;
+  if (!visited) return false;
+  return mode !== 'leave';
+}
+
+/** How long a hidden page may stay before auto-release; 0 means "no timer". */
+export function backgroundIdleMs(policy) {
+  const { mode, minutes } = normalizeBackground(policy);
+  return mode === 'auto' ? minutes * 60_000 : 0;
+}
+
+/** One short line for the settings row, so the choice reads without jargon. */
+export function describeBackground(policy) {
+  const { mode, minutes } = normalizeBackground(policy);
+  if (mode === 'auto') return `切走后 ${minutes} 分钟后释放页面`;
+  if (mode === 'leave') return '切走立即释放页面';
+  return '始终保留页面';
+}
+
+export const BACKGROUND_STORAGE_KEY = key;

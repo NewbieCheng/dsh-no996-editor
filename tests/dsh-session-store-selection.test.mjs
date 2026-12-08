@@ -55,3 +55,31 @@ test('legacy project-level model string still hydrates the default conversation'
   assert.equal(known?.sessionId, 'sess-legacy');
   assert.deepEqual(known?.selection, { provider: 'deepseek-official', model: 'deepseek-chat' });
 });
+
+test('a child session is remembered as its own binding, never as an ordinary one', () => {
+  const store = createDshSessionStore();
+  store.setChildSession('proj123', 'conv-a', { sessionId: 'child-1', parentSessionId: 'parent-1' });
+  assert.deepEqual(store.childOf('proj123', 'conv-a'), { parentSessionId: 'parent-1', mode: 'continuable' });
+  assert.equal(store.childOf('proj123', 'conv-b'), undefined);
+  assert.deepEqual(store.getSession('proj123', 'conv-a'), {
+    sessionId: 'child-1', child: true, parentSessionId: 'parent-1', mode: 'continuable',
+  });
+  // An ordinary session in the same project has no child flag at all.
+  store.setSession('proj123', 'conv-b', { sessionId: 'session-b' });
+  assert.equal('child' in store.getSession('proj123', 'conv-b'), false);
+  // Removing the conversation drops both halves of the binding.
+  store.removeSession('proj123', 'conv-a');
+  assert.equal(store.childOf('proj123', 'conv-a'), undefined);
+  assert.equal(store.getSession('proj123', 'conv-a'), undefined);
+  assert.equal(store.getSession('proj123', 'conv-b').sessionId, 'session-b');
+});
+
+test('a child binding without a parent, or with a bad id, is refused', () => {
+  const store = createDshSessionStore();
+  store.setChildSession('proj123', 'conv-a', { sessionId: 'child-1' });
+  assert.equal(store.childOf('proj123', 'conv-a'), undefined, 'no parent means no child binding');
+  store.setChildSession('proj123', 'conv-a', { parentSessionId: 'parent-1' });
+  assert.equal(store.childOf('proj123', 'conv-a'), undefined, 'no session id means nothing bound');
+  store.setChildSession('bad id', 'conv-a', { sessionId: 'child-1', parentSessionId: 'parent-1' });
+  assert.equal(store.childOf('bad id', 'conv-a'), undefined);
+});

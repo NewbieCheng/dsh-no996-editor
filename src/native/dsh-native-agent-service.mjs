@@ -844,7 +844,9 @@ export function createDshNativeAgentService({
     session.followPromise = (async () => {
       try {
         const iterable = ctx.sessionController.follow(
-          { address: { kind: 'session', sessionId: session.sessionId }, assistantStream: true },
+          { address: session.child
+            ? { kind: 'subagent', parentSessionId: session.child.parentSessionId, childSessionId: session.sessionId, mode: session.child.mode }
+            : { kind: 'session', sessionId: session.sessionId }, assistantStream: true },
           controller.signal,
         );
         for await (const frame of iterable) {
@@ -1012,6 +1014,20 @@ export function createDshNativeAgentService({
       const known = (typeof store.getSession === 'function' ? store.getSession(projectId, session.conversation) : undefined)
         ?? (session.conversation === '' ? store.get(projectId) : undefined);
 
+      // A batch work's conversation is a DSH child session that already exists.
+      // It is never created or resumed as an ordinary Session: `follow` and
+      // `prompt` below use the subagent seam instead.
+      if (known?.child === true && known.sessionId) {
+        if (!text(known.parentSessionId)) throw failure('OFFICIAL_AGENT_UNAVAILABLE', 'the work has no parent session');
+        session.sessionId = known.sessionId;
+        session.child = { parentSessionId: known.parentSessionId, mode: known.mode === 'one-shot' ? 'one-shot' : 'continuable' };
+        session.reopened = true;
+        sessionProjects.set(session.sessionId, { projectId, path: project.path, conversation: session.conversation });
+        ensureFollow(projectState, session);
+        void log?.('native-child-session', { projectId, conversation: session.conversation, parent: known.parentSessionId });
+        return session;
+      }
+
       if (known?.sessionId && await sessionExists(known.sessionId)) {
         // An older Studio could physically rename the folder after the Session
         // had bound its cwd. Keep the binding/history, but don't prompt it in the
@@ -1111,6 +1127,28 @@ export function createDshNativeAgentService({
       return typeof sid === 'string' ? sessionProjects.get(sid) : undefined;
     },
 
+    /**
+     * Bind an existing DSH child session to one work conversation. The child was
+     * created by the batch through the subagent service; this only records where
+     * it belongs, so the left panel can read and continue it as its own chat.
+     */
+    bindChildSession(projectId, conversation, value = {}) {
+      const childId = typeof value.childId === 'string' ? value.childId : '';
+      const parentSessionId = typeof value.parentSessionId === 'string' ? value.parentSessionId : '';
+      if (!childId) throw failure('OFFICIAL_AGENT_INPUT', 'childId is required');
+      if (!parentSessionId) throw failure('OFFICIAL_AGENT_INPUT', 'parentSessionId is required');
+      const projectState = projectStateOf(projectId);
+      const session = sessionStateOf(projectState, conversation);
+      if (session.sessionId && session.sessionId !== childId && session.inflight) {
+        throw failure('OFFICIAL_AGENT_BUSY', 'this conversation is running another session');
+      }
+      store.setChildSession(projectId, conversation, { sessionId: childId, parentSessionId });
+      session.sessionId = childId;
+      session.child = { parentSessionId, mode: 'continuable' };
+      session.ready = undefined;
+      return { sessionId: childId, parentSessionId };
+    },
+
     async send(projectId, { conversation, key, turnId, text: promptText, images, skillIds, meta } = {}) {
       if (typeof promptText !== 'string' || promptText.length > 200000) {
         throw failure('OFFICIAL_AGENT_INPUT', 'bad prompt', {
@@ -1176,10 +1214,23 @@ export function createDshNativeAgentService({
 
       try {
         void log?.('native-prompt-start', { projectId, conversation: session.conversation, sessionId: session.sessionId });
-        await ctx.sessionController.prompt(
-          { requestId, sessionId: session.sessionId, mode: 'queue', content },
-          new AbortController().signal,
-        );
+        if (session.child) {
+          // A work's child session is reached through the subagent service; the
+          // Session controller owns only ordinary Sessions.
+          const subagents = ctx.get?.('subagents');
+          if (!subagents || typeof subagents.prompt !== 'function') {
+            throw failure('OFFICIAL_AGENT_UNAVAILABLE', 'the child session of this work cannot be reached');
+          }
+          await subagents.prompt(
+            { requestId, childSessionId: session.sessionId, delivery: 'queue', content },
+            new AbortController().signal,
+          );
+        } else {
+          await ctx.sessionController.prompt(
+            { requestId, sessionId: session.sessionId, mode: 'queue', content },
+            new AbortController().signal,
+          );
+        }
         const outcome = await turnDone;
         const stopReason = outcome?.stopReason === 'cancelled' ? 'cancelled' : 'end_turn';
         void log?.('native-prompt-done', { projectId, conversation: session.conversation, stopReason, deltas: session.turnStats.deltas, textCommits: session.turnStats.textCommits });
@@ -1223,7 +1274,14 @@ export function createDshNativeAgentService({
       inflight.cancelled = true;
       let reached = true;
       try {
-        await ctx.sessionController.cancel({ sessionId: session.sessionId });
+        if (session.child) {
+          const subagents = ctx.get?.('subagents');
+          if (subagents && typeof subagents.interrupt === 'function') {
+            await subagents.interrupt({ childSessionId: session.sessionId });
+          }
+        } else {
+          await ctx.sessionController.cancel({ sessionId: session.sessionId });
+        }
       } catch {
         /* the turn may already be over: the chat still must stop waiting on it */
         reached = false;
@@ -1233,6 +1291,12 @@ export function createDshNativeAgentService({
        * that is gone (the same turn then never settles). Give DSH a moment to say it stopped, then settle it here: the
        * page returns to ready, and the next message is a new turn.
        */
+      // A child session reports its stop through the subagent seam we just called;
+      // waiting on the ordinary-session grace period would keep the work spinning.
+      if (session.child && reached) {
+        settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
+        return { ok: true };
+      }
       if (!inflight.cancelTimer) {
         inflight.cancelTimer = setTimeout(() => {
           if (session.inflight !== inflight) return;

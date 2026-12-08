@@ -133,9 +133,10 @@
 
   // src/studio/studio-status-views.mjs
   var LOG_ID = "no996-failure-log";
+  var TITLE_ID = "no996-failure-title";
   function createStudioStatusViews(React) {
     const h = React.createElement;
-    const svg = (props, ...children) => h("svg", {
+    const svg = (props2, ...children) => h("svg", {
       width: 16,
       height: 16,
       viewBox: "0 0 24 24",
@@ -145,14 +146,34 @@
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": true,
-      ...props
+      ...props2
     }, ...children);
     const icons2 = {
-      warn: () => svg(null, h("circle", { cx: 12, cy: 12, r: 10 }), h("line", { x1: 12, y1: 8, x2: 12, y2: 12 }), h("line", { x1: 12, y1: 16, x2: 12.01, y2: 16 })),
-      retry: () => svg(null, h("path", { d: "M21.5 2v6h-6" }), h("path", { d: "M21.34 15.57a10 10 0 1 1-.92-10.39l5.42-5.42" })),
-      contact: () => svg(null, h("path", { d: "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" })),
+      sadWarn: () => svg(
+        null,
+        h("circle", { cx: 12, cy: 12, r: 10 }),
+        h("path", { d: "M8 16c1.5-1.5 6.5-1.5 8 0" }),
+        h("path", { d: "M17 8v2" }),
+        h("path", { d: "M12 7v6" }),
+        h("path", { d: "M12 16h.01" })
+      ),
+      retry: () => svg(
+        null,
+        h("path", { d: "M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }),
+        h("path", { d: "M3 3v5h5" }),
+        h("path", { d: "M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" }),
+        h("path", { d: "M16 21v-5h5" })
+      ),
       copy: () => svg(null, h("rect", { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })),
-      chevron: () => svg({ width: 12, height: 12 }, h("polyline", { points: "9 18 15 12 9 6" })),
+      check: () => svg(null, h("polyline", { points: "20 6 9 17 4 12" })),
+      send: () => svg(null, h("line", { x1: 22, y1: 2, x2: 11, y2: 13 }), h("polygon", { points: "22 2 15 22 11 13 2 9 22 2" })),
+      bulb: () => svg(
+        null,
+        h("path", { d: "M9 18h6" }),
+        h("path", { d: "M10 22h4" }),
+        h("path", { d: "M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1.02.37 1.95 1.5 3.5.76.76 1.23 1.52 1.41 2.5" })
+      ),
+      chevron: () => svg({ width: 14, height: 14 }, h("polyline", { points: "9 18 15 12 9 6" })),
       mark: () => svg({ width: 44, height: 44 }, h("rect", { x: 2, y: 4, width: 20, height: 16, rx: 4 }), h("path", { d: "M10 9l5 3-5 3V9z", fill: "currentColor", stroke: "none" }))
     };
     function renderLoading({ t, brandIcon, recover, recoverLabel, preset }) {
@@ -162,13 +183,13 @@
         h(
           "div",
           { className: "n996s-loading" },
+          h("h1", { className: "n996s-sr-only" }, t("studioLoading")),
+          h("p", { className: "n996s-sr-only" }, t("studioLoadingDesc")),
           h(
             "div",
             { className: "n996s-loader-wrap", "aria-hidden": true },
             h("div", { className: "n996s-loader-box" }, brandIcon ?? icons2.mark())
           ),
-          h("h1", { className: "n996s-loading-title" }, t("studioLoading")),
-          h("p", { className: "n996s-loading-sub" }, t("studioLoadingDesc")),
           h("div", { className: "n996s-progress", "aria-hidden": true }, h("span", null)),
           h("p", { className: "n996s-loading-status" }, t("studioLoadingHint")),
           typeof recover === "function" ? h("button", { type: "button", className: "n996s-recover", onClick: recover }, recoverLabel) : null,
@@ -193,29 +214,27 @@
       const safeCode = safeStudioFailureCode(code);
       const summary = studioFailureSummary({ code: safeCode, httpStatus, traceId, attempt });
       const descKey = safeCode === "IFRAME_SILENT_TIMEOUT" ? "studioSilentHint" : safeCode === "OFFICIAL_SHELL_UNAVAILABLE" ? "studioShellMismatch" : safeCode === "RESTART_REQUIRED" ? "studioRestartHint" : "studioErrorDesc";
+      const copied = copyStatus === "studioCopied";
       return h(
         "div",
         { className: "n996s-stage", "data-no996-status": "failure" },
         h(
           "section",
-          { className: "n996s-card", "aria-labelledby": `${LOG_ID}-title` },
-          h(
-            "span",
-            { className: "n996s-badge" },
-            icons2.warn(),
-            `${t("studioStatusFailed")}${Number.isInteger(httpStatus) ? ` \xB7 HTTP ${httpStatus}` : ""}`
-          ),
-          h("h2", { id: `${LOG_ID}-title`, className: "n996s-title", role: "alert" }, t("studioErrorTitle")),
+          { className: "n996s-card", "aria-labelledby": TITLE_ID },
+          h("div", { className: "n996s-cute-icon", "aria-hidden": true }, icons2.sadWarn()),
+          h("h2", { id: TITLE_ID, className: "n996s-title", role: "alert" }, t("studioErrorTitle")),
           h("p", { className: "n996s-sub" }, t(descKey)),
           h(
-            "ol",
-            { className: "n996s-steps" },
-            [t("studioStep1"), t("studioStep2"), t("studioStep3")].map((line, index) => h(
-              "li",
-              { key: index, className: "n996s-step" },
-              h("span", { className: "n996s-step-num", "aria-hidden": true }, String(index + 1)),
-              h("span", null, line)
-            ))
+            "div",
+            { className: "n996s-advice" },
+            h("span", { className: "n996s-advice-icon", "aria-hidden": true }, icons2.bulb()),
+            h(
+              "div",
+              { className: "n996s-advice-text" },
+              h("p", null, t("studioStep1")),
+              h("p", null, h("strong", null, t("studioStep2"))),
+              h("p", null, t("studioStep3"))
+            )
           ),
           h(
             "div",
@@ -227,28 +246,37 @@
               t("studioRetry")
             ),
             h(
-              "button",
-              { type: "button", className: "n996s-btn n996s-btn--secondary", onClick: () => onCopySummary?.(summary) },
-              icons2.copy(),
-              t("studioCopyDiagnostic")
-            ),
-            h(
-              "a",
-              { className: "n996s-btn n996s-btn--tertiary", href: "https://github.com/NewbieCheng/dsh-no996-editor/issues", target: "_blank", rel: "noreferrer" },
-              icons2.contact(),
-              t("studioContact")
+              "div",
+              { className: "n996s-secondary" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "n996s-text-btn",
+                  "data-copied": copied ? "" : void 0,
+                  onClick: () => onCopySummary?.(summary)
+                },
+                copied ? icons2.check() : icons2.copy(),
+                copied ? t("studioCopied") : t("studioCopyDiagnostic")
+              ),
+              h(
+                "a",
+                { className: "n996s-text-btn", href: "https://github.com/NewbieCheng/dsh-no996-editor/issues", target: "_blank", rel: "noreferrer" },
+                icons2.send(),
+                t("studioContact")
+              )
             )
           ),
+          copyStatus === "studioCopyFallback" ? h("p", { className: "n996s-copied", role: "status" }, t("studioCopyFallback")) : null,
           typeof recover === "function" ? h("button", { type: "button", className: "n996s-recover", onClick: recover }, recoverLabel) : null,
-          h("div", { className: "n996s-copied", role: "status", "aria-live": "polite" }, copyStatus ? t(copyStatus) : ""),
           h(
             "div",
-            { className: "n996s-disclosure" },
+            { className: "n996s-log-panel" },
             h(
               "button",
               {
                 type: "button",
-                className: "n996s-toggle",
+                className: "n996s-log-toggle",
                 "aria-expanded": showLog,
                 "aria-controls": LOG_ID,
                 onClick: onToggleLog
@@ -262,29 +290,13 @@
               h(
                 "div",
                 { className: "n996s-log-clip" },
-                h(
-                  "div",
-                  { className: "n996s-log-card" },
-                  h(
-                    "div",
-                    { className: "n996s-log-head" },
-                    h("span", null, t("studioDiagnosticLog")),
-                    h(
-                      "button",
-                      { type: "button", className: "n996s-log-copy", onClick: () => onCopySummary?.(summary) },
-                      icons2.copy(),
-                      t("studioCopyDiagnostic")
-                    )
-                  ),
-                  h("pre", { className: "n996s-pre" }, summary),
-                  h("div", { className: "n996s-log-foot" }, t("studioContactHint"))
-                )
+                h("pre", { className: "n996s-pre", role: "region", "aria-label": t("studioDiagnosticLog") }, summary)
               )
             )
           ),
           h(
-            "footer",
-            { className: "n996s-card-footer" },
+            "div",
+            { className: "n996s-footer-code" },
             h("span", null, `${t("studioErrorCode")}: ${Number.isInteger(httpStatus) ? `HTTP ${httpStatus}` : safeCode}`),
             h("span", { className: "n996s-brand" }, t("studioFooter"))
           )
@@ -1097,6 +1109,10 @@
             } catch {
             }
             watchNavigationRef.current?.();
+            try {
+              props.onPanelLoaded?.();
+            } catch {
+            }
           },
           // No `sandbox` attribute: Chromium refuses file drops from the desktop
           // into a sandboxed frame (the cursor stays at "no entry" and the page gets
@@ -1211,19 +1227,34 @@
   // src/studio/background-policy.mjs
   var key = "no996.studio.background";
   var eventName = "no996:studio-background";
-  var transient = "keep";
+  var BACKGROUND_MODES = Object.freeze(["keep", "auto", "leave"]);
+  var RELEASE_MINUTES = Object.freeze([1, 5, 15]);
+  var DEFAULT_RELEASE_MINUTES = 5;
+  var transient = Object.freeze({ mode: "keep", minutes: DEFAULT_RELEASE_MINUTES });
+  function normalizeBackground(raw) {
+    if (typeof raw === "string") {
+      return Object.freeze({ mode: raw === "release" ? "leave" : "keep", minutes: DEFAULT_RELEASE_MINUTES });
+    }
+    const mode = BACKGROUND_MODES.includes(raw?.mode) ? raw.mode : "keep";
+    const asked = Number(raw?.minutes);
+    const minutes = RELEASE_MINUTES.includes(asked) ? asked : DEFAULT_RELEASE_MINUTES;
+    return Object.freeze({ mode, minutes });
+  }
   function getStudioBackground() {
     try {
-      return window.localStorage.getItem(key) === "release" ? "release" : "keep";
+      const raw = window.localStorage.getItem(key);
+      if (raw === null || raw === "") return transient;
+      if (raw === "keep" || raw === "release") return normalizeBackground(raw);
+      return normalizeBackground(JSON.parse(raw));
     } catch {
       return transient;
     }
   }
   function setStudioBackground(value) {
-    if (value !== "keep" && value !== "release") return;
-    transient = value;
+    const next = normalizeBackground(value);
+    transient = next;
     try {
-      window.localStorage.setItem(key, value);
+      window.localStorage.setItem(key, JSON.stringify({ version: 1, ...next }));
     } catch {
     }
     window.dispatchEvent(new Event(eventName));
@@ -1239,7 +1270,22 @@
       window.removeEventListener("storage", changed);
     };
   }
-  var keepStudioMounted = (shown, visited, policy) => shown || visited && policy === "keep";
+  function keepStudioMounted(shown, visited, policy) {
+    const { mode } = normalizeBackground(policy);
+    if (shown) return true;
+    if (!visited) return false;
+    return mode !== "leave";
+  }
+  function backgroundIdleMs(policy) {
+    const { mode, minutes } = normalizeBackground(policy);
+    return mode === "auto" ? minutes * 6e4 : 0;
+  }
+  function describeBackground(policy) {
+    const { mode, minutes } = normalizeBackground(policy);
+    if (mode === "auto") return `\u5207\u8D70\u540E ${minutes} \u5206\u949F\u540E\u91CA\u653E\u9875\u9762`;
+    if (mode === "leave") return "\u5207\u8D70\u7ACB\u5373\u91CA\u653E\u9875\u9762";
+    return "\u59CB\u7EC8\u4FDD\u7559\u9875\u9762";
+  }
 
   // src/ui/capability-controls.mjs
   var ENDPOINT = "/api/no996-openfilm/creation-capabilities";
@@ -2023,7 +2069,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     function Badge({ tone = "idle", children }) {
       return h("span", { [S2]: "badge", [`${S2}-tone`]: tone }, children);
     }
-    function Btn({ variant = "ghost", size = "md", icon: icon2, children, ...rest }) {
+    function Btn({ variant = "ghost", size = "md", icon, children, ...rest }) {
       return h(
         "button",
         {
@@ -2033,18 +2079,18 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           type: "button",
           ...rest
         },
-        icon2 ? h(Icon, { name: icon2 }) : null,
+        icon ? h(Icon, { name: icon }) : null,
         children ? h("span", { [S2]: "btn-label" }, children) : null
       );
     }
-    function IconButton({ icon: icon2, label, ...rest }) {
+    function IconButton({ icon, label, ...rest }) {
       return h("button", {
         [S2]: "icon-btn",
         type: "button",
         "aria-label": label,
         title: label,
         ...rest
-      }, h(Icon, { name: icon2 }));
+      }, h(Icon, { name: icon }));
     }
     function Switch({ checked, onChange, label, disabled }) {
       return h("button", {
@@ -2135,11 +2181,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "aria-valuenow": percent
       }, h("div", { [S2]: "progress-fill", style: { width: `${percent}%` } }));
     }
-    function EmptyState({ icon: icon2 = "info", title, hint, action }) {
+    function EmptyState({ icon = "info", title, hint, action }) {
       return h(
         "div",
         { [S2]: "empty" },
-        h("span", { [S2]: "empty-icon" }, h(Icon, { name: icon2, size: 18 })),
+        h("span", { [S2]: "empty-icon" }, h(Icon, { name: icon, size: 18 })),
         h("div", { [S2]: "empty-title" }, title),
         hint ? h("p", { [S2]: "empty-hint" }, hint) : null,
         action ? h("div", { [S2]: "empty-action" }, action) : null
@@ -2149,7 +2195,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const initial = String(name || "\u4E0D").trim().slice(0, 1).toUpperCase() || "\u4E0D";
       return h("span", { [S2]: "avatar", "aria-hidden": true }, initial);
     }
-    function Modal({ title, subtitle, icon: icon2, onClose, children, footer }) {
+    function Modal({ title, subtitle, icon, onClose, children, footer }) {
       return h(
         "div",
         {
@@ -2164,7 +2210,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           h(
             "header",
             { [S2]: "modal-head" },
-            icon2 ? h("span", { [S2]: "modal-icon" }, h(Icon, { name: icon2, size: 18 })) : null,
+            icon ? h("span", { [S2]: "modal-icon" }, h(Icon, { name: icon, size: 18 })) : null,
             h(
               "div",
               { [S2]: "modal-titles" },
@@ -2188,11 +2234,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         error ? h("span", { [S2]: "field-error" }, error) : null
       );
     }
-    function Input(props) {
-      return h("input", { [S2]: "input", ...props });
+    function Input(props2) {
+      return h("input", { [S2]: "input", ...props2 });
     }
-    function Textarea(props) {
-      return h("textarea", { [S2]: "input", ...props });
+    function Textarea(props2) {
+      return h("textarea", { [S2]: "input", ...props2 });
     }
     function Skeleton({ rows = 3 }) {
       return h(
@@ -2253,14 +2299,14 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       bean: "\u8C46\u5B50"
     };
     function captchaHint(prompt, iconTarget) {
-      const icon2 = ICON_LABEL[iconTarget] || "\u56FE\u6807";
-      if (prompt === "click_largest") return `\u8BF7\u70B9\u51FB\u6700\u5927\u7684${icon2}`;
-      if (prompt === "click_smallest") return `\u8BF7\u70B9\u51FB\u6700\u5C0F\u7684${icon2}`;
-      if (prompt === "click_second_smallest") return `\u8BF7\u70B9\u51FB\u7B2C\u4E8C\u5C0F\u7684${icon2}`;
-      if (prompt === "click_icon") return `\u8BF7\u70B9\u51FB\u56FE\u4E2D\u7684${icon2}`;
+      const icon = ICON_LABEL[iconTarget] || "\u56FE\u6807";
+      if (prompt === "click_largest") return `\u8BF7\u70B9\u51FB\u6700\u5927\u7684${icon}`;
+      if (prompt === "click_smallest") return `\u8BF7\u70B9\u51FB\u6700\u5C0F\u7684${icon}`;
+      if (prompt === "click_second_smallest") return `\u8BF7\u70B9\u51FB\u7B2C\u4E8C\u5C0F\u7684${icon}`;
+      if (prompt === "click_icon") return `\u8BF7\u70B9\u51FB\u56FE\u4E2D\u7684${icon}`;
       if (prompt === "click_sequence") return "\u8BF7\u6309\u63D0\u793A\u987A\u5E8F\u70B9\u51FB";
-      if (prompt === "click_size_asc") return `\u8BF7\u6309\u4ECE\u5C0F\u5230\u5927\u70B9\u51FB${icon2}`;
-      if (prompt === "click_size_desc") return `\u8BF7\u6309\u4ECE\u5927\u5230\u5C0F\u70B9\u51FB${icon2}`;
+      if (prompt === "click_size_asc") return `\u8BF7\u6309\u4ECE\u5C0F\u5230\u5927\u70B9\u51FB${icon}`;
+      if (prompt === "click_size_desc") return `\u8BF7\u6309\u4ECE\u5927\u5230\u5C0F\u70B9\u51FB${icon}`;
       return "\u8BF7\u5B8C\u6210\u4EBA\u673A\u9A8C\u8BC1";
     }
     return function LoginDialog({ busy, message, postAuth, onLogin, onClose }) {
@@ -2584,8 +2630,9 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       return data;
     }
     const TABS = [
-      { id: "overview", label: "\u6982\u89C8" },
+      { id: "overview", label: "\u901A\u7528" },
       { id: "appearance", label: "\u5916\u89C2" },
+      { id: "performance", label: "\u6027\u80FD" },
       { id: "tools", label: "\u6280\u80FD\u4E0E\u63D0\u793A\u8BCD" },
       { id: "models", label: "\u6A21\u578B\u4E0E\u7EC4\u4EF6" },
       { id: "advanced", label: "\u9AD8\u7EA7\u4E0E\u8BCA\u65AD" }
@@ -2593,9 +2640,26 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     return function No996SettingsSection() {
       const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
       const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
-      const [confirmRelease, setConfirmRelease] = React.useState(false);
       const [data, setData] = React.useState(null);
       const [tab, setTab] = React.useState("overview");
+      const [perf, setPerf] = React.useState(null);
+      React.useEffect(() => {
+        if (tab !== "performance") return void 0;
+        let live = true;
+        void fetch("/api/no996-openfilm/perf", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ action: "snapshot" })
+        }).then((response) => response.ok ? response.json() : null).then((value) => {
+          if (live) setPerf(value);
+        }).catch(() => {
+          if (live) setPerf(null);
+        });
+        return () => {
+          live = false;
+        };
+      }, [tab]);
       const [error, setError] = React.useState("");
       const [loading, setLoading] = React.useState(true);
       const [busy, setBusy] = React.useState(false);
@@ -2702,7 +2766,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "aria-label": TABS.find((item) => item.id === id)?.label,
         ...tab === id ? {} : { hidden: true }
       }, children);
-      const modeCard = (value, title, desc, icon2) => h(
+      const modeCard = (value, title, desc, icon) => h(
         "button",
         {
           key: value,
@@ -2712,7 +2776,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           ...presentation === value ? { [`${S2}-active`]: "1" } : {},
           onClick: () => setStudioPresentation(value)
         },
-        h("span", { [S2]: "mode-title" }, h(Icon, { name: icon2, size: 14 }), title),
+        h("span", { [S2]: "mode-title" }, h(Icon, { name: icon, size: 14 }), title),
         h("span", { [S2]: "mode-desc" }, desc)
       );
       return h(
@@ -2823,23 +2887,54 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             detail: "\u5207\u6362\u540E\u7ACB\u5373\u751F\u6548\uFF0C\u53EF\u5728\u5DE5\u4F5C\u65F6\u968F\u65F6\u6539\u56DE\u3002"
           }),
           h(Row, {
-            label: "\u5207\u51FA\u526A\u8F91\u53F0\u540E\u4FDD\u7559\u9875\u9762",
-            detail: background === "keep" ? "\u4FDD\u7559\u526A\u8F91\u9875\u9762\u548C\u8349\u7A3F\uFF0C\u5728\u540E\u53F0\u505C\u6B62\u72B6\u6001\u8F6E\u8BE2\uFF1B\u8FD4\u56DE\u65F6\u91CD\u65B0\u68C0\u67E5\u670D\u52A1\u3002" : "\u79BB\u5F00\u65F6\u5173\u95ED\u526A\u8F91\u9875\u9762\uFF0C\u8FD4\u56DE\u91CD\u65B0\u8FDE\u63A5\u3002\u79BB\u5F00\u524D\u8BF7\u4FDD\u5B58\u7F16\u8F91\u548C\u804A\u5929\u8349\u7A3F\u3002"
-          }, h(Switch, { checked: background === "keep", label: "\u5207\u51FA\u526A\u8F91\u53F0\u540E\u4FDD\u7559\u9875\u9762", onChange: (value) => {
-            if (value) {
-              setConfirmRelease(false);
-              setStudioBackground("keep");
-            } else setConfirmRelease(true);
-          } })),
-          confirmRelease && background === "keep" ? h(
-            Row,
-            { label: "\u5173\u95ED\u540E\u53F0\u4FDD\u7559\uFF1F", detail: "\u82E5\u526A\u8F91\u53F0\u5DF2\u5728\u540E\u53F0\uFF0C\u786E\u8BA4\u540E\u7ACB\u5373\u5173\u95ED\u5B83\u3002\u8BF7\u5148\u4FDD\u5B58\u672A\u4FDD\u5B58\u7684\u7F16\u8F91\u548C\u804A\u5929\u8349\u7A3F\u3002" },
-            h(Btn, { onClick: () => setConfirmRelease(false) }, "\u53D6\u6D88"),
-            h(Btn, { variant: "primary", onClick: () => {
-              setConfirmRelease(false);
-              setStudioBackground("release");
-            } }, "\u786E\u8BA4\u5173\u95ED")
-          ) : null
+            label: "\u540E\u53F0\u4FDD\u7559",
+            detail: `${describeBackground(background)}\u3002\u91CA\u653E\u53EA\u5173\u9875\u9762\uFF0C\u4E0D\u5F71\u54CD\u5DF2\u6D3E\u4EFB\u52A1\u3001\u5BFC\u51FA\u6216\u5DF2\u4FDD\u5B58\u7684\u8349\u7A3F\u3002`
+          }, h(Segmented, {
+            value: background.mode,
+            label: "\u540E\u53F0\u4FDD\u7559\u65B9\u5F0F",
+            options: [{ value: "keep", label: "\u59CB\u7EC8\u4FDD\u7559" }, { value: "auto", label: "\u81EA\u52A8\u91CA\u653E" }, { value: "leave", label: "\u79BB\u5F00\u5373\u91CA\u653E" }],
+            onChange: (mode) => setStudioBackground({ mode, minutes: background.minutes })
+          })),
+          background.mode === "auto" ? h(Row, {
+            label: "\u591A\u4E45\u540E\u91CA\u653E",
+            detail: "\u4ECE\u5207\u51FA\u526A\u8F91\u53F0\u5F00\u59CB\u8BA1\u65F6\uFF1B\u5207\u56DE\u6765\u4F1A\u91CD\u65B0\u8BA1\u65F6\u3002"
+          }, h(Segmented, {
+            value: String(background.minutes),
+            label: "\u81EA\u52A8\u91CA\u653E\u65F6\u95F4",
+            options: RELEASE_MINUTES.map((minutes) => ({ value: String(minutes), label: `${minutes} \u5206\u949F` })),
+            onChange: (value) => setStudioBackground({ mode: "auto", minutes: Number(value) })
+          })) : null
+        )),
+        panel("performance", h(
+          React.Fragment,
+          null,
+          h(
+            Card,
+            { title: "\u526A\u8F91\u53F0\u6027\u80FD", hint: "\u81EA\u52A8\u8BB0\u5F55\uFF0C\u4E0D\u9700\u8981\u624B\u52A8\u5F00\u542F\uFF1B\u53EA\u6709\u6253\u5F00\u8FD9\u4E00\u9875\u65F6\u624D\u8BFB\u53D6\u3002" },
+            perf ? h(
+              React.Fragment,
+              null,
+              h(Row, {
+                label: "\u8FDB\u5165\u526A\u8F91\u53F0",
+                badge: perf.slow?.enter ? h(Badge, { tone: "error" }, "\u504F\u6162") : h(Badge, { tone: "success" }, "\u6B63\u5E38"),
+                detail: `\u6700\u8FD1 ${perf.enter?.last ?? 0} ms \xB7 \u4E2D\u4F4D\u6570 ${perf.enter?.median ?? 0} ms \xB7 \u6700\u6162 ${perf.enter?.worst ?? 0} ms\uFF08\u6837\u672C ${perf.enter?.count ?? 0}\uFF09`
+              }),
+              h(Row, {
+                label: "\u9875\u9762\u91CD\u5EFA",
+                detail: `${perf.rebuild?.count ?? 0} \u6B21${(perf.rebuild?.reasons ?? []).length ? ` \xB7 \u539F\u56E0\uFF1A${perf.rebuild.reasons.map((item) => `${item.reason} ${item.count}`).join("\uFF0C")}` : ""}`
+              }),
+              h(Row, {
+                label: "\u5BFC\u51FA\u8017\u65F6",
+                badge: perf.slow?.export ? h(Badge, { tone: "warn" }, "\u504F\u6162") : void 0,
+                detail: `\u6700\u8FD1 ${perf.export?.last ?? 0} ms \xB7 \u4E2D\u4F4D\u6570 ${perf.export?.median ?? 0} ms\uFF08\u6837\u672C ${perf.export?.count ?? 0}\uFF09`
+              }),
+              h(Row, {
+                label: "\u5E38\u9A7B\u6210\u672C",
+                badge: perf.slow?.resident ? h(Badge, { tone: "warn" }, "\u504F\u9AD8") : void 0,
+                detail: `\u5185\u5B58\u7EA6 ${perf.resident?.memoryMb ?? 0} MB \xB7 \u6BCF\u79D2\u56DE\u8C03 ${perf.resident?.callbacksPerSecond ?? 0}`
+              })
+            ) : h(Row, { label: "\u8BFB\u53D6\u4E2D\u2026", detail: "\u6253\u5F00\u8FD9\u4E00\u9875\u624D\u4F1A\u53D6\u4E00\u6B21\u5FEB\u7167\u3002" })
+          )
         )),
         panel("tools", h(
           React.Fragment,
@@ -3192,7 +3287,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     let closeMenuListeners = null;
     let closeSwitcherListeners = null;
     let stopSearchWatch = null;
-    const icon2 = (name, size = 16) => {
+    const icon = (name, size = 16) => {
       const span = doc.createElement("span");
       span.className = "n996-icon";
       span.setAttribute("aria-hidden", "true");
@@ -3349,7 +3444,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       button.type = "button";
       button.title = title;
       button.setAttribute("aria-label", title);
-      button.append(icon2(iconName, 17));
+      button.append(icon(iconName, 17));
       button.addEventListener("click", (event) => {
         event.stopPropagation();
         action(button);
@@ -3438,7 +3533,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       closeMenus();
     };
     const pinBadge = () => {
-      const pin = icon2("pin", 12);
+      const pin = icon("pin", 12);
       pin.style.cssText += ";opacity:.78;margin-right:2px;vertical-align:-1px;color:var(--dsw-alias-label-tertiary, currentColor)";
       return pin;
     };
@@ -3447,7 +3542,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       button.type = "button";
       button.className = "n996-row-action";
       button.setAttribute("aria-label", label);
-      button.append(icon2(actionIcon, 16));
+      button.append(icon(actionIcon, 16));
       button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:inherit;opacity:0;cursor:pointer;font:inherit;line-height:1;";
       parent.addEventListener("mouseenter", () => {
         button.style.opacity = ".75";
@@ -3498,7 +3593,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         const chevron = doc.createElement("span");
         chevron.className = "n996-chevron";
         chevron.setAttribute("aria-hidden", "true");
-        chevron.append(icon2("chevron", 14));
+        chevron.append(icon("chevron", 14));
         chevron.style.transform = folderOpen ? "none" : "rotate(-90deg)";
         const name = doc.createElement("span");
         if (project.pinned) name.append(pinBadge());
@@ -3652,13 +3747,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       button.type = "button";
       button.setAttribute("role", "menuitem");
       button.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:0;border-radius:6px;background:none;text-align:left;cursor:pointer;font:inherit;color:" + (danger ? "var(--dsw-alias-state-error-primary, #e5484d)" : "inherit") + ";transition:background-color .12s ease;";
-      if (iconName) button.append(icon2(iconName, 15));
+      if (iconName) button.append(icon(iconName, 15));
       const textNode = doc.createElement("span");
       textNode.style.cssText = "flex:1 1 auto;min-width:0;";
       textNode.textContent = label;
       button.append(textNode);
       if (checked) {
-        const dot = icon2("dot", 10);
+        const dot = icon("dot", 10);
         dot.style.color = "var(--dsw-alias-state-business-primary, #4b7bec)";
         button.append(dot);
       }
@@ -4072,7 +4167,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       trigger.replaceChildren();
       const triggerLabel = doc.createElement("span");
       triggerLabel.textContent = mode === "editing" ? EDITING_LABEL : "\u5DE5\u4F5C\u533A";
-      const triggerCaret = icon2("chevron", 12);
+      const triggerCaret = icon("chevron", 12);
       triggerCaret.classList.add("n996-trigger-chevron");
       trigger.append(triggerLabel, triggerCaret);
       trigger.setAttribute("aria-haspopup", "menu");
@@ -4152,13 +4247,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         button.setAttribute("role", "menuitemradio");
         button.setAttribute("aria-checked", mode === value ? "true" : "false");
         button.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:0;border-radius:6px;background:none;color:inherit;text-align:left;cursor:pointer;font:inherit;transition:background-color .12s ease;";
-        if (iconName) button.append(icon2(iconName, 15));
+        if (iconName) button.append(icon(iconName, 15));
         const textNode = doc.createElement("span");
         textNode.style.cssText = "flex:1 1 auto;min-width:0;";
         textNode.textContent = label;
         button.append(textNode);
         if (mode === value) {
-          const dot = icon2("dot", 10);
+          const dot = icon("dot", 10);
           dot.style.color = "var(--dsw-alias-state-business-primary, #4b7bec)";
           button.append(dot);
         }
@@ -4329,9 +4424,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   // src/ui/editing-footer.mjs
   var icons = {
     account: ["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
+    sliders: ["M4 7h10", "M18 7h2", "M14 5v4", "M4 17h6", "M14 17h6", "M10 15v4"],
+    clapperboard: ["M3 10h18", "M6 10V6l4 2 2-4 4 2V10", "M4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9", "M8 14h3", "M14 14h2"],
+    refresh: ["M21 12a9 9 0 1 1-3-6.7", "M21 4v5h-5"],
     settings: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V21a2 2 0 1 1-4 0v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.63 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.08a1.7 1.7 0 0 0-1.52 1Z"]
   };
-  var icon = (h, name) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, icons[name].map((d) => h("path", { key: d, d })));
+  var iconOf = (h, name, size = 16) => h("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, icons[name].map((d) => h("path", { key: d, d })));
   var command = (openStudio, action) => {
     areaBus.command(action);
     openStudio();
@@ -4343,7 +4441,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const points = React.useSyncExternalStore((listener) => areaBus.subscribe((event) => {
         if (event.type === "workbench") listener();
       }), areaBus.points);
-      const button = (name, label, onClick, content) => h("button", { type: "button", "aria-label": label, title: label, "data-no996-footer-button": name, onClick }, icon(h, name), content);
+      const button = (name, label, onClick, content) => h("button", { type: "button", "aria-label": label, title: label, "data-no996-footer-button": name, onClick }, iconOf(h, name), content);
       return h(
         "div",
         { "data-no996-account-footer": wide ? "wide" : "rail" },
@@ -4373,21 +4471,29 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         popup.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
         popup.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
       };
-      const item = (label, action) => h("button", { type: "button", onClick: () => {
-        menu.current.hidePopover();
-        action();
-      } }, label);
+      const item = (iconName, label, hint, action) => h(
+        "button",
+        {
+          type: "button",
+          onClick: () => {
+            menu.current.hidePopover();
+            action();
+          }
+        },
+        iconOf(h, iconName, 15),
+        h("span", { "data-no996-footer-item": "" }, h("span", { "data-no996-footer-label": "" }, label), h("small", { "data-no996-footer-hint": "" }, hint))
+      );
       return h(
         React.Fragment,
         null,
-        h("button", { ref: anchor, type: "button", title: "\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", "aria-label": "\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", "aria-expanded": expanded, "aria-controls": "no996-settings-menu", "data-no996-footer-button": "gear", onClick: toggle }, icon(h, "settings")),
+        h("button", { ref: anchor, type: "button", title: "\u8BBE\u7F6E\u4E0E\u526A\u8F91\u5DE5\u5177", "aria-label": "\u8BBE\u7F6E\u4E0E\u526A\u8F91\u5DE5\u5177", "aria-expanded": expanded, "aria-controls": "no996-settings-menu", "data-no996-footer-button": "gear", onClick: toggle }, iconOf(h, "settings")),
         h(
           "div",
-          { ref: menu, id: "no996-settings-menu", popover: "auto", onToggle: (event) => setExpanded(event.newState === "open"), "data-no996-footer-menu": "", "aria-label": "\u89C6\u9891\u521B\u4F5C\u53F0\u83DC\u5355" },
-          item("\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", () => openSettings("no996-openfilm")),
-          item("\u526A\u8F91\u5DE5\u5177\u8BBE\u7F6E", () => command(openStudio, "settings")),
-          item("\u91CD\u65B0\u52A0\u8F7D\u526A\u8F91\u53F0\u2026", () => command(openStudio, "reload")),
-          item("DSH \u8BBE\u7F6E", () => openSettings())
+          { ref: menu, id: "no996-settings-menu", popover: "auto", onToggle: (event) => setExpanded(event.newState === "open"), "data-no996-footer-menu": "", "aria-label": "\u526A\u8F91\u53F0\u83DC\u5355" },
+          item("sliders", "\u526A\u8F91\u5DE5\u5177\u8BBE\u7F6E", "\u5B57\u5E55\u3001\u8F68\u9053\u4E0E\u5BFC\u51FA\u53C2\u6570", () => command(openStudio, "settings")),
+          item("clapperboard", "\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", "\u663E\u793A\u3001\u540E\u53F0\u4FDD\u7559\u3001\u8D26\u53F7\u4E0E\u6A21\u578B", () => openSettings("no996-openfilm")),
+          item("refresh", "\u5237\u65B0\u526A\u8F91\u53F0", "\u91CD\u65B0\u52A0\u8F7D\u9875\u9762\uFF0C\u4E0D\u91CD\u542F\u540E\u53F0", () => command(openStudio, "reload")),
+          item("settings", "DSH \u8BBE\u7F6E", "\u5DE5\u4F5C\u533A\u3001\u5916\u89C2\u4E0E\u8D26\u53F7", () => openSettings())
         )
       );
     };
@@ -4406,9 +4512,194 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   [data-no996-account-label]>small{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
   [data-no996-footer-button]:hover,[data-no996-footer-menu]>button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
   [data-no996-footer-button]:focus-visible,[data-no996-footer-menu]>button:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}
-  [data-no996-footer-menu]{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:184px;padding:4px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-size:12px}
-  [data-no996-footer-menu]>button{display:block;width:100%;text-align:left;padding:7px 9px}
+  [data-no996-footer-menu]{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:232px;padding:4px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-size:12px}
+  [data-no996-footer-menu]>button{display:flex;width:100%;gap:8px;align-items:flex-start;text-align:left;padding:6px 8px}
+  [data-no996-footer-menu]>button>svg{flex:none;margin-top:1px;color:var(--dsw-alias-label-secondary)}
+  [data-no996-footer-item]{display:flex;min-width:0;flex-direction:column;gap:1px}
+  [data-no996-footer-label]{color:var(--dsw-alias-label-primary)}
+  [data-no996-footer-hint]{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.3}
   `;
+    doc.head.append(style);
+    return () => style.remove();
+  }
+
+  // src/ui/batch-panel.mjs
+  var BATCH_STATE_LABELS = Object.freeze({
+    queued: "\u6392\u961F\u4E2D",
+    making: "\u5236\u4F5C\u4E2D",
+    checking: "\u68C0\u67E5\u4E2D",
+    reviewable: "\u5F85\u4F60\u770B",
+    renderQueued: "\u5F00\u59CB\u5BFC\u51FA",
+    rendering: "\u5BFC\u51FA\u4E2D",
+    delivered: "\u5DF2\u4EA4\u4ED8",
+    needsAttention: "\u9700\u8981\u4F60\u5904\u7406"
+  });
+  var STALLED = /* @__PURE__ */ new Set(["needsAttention"]);
+  function summarizeBatches(batches) {
+    const list = Array.isArray(batches) ? batches.filter((batch) => batch && typeof batch.batchId === "string") : [];
+    if (!list.length) return { count: 0, batches: [], done: 0, total: 0, stalled: 0, label: "" };
+    let done = 0;
+    let total = 0;
+    let stalled = 0;
+    for (const batch of list) {
+      const works = Array.isArray(batch.works) ? batch.works : [];
+      total += works.length;
+      for (const work of works) {
+        if (work?.state === "delivered") done += 1;
+        if (STALLED.has(work?.state)) stalled += 1;
+      }
+    }
+    const latest = list[0];
+    const latestWorks = Array.isArray(latest.works) ? latest.works : [];
+    const latestDone = latestWorks.filter((work) => work?.state === "delivered").length;
+    return {
+      count: list.length,
+      batches: list,
+      done,
+      total,
+      stalled,
+      label: `\u5236\u7247 ${latestDone}/${latestWorks.length}`
+    };
+  }
+  function workDetail(work) {
+    if (!work) return "";
+    const state = BATCH_STATE_LABELS[work.state] ?? work.state ?? "";
+    if (work.lastError?.message) return `${state}\uFF1A${work.lastError.message}`;
+    if (work.deliveryIds?.length) return `${state}\uFF08${work.deliveryIds.length} \u4E2A\u6210\u7247\uFF09`;
+    return state;
+  }
+  function createBatchPanel(React, { endpoint: endpoint2 = "/api/no996-openfilm/batch", intervalMs = 2e4, fetchImpl } = {}) {
+    const h = React.createElement;
+    const call = fetchImpl ?? (typeof fetch === "function" ? fetch : void 0);
+    return function BatchPanel(props2) {
+      const [batches, setBatches] = React.useState([]);
+      const [error, setError] = React.useState("");
+      const dialog = React.useRef(null);
+      const openWork = async (batchId, workId) => {
+        if (!call) return;
+        try {
+          const response = await call(endpoint2, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ action: "open", batchId, workId })
+          });
+          const value = await response.json().catch(() => null);
+          if (!response?.ok || !value?.projectId) {
+            setError(value?.message || "\u8FD9\u6761\u5F71\u7247\u8FD8\u6CA1\u51C6\u5907\u597D");
+            return;
+          }
+          if (typeof props2?.openWork === "function") props2.openWork({ projectId: value.projectId, childId: value.childId ?? null });
+          dialog.current?.hidePopover?.();
+        } catch {
+          setError("\u6253\u4E0D\u5F00\u8FD9\u6761\u5F71\u7247");
+        }
+      };
+      React.useEffect(() => {
+        if (!call) return void 0;
+        let live = true;
+        let timer = null;
+        const load = async () => {
+          try {
+            const response = await call(endpoint2, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "content-type": "application/json", accept: "application/json" },
+              body: JSON.stringify({ action: "list" })
+            });
+            if (!response?.ok) throw new Error(`HTTP ${response?.status ?? "?"}`);
+            const value = await response.json();
+            if (!live) return;
+            setBatches(Array.isArray(value?.batches) ? value.batches : []);
+            setError("");
+          } catch {
+            if (live) setError("\u8BFB\u4E0D\u5230\u5236\u7247\u8FDB\u5EA6");
+          }
+        };
+        void load();
+        timer = setInterval(load, Math.max(5e3, intervalMs));
+        return () => {
+          live = false;
+          if (timer) clearInterval(timer);
+        };
+      }, []);
+      const summary = summarizeBatches(batches);
+      if (!summary.count) return null;
+      const open = () => {
+        const popup = dialog.current;
+        if (!popup || typeof popup.showPopover !== "function") return;
+        if (popup.matches(":popover-open")) {
+          popup.hidePopover();
+          return;
+        }
+        popup.showPopover();
+      };
+      return h(
+        React.Fragment,
+        null,
+        h(
+          "button",
+          {
+            type: "button",
+            "data-no996-batch-chip": "",
+            onClick: open,
+            style: { top: `${Math.max(8, Number(props2?.insetTop) || 0) + 8}px` },
+            title: error || `\u8FD9\u6B21\u5236\u7247\uFF1A${summary.done}/${summary.total} \u4E2A\u6210\u7247`,
+            "aria-label": `\u5236\u7247\u8FDB\u5EA6 ${summary.label}`
+          },
+          h("span", { "data-no996-batch-chip-label": "" }, summary.label),
+          summary.stalled ? h("span", { "data-no996-batch-chip-alert": "", title: `${summary.stalled} \u6761\u9700\u8981\u5904\u7406` }, "!") : null
+        ),
+        h(
+          "div",
+          {
+            ref: dialog,
+            popover: "auto",
+            "data-no996-batch-list": "",
+            "aria-label": "\u5236\u7247\u8FDB\u5EA6"
+          },
+          error ? h("p", { "data-no996-batch-error": "", role: "status" }, error) : null,
+          ...summary.batches.map((batch) => h(
+            "section",
+            { key: batch.batchId, "data-no996-batch": batch.batchId },
+            h(
+              "header",
+              { "data-no996-batch-head": "" },
+              h("span", null, batch.batchId.slice(0, 12)),
+              h("small", null, batch.deliveryPolicy === "reviewFirst" ? "\u5148\u770B\u8349\u7A3F" : "\u81EA\u52A8\u4EA4\u4ED8")
+            ),
+            ...(batch.works ?? []).map((work) => h(
+              "div",
+              { key: work.workId, "data-no996-batch-work": work.state },
+              h("span", { "data-no996-batch-title": "" }, work.title ?? work.workId),
+              h("small", { "data-no996-batch-detail": "" }, workDetail(work)),
+              work.state === "queued" ? null : h("button", { type: "button", "data-no996-batch-open": work.workId, onClick: () => openWork(batch.batchId, work.workId) }, "\u6253\u5F00")
+            ))
+          ))
+        )
+      );
+    };
+  }
+  var NO996_BATCH_CSS = `
+[data-no996-batch-chip]{position:absolute;right:12px;z-index:40;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px color-mix(in srgb,CanvasText 16%,transparent)}
+[data-no996-batch-chip]:hover{background:var(--dsw-alias-interactive-bg-hover)}
+[data-no996-batch-chip]:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:2px}
+[data-no996-batch-chip-alert]{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-size:10px;font-weight:600}
+[data-no996-batch-list]{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:min(320px,calc(100vw - 24px));max-height:min(60vh,420px);overflow:auto;padding:8px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-size:12px}
+[data-no996-batch]{padding:6px 4px}
+[data-no996-batch]+[data-no996-batch]{border-top:1px solid var(--dsw-alias-border-l1)}
+[data-no996-batch-head]{display:flex;justify-content:space-between;gap:8px;color:var(--dsw-alias-label-secondary)}
+[data-no996-batch-work]{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+[data-no996-batch-title]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-no996-batch-detail]{flex:none;color:var(--dsw-alias-label-secondary)}
+[data-no996-batch-error]{margin:0 0 6px;color:var(--dsw-alias-brand-primary)}
+`;
+  function installBatchPanelStyle(doc) {
+    if (doc.getElementById?.("no996-batch-style")) return () => {
+    };
+    const style = doc.createElement("style");
+    style.id = "no996-batch-style";
+    style.textContent = NO996_BATCH_CSS;
     doc.head.append(style);
     return () => style.remove();
   }
@@ -4926,69 +5217,68 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
 
   // src/studio/studio-status-styles.mjs
   var STUDIO_STATUS_CSS = `
-.n996s-stage{--n996s-accent:#f18427;--n996s-text:var(--dsw-alias-label-primary);--n996s-muted:var(--dsw-alias-label-secondary);--n996s-hairline:color-mix(in srgb,var(--n996s-text) 8%,transparent);--n996s-ease:cubic-bezier(.25,.1,.25,1);--n996s-spring:cubic-bezier(.175,.885,.32,1.275);position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:clamp(16px,4vh,40px);box-sizing:border-box;overflow:auto;color:var(--n996s-text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+.n996s-stage{--n996s-accent:#f18427;--n996s-text:var(--dsw-alias-label-primary);--n996s-muted:var(--dsw-alias-label-secondary);--n996s-ease:cubic-bezier(.25,.1,.25,1);position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:clamp(16px,4vh,40px);box-sizing:border-box;overflow:auto;color:var(--n996s-text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 .n996s-stage::before,.n996s-stage::after{content:"";position:absolute;z-index:-1;border-radius:50%;pointer-events:none;opacity:.65}
 .n996s-stage::before{width:min(420px,70vw);aspect-ratio:1;top:-14%;left:-8%;background:radial-gradient(circle at center,rgba(241,132,39,.17),transparent 68%);animation:n996s-drift 14s ease-in-out infinite alternate}
 .n996s-stage::after{width:min(480px,76vw);aspect-ratio:1;right:-10%;bottom:-20%;background:radial-gradient(circle at center,rgba(10,132,255,.12),transparent 70%);animation:n996s-drift 17s ease-in-out -6s infinite alternate-reverse}
-.n996s-loading{display:flex;flex-direction:column;align-items:center;width:min(100%,480px);padding:12px 0 24px;text-align:center;animation:n996s-rise .5s var(--n996s-ease) both}
-.n996s-loader-wrap{position:relative;width:104px;height:104px;margin-bottom:34px;animation:n996s-float 3.2s ease-in-out infinite}
+.n996s-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.n996s-loading{display:flex;flex-direction:column;align-items:center;width:min(100%,440px);padding:8px 0 20px;text-align:center;animation:n996s-rise .5s var(--n996s-ease) both}
+.n996s-loader-wrap{position:relative;width:104px;height:104px;margin-bottom:36px;animation:n996s-float 3.2s ease-in-out infinite}
 .n996s-loader-box{position:relative;display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:30px;border:1px solid color-mix(in srgb,var(--n996s-accent) 24%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-bg-base) 92%,#fff) 0%,color-mix(in srgb,var(--n996s-accent) 12%,var(--dsw-alias-bg-base)) 100%);box-shadow:0 18px 36px -10px rgba(241,132,39,.3),inset 0 2px 4px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);animation:n996s-breathe 3.2s ease-in-out infinite}
 .n996s-loader-box::after{content:"";position:absolute;inset:-60%;background:linear-gradient(to bottom right,rgba(255,255,255,0) 42%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 58%);transform:rotate(45deg);animation:n996s-shimmer 3.2s linear infinite}
 .n996s-loader-box>span{position:relative;z-index:2;display:inline-flex;filter:drop-shadow(0 2px 4px rgba(241,132,39,.22))}
-.n996s-loading-title{margin:0 0 8px;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-.5px;color:var(--n996s-text)}
-.n996s-loading-sub{margin:0 0 40px;font-size:14.5px;line-height:1.6;letter-spacing:.1px;color:var(--n996s-muted);animation:n996s-fade 2.4s ease-in-out infinite}
 .n996s-progress{position:relative;width:min(320px,78%);height:4px;margin:0 auto 16px;overflow:hidden;border-radius:99px;background:color-mix(in srgb,var(--n996s-text) 6%,transparent)}
 .n996s-progress>span{position:absolute;top:0;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--n996s-accent),#ffb340);box-shadow:0 0 10px rgba(241,132,39,.55);animation:n996s-progress 1.9s var(--n996s-ease) infinite}
 .n996s-loading-status{margin:0;font-size:12.5px;font-weight:600;letter-spacing:.5px;background:linear-gradient(90deg,var(--n996s-muted) 0%,var(--n996s-text) 50%,var(--n996s-muted) 100%);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:n996s-text 2.2s linear infinite}
 .n996s-recover{margin-top:18px;padding:9px 18px;border-radius:11px;border:1px dashed color-mix(in srgb,var(--n996s-text) 22%,transparent);background:transparent;color:var(--n996s-text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease}
 .n996s-recover:hover{background:color-mix(in srgb,var(--n996s-accent) 8%,transparent);border-color:color-mix(in srgb,var(--n996s-accent) 55%,transparent);transform:translateY(-1px)}
 .n996s-preset{max-width:420px;margin:14px 0 0;font-size:12px;line-height:1.6;color:var(--n996s-muted)}
-.n996s-card{position:relative;width:min(100%,560px);margin:auto;padding:clamp(24px,4vw,38px);border-radius:28px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 72%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 74%,transparent);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);box-shadow:0 24px 48px -16px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.32);animation:n996s-rise .45s var(--n996s-ease) both}
-.n996s-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:color-mix(in srgb,var(--n996s-accent) 12%,transparent);color:color-mix(in srgb,var(--n996s-accent) 78%,var(--n996s-text));font-size:12.5px;font-weight:650;letter-spacing:.02em}
-.n996s-badge svg{width:16px;height:16px;flex:none}
-.n996s-title{margin:18px 0 10px;font-size:clamp(22px,3vw,26px);line-height:1.25;font-weight:700;letter-spacing:-.5px;color:var(--n996s-text)}
-.n996s-sub{max-width:52ch;margin:0 0 24px;font-size:14.5px;line-height:1.6;color:var(--n996s-muted)}
-.n996s-steps{display:grid;gap:14px;margin:0 0 28px;padding:20px 22px;list-style:none;border-radius:18px;border:1px solid color-mix(in srgb,var(--n996s-text) 6%,transparent);background:color-mix(in srgb,var(--n996s-text) 3%,transparent)}
-.n996s-step{display:flex;gap:14px;font-size:13.5px;line-height:1.55;color:var(--n996s-text)}
-.n996s-step-num{flex:none;display:grid;place-items:center;width:22px;height:22px;margin-top:1px;border-radius:50%;background:color-mix(in srgb,var(--n996s-text) 7%,transparent);color:var(--n996s-muted);font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums}
-.n996s-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:24px}
-.n996s-btn{appearance:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:11px 20px;border-radius:13px;border:1px solid transparent;font:inherit;font-size:14px;font-weight:600;line-height:1.2;text-decoration:none;transition:transform .2s var(--n996s-ease),background-color .2s var(--n996s-ease),box-shadow .2s var(--n996s-ease),border-color .2s var(--n996s-ease),color .2s var(--n996s-ease)}
-.n996s-btn svg{flex:none;transition:transform .35s var(--n996s-ease)}
-.n996s-btn:focus-visible,.n996s-toggle:focus-visible,.n996s-log-copy:focus-visible,.n996s-recover:focus-visible{outline:2px solid color-mix(in srgb,var(--n996s-accent) 80%,transparent);outline-offset:2px}
-.n996s-btn:active{transform:scale(.985)}
-.n996s-btn--primary{flex:1 1 180px;color:var(--dsw-alias-bg-base);background:var(--n996s-text);box-shadow:0 6px 16px -8px rgba(0,0,0,.45)}
-.n996s-btn--primary:hover{background:color-mix(in srgb,var(--n996s-text) 88%,var(--n996s-accent));transform:translateY(-1px);box-shadow:0 10px 22px -10px rgba(0,0,0,.5)}
-.n996s-btn--primary:hover svg{transform:rotate(180deg)}
-.n996s-btn--secondary{flex:1 1 160px;color:var(--n996s-text);background:color-mix(in srgb,var(--dsw-alias-bg-base) 88%,transparent);border-color:color-mix(in srgb,var(--n996s-text) 10%,transparent);box-shadow:0 2px 6px -3px rgba(0,0,0,.16)}
-.n996s-btn--secondary:hover{background:var(--dsw-alias-bg-base);transform:translateY(-1px)}
-.n996s-btn--tertiary{padding-inline:12px;color:var(--n996s-muted)}
-.n996s-btn--tertiary:hover{color:var(--n996s-text);background:color-mix(in srgb,var(--n996s-text) 5%,transparent)}
-.n996s-copied{min-height:16px;margin-top:8px;font-size:11px;font-weight:650;color:var(--dsw-alias-state-success-primary)}
-.n996s-disclosure{margin-top:2px;padding-top:16px;border-top:1px solid var(--n996s-hairline)}
-.n996s-toggle{display:flex;align-items:center;gap:8px;width:100%;padding:4px 0;border:0;background:transparent;color:var(--n996s-muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:color .18s ease}
-.n996s-toggle:hover{color:var(--n996s-text)}
-.n996s-toggle svg{flex:none;transition:transform .26s var(--n996s-ease)}
-.n996s-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.n996s-card{position:relative;width:min(100%,460px);margin:auto;padding:40px 32px 28px;overflow:hidden;box-sizing:border-box;border-radius:24px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 72%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 80%,transparent);backdrop-filter:blur(24px) saturate(170%);-webkit-backdrop-filter:blur(24px) saturate(170%);box-shadow:0 24px 48px -18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.28);text-align:center;animation:n996s-pop .4s cubic-bezier(.16,1,.3,1) both}
+.n996s-card::before{content:"";position:absolute;top:-70px;left:50%;width:260px;height:180px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n996s-accent) 13%,transparent),transparent);pointer-events:none}
+.n996s-cute-icon{position:relative;display:grid;place-items:center;width:80px;height:80px;margin:0 auto 20px;border-radius:50%;color:var(--n996s-accent);background:linear-gradient(135deg,color-mix(in srgb,var(--n996s-accent) 16%,transparent),color-mix(in srgb,var(--n996s-accent) 5%,transparent));animation:n996s-float 3s ease-in-out infinite}
+.n996s-cute-icon svg{width:46px;height:46px}
+.n996s-title{position:relative;margin:0 0 12px;font-size:20px;line-height:1.4;font-weight:650;letter-spacing:.2px;color:var(--n996s-text)}
+.n996s-sub{position:relative;margin:0 0 24px;font-size:14px;line-height:1.65;color:var(--n996s-muted)}
+.n996s-advice{display:flex;align-items:flex-start;gap:12px;margin-bottom:28px;padding:16px;text-align:left;border-radius:16px;border:1px dashed color-mix(in srgb,var(--n996s-text) 14%,transparent);background:color-mix(in srgb,var(--n996s-text) 3%,transparent)}
+.n996s-advice-icon{flex:none;margin-top:2px;color:var(--n996s-accent)}
+.n996s-advice-icon svg{width:20px;height:20px}
+.n996s-advice-text{font-size:13px;line-height:1.65;color:var(--n996s-muted)}
+.n996s-advice-text p{margin:0}
+.n996s-advice-text p+p{margin-top:4px}
+.n996s-advice-text strong{color:var(--n996s-accent);font-weight:600}
+.n996s-actions{display:flex;flex-direction:column;gap:16px}
+.n996s-btn{appearance:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;padding:14px 24px;border-radius:12px;border:0;font:inherit;font-size:15px;font-weight:500;line-height:1.2;transition:background-color .2s ease,box-shadow .2s ease,transform .2s ease}
+.n996s-btn svg{flex:none}
+.n996s-btn:focus-visible,.n996s-text-btn:focus-visible,.n996s-log-toggle:focus-visible,.n996s-recover:focus-visible{outline:2px solid color-mix(in srgb,var(--n996s-accent) 80%,transparent);outline-offset:2px}
+.n996s-btn--primary{color:#fff;background:var(--n996s-accent);box-shadow:0 4px 12px rgba(241,132,39,.22)}
+.n996s-btn--primary:hover{background:#ea6f0c;transform:translateY(-1px);box-shadow:0 6px 16px rgba(241,132,39,.32)}
+.n996s-btn--primary:active{transform:translateY(1px)}
+.n996s-secondary{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:24px}
+.n996s-text-btn{display:inline-flex;align-items:center;gap:6px;padding:2px;border:0;background:none;color:var(--n996s-muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:none;transition:color .2s ease}
+.n996s-text-btn:hover{color:var(--n996s-text)}
+.n996s-text-btn[data-copied]{color:var(--dsw-alias-state-success-primary)}
+.n996s-text-btn svg{width:16px;height:16px}
+.n996s-copied{min-height:0;margin:10px 0 0;font-size:11px;line-height:1.5;font-weight:600;color:var(--n996s-muted)}
+.n996s-log-panel{margin-top:18px;padding-top:2px;border-top:1px solid color-mix(in srgb,var(--n996s-text) 6%,transparent);text-align:left}
+.n996s-log-toggle{display:flex;align-items:center;gap:6px;width:100%;padding:16px 0 10px;border:0;background:none;color:var(--n996s-muted);font:inherit;font-size:12px;cursor:pointer;transition:color .2s ease}
+.n996s-log-toggle:hover{color:var(--n996s-text)}
+.n996s-log-toggle svg{width:14px;height:14px;transition:transform .3s ease}
+.n996s-log-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
 .n996s-log{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .34s var(--n996s-ease),opacity .24s ease,visibility 0s linear .34s}
 .n996s-log[data-open]{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .34s var(--n996s-ease),opacity .24s ease,visibility 0s}
 .n996s-log-clip{min-height:0;overflow:hidden}
-.n996s-log-card{margin-top:10px;overflow:hidden;border-radius:14px;border:1px solid color-mix(in srgb,var(--n996s-text) 8%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base)) 74%,transparent)}
-.n996s-log-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--n996s-hairline);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--n996s-muted)}
-.n996s-log-copy{display:inline-flex;align-items:center;gap:5px;padding:3px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:10.5px;letter-spacing:0;text-transform:none;cursor:pointer}
-.n996s-log-copy:hover{color:var(--n996s-text);background:color-mix(in srgb,var(--n996s-text) 7%,transparent)}
-.n996s-pre{max-height:190px;margin:0;padding:12px 14px;overflow:auto;font:11.5px/1.7 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:var(--n996s-text)}
-.n996s-log-foot{padding:8px 12px;border-top:1px solid var(--n996s-hairline);font-size:10.5px;line-height:1.5;color:var(--n996s-muted)}
-.n996s-card-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--n996s-hairline);font-size:11.5px;font-weight:500;color:var(--n996s-muted)}
-.n996s-brand{font-weight:750;letter-spacing:.09em}
-@media(max-width:520px){.n996s-card{padding:26px 20px;border-radius:22px}.n996s-actions{flex-direction:column;align-items:stretch}.n996s-btn{width:100%}.n996s-btn--tertiary{justify-content:center}}
-@media(prefers-reduced-motion:reduce){.n996s-stage::before,.n996s-stage::after,.n996s-loading,.n996s-loader-wrap,.n996s-loader-box,.n996s-loader-box::after,.n996s-progress>span,.n996s-loading-status,.n996s-loading-sub,.n996s-card{animation:none!important}.n996s-log,.n996s-toggle svg,.n996s-btn,.n996s-btn svg{transition:none!important}}
+.n996s-pre{max-height:200px;margin:0 0 8px;padding:12px;overflow:auto;border-radius:8px;border:1px solid color-mix(in srgb,var(--n996s-text) 8%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,#09090b) 88%,transparent);font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:var(--n996s-muted)}
+.n996s-footer-code{display:flex;justify-content:space-between;gap:12px;margin-top:16px;font-size:11px;color:color-mix(in srgb,var(--n996s-muted) 72%,transparent);text-align:left}
+.n996s-brand{font-weight:700;letter-spacing:.5px}
+@media(max-width:520px){.n996s-card{padding:30px 20px 22px;border-radius:20px}.n996s-secondary{gap:18px}}
+@media(prefers-reduced-motion:reduce){.n996s-stage::before,.n996s-stage::after,.n996s-loading,.n996s-loader-wrap,.n996s-loader-box,.n996s-loader-box::after,.n996s-progress>span,.n996s-loading-status,.n996s-card,.n996s-cute-icon{animation:none!important}.n996s-log,.n996s-log-toggle svg,.n996s-btn,.n996s-text-btn{transition:none!important}}
 @keyframes n996s-rise{from{opacity:0;transform:translateY(14px) scale(.99)}to{opacity:1;transform:none}}
-@keyframes n996s-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
-@keyframes n996s-breathe{0%,100%{box-shadow:0 18px 36px -10px rgba(241,132,39,.3),inset 0 2px 4px rgba(255,255,255,.9)}50%{box-shadow:0 26px 44px -12px rgba(241,132,39,.45),inset 0 2px 4px rgba(255,255,255,.9)}}
+@keyframes n996s-pop{from{opacity:0;transform:scale(.95) translateY(10px)}to{opacity:1;transform:none}}
+@keyframes n996s-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes n996s-breathe{0%,100%{box-shadow:0 18px 36px -10px rgba(241,132,39,.3),inset 0 2px 4px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent)}50%{box-shadow:0 26px 44px -12px rgba(241,132,39,.45),inset 0 2px 4px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent)}}
 @keyframes n996s-shimmer{0%{transform:translateX(-80%) rotate(45deg)}100%{transform:translateX(80%) rotate(45deg)}}
 @keyframes n996s-progress{0%{left:-20%;width:20%}40%{left:20%;width:60%}80%{left:80%;width:20%}100%{left:100%;width:20%}}
 @keyframes n996s-text{0%{background-position:200% center}100%{background-position:-200% center}}
-@keyframes n996s-fade{0%,100%{opacity:.72}50%{opacity:1}}
 @keyframes n996s-drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(24px,30px,0) scale(1.06)}}
 `;
   function installStudioStatusStyle(doc) {
@@ -5110,6 +5400,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         logout: "\u9000\u51FA"
       };
       const Panel = createStudioPanel(React);
+      const BatchPanel = createBatchPanel(React);
       const SettingsSection = createNo996SettingsSection(React, IconMark);
       const activation = createActivationStore();
       function PanelSeat() {
@@ -5120,27 +5411,102 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         }, []);
         return h("div", { ref, style: { width: "100%", height: "100%", minWidth: 0, minHeight: 0 } });
       }
-      function PanelKeepAlive(props) {
+      function PanelKeepAlive(props2) {
         const [shown, setShown] = React.useState(activation.isActive());
         const [mounted, setMounted] = React.useState(activation.isActive());
         React.useEffect(() => areaBus.subscribe((event) => {
           if (event.type === "show-editing" && activation.isActive() && getStudioPresentation() === "embedded") {
             const frame = findSidebarFrame(activation.seat());
-            if (frame?.hasAttribute("data-sidebar-collapsed")) props.layout?.toggleSidebar?.();
+            if (frame?.hasAttribute("data-sidebar-collapsed")) props2.layout?.toggleSidebar?.();
           }
-        }), [props.layout]);
+        }), [props2.layout]);
         const box = React.useRef(null);
+        const shownAt = React.useRef(0);
+        React.useEffect(() => {
+          if (shown) shownAt.current = performance.now();
+        }, [shown]);
+        const rebuildCount = React.useRef(0);
+        const rebuildReason = React.useRef("unknown");
+        const noteReason = (reason) => {
+          rebuildReason.current = reason;
+        };
+        const reportLoaded = () => {
+          const start = shownAt.current;
+          if (!start) return;
+          shownAt.current = 0;
+          const ms = Math.round(performance.now() - start);
+          try {
+            void fetch("/api/no996-openfilm/perf", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: "sample", kind: "enter", ms })
+            });
+          } catch {
+          }
+          rebuildCount.current += 1;
+          if (rebuildCount.current > 1) {
+            const reason = rebuildReason.current;
+            rebuildReason.current = "unknown";
+            try {
+              void fetch("/api/no996-openfilm/perf", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "sample", kind: "rebuild", ms, reason })
+              });
+            } catch {
+            }
+          }
+        };
         React.useEffect(() => activation.subscribe((active) => {
           setShown(active);
           if (active) setMounted(true);
         }), []);
-        const { layout } = props;
+        React.useEffect(() => {
+          if (!shown || typeof requestAnimationFrame !== "function") return void 0;
+          let frames = 0;
+          let handle = 0;
+          const tick = () => {
+            frames += 1;
+            handle = requestAnimationFrame(tick);
+          };
+          handle = requestAnimationFrame(tick);
+          const timer = setInterval(() => {
+            const perSecond = Math.round(frames / 30);
+            frames = 0;
+            try {
+              void fetch("/api/no996-openfilm/perf", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "sample", kind: "resident", callbacksPerSecond: perSecond })
+              });
+            } catch {
+            }
+          }, 3e4);
+          return () => {
+            if (handle) cancelAnimationFrame(handle);
+            clearInterval(timer);
+          };
+        }, [shown]);
+        const { layout } = props2;
         const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
         const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
+        React.useEffect(() => {
+          if (shown) return void 0;
+          const idle = backgroundIdleMs(background);
+          if (!idle) return void 0;
+          const timer = setTimeout(() => setMounted(false), idle);
+          return () => clearTimeout(timer);
+        }, [shown, background.mode, background.minutes]);
         const focus = mode === "focus";
         const desktopCaption = focus && (DESKTOP_PROTOCOL || navigator.windowControlsOverlay?.visible === true) && /^Win/i.test(navigator.platform);
         const captionOffset = desktopCaption ? "max(40px, env(titlebar-area-height, 40px))" : "0px";
-        const recover = () => setStudioPresentation("embedded");
+        const recover = () => {
+          noteReason("mode-switch");
+          setStudioPresentation("embedded");
+        };
         React.useLayoutEffect(() => {
           if (!shown || !focus || typeof layout?.toggleSidebar !== "function") return;
           return focusSidebar({ frame: findSidebarFrame(activation.seat()), toggle: () => layout.toggleSidebar() });
@@ -5188,7 +5554,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           ref: box,
           "data-no996-presentation": focus ? "focus" : "embedded",
           "data-no996-below-caption": desktopCaption ? "" : void 0,
-          "aria-label": props.panelLabel,
+          "aria-label": props2.panelLabel,
           onCancel: (event) => event.preventDefault(),
           style: {
             position: "fixed",
@@ -5208,7 +5574,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             background: "var(--dsw-alias-bg-base, #fff)",
             borderLeft: focus ? 0 : "1px solid var(--dsw-alias-separator, #0000)"
           }
-        }, h("div", { style: { flex: "1 1 auto", minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, visible: shown, recover: focus ? recover : void 0, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
+        }, h("div", { style: { flex: "1 1 auto", minHeight: 0, minWidth: 0 } }, h(Panel, { ...props2, visible: shown, onPanelLoaded: reportLoaded, recover: focus ? recover : void 0, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
       }
       const DESKTOP_PROTOCOL = ["dsh-app:", "app:"].includes(window.location.protocol);
       const CONSOLE_URL = "http://127.0.0.1:47821/api/studio-url";
@@ -5264,6 +5630,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           ctx.effect(() => installHostDiagnosticsStyle(document), "openfilm: diagnostics styles");
           ctx.effect(() => installStudioStatusStyle(document), "openfilm: status views styles");
           ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "no996-host-diagnostics", order: 90 }, Overlay));
+          if (typeof document !== "undefined") ctx.effect(() => installBatchPanelStyle(document), "openfilm: batch styles");
           ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL, locale: NS }, PanelSeat));
           ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: 21, locale: NS, label: () => t("panel") }, PanelIcon));
           const layout = ctx.get("layout");

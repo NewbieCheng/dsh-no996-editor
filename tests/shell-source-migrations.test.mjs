@@ -53,10 +53,13 @@ test('the project creation dialog owns the template library and import choices',
   assert.doesNotMatch(readPatch('/shell/top-bar.tsx'), /^\+.*<TemplateStartDialog/m);
 });
 
-test('the 0.24.0 introduction is a versioned component, not a page injection', () => {
-  assert.match(bundle, /0\.24\.0：剪辑内核升到 OpenFilm 0\.5\.2/);
-  assert.match(bundle, /工作模式选择、登录门、断线恢复与环境检查/);
-  assert.match(bundle, /Work-mode picker, sign-in gate, recovery overlay/);
+test('the announcement is a versioned component, not a page injection', () => {
+  // 公告内容改为本插件自己的条目（0.27.0 四项），仍然必须打进编译后的壳里。
+  assert.match(bundle, /批量制片模式：/);
+  assert.match(bundle, /剧本文件面板：/);
+  assert.match(bundle, /设置重写：/);
+  assert.match(bundle, /对话内进度面板：/);
+  assert.match(bundle, /批量制片模式：/);
   assert.doesNotMatch(injection, /no996-shell-update-card/);
   const series = JSON.parse(readFileSync(join(root, 'patches', 'series.json'), 'utf8'));
   const entry = series.patches.find(patch => patch.source.endsWith('studio/ui/src/lib/whats-new.ts'));

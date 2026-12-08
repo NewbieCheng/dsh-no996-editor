@@ -2,7 +2,7 @@
 id: ai-sidebar-plan
 reader: 产品与开发评审者
 fact-source: docs/ARCHITECTURE.md、docs/STATE.md
-checked: 0.24.0
+checked: 0.27.0
 rot-if: DSH 插槽、会话绑定或时间轴操作契约变化
 -->
 

@@ -2,7 +2,7 @@
 id: package-size-plan
 reader: 新用户、维护发版与后续升级的人
 fact-source: package.json、scripts/pack-tgz.mjs、scripts/studio-frame-check.mjs、0.24.0 本地打包与解包实测
-checked: 0.24.0
+checked: 0.27.0
 rot-if: 主包版本、核心/壳 pin、可选依赖、离线资源、数据格式或安装方式变化
 -->
 

@@ -501,6 +501,8 @@ export function createStudioPanel(React) {
             window.__no996ShellFrameElement = iframeRef.current ?? null;
           } catch { /* gone */ }
           watchNavigationRef.current?.();
+          // 面板真正就绪的时刻：性能页用它算“进入剪辑台”的耗时。
+          try { props.onPanelLoaded?.(); } catch { /* 测量失败不能影响面板 */ }
         },
         // No `sandbox` attribute: Chromium refuses file drops from the desktop
         // into a sandboxed frame (the cursor stays at "no entry" and the page gets

@@ -128,3 +128,22 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
   }
   assert.equal(modeContext, null);
 });
+
+test('batch is a mode, not a phase: it always starts by talking and writing scripts', async () => {
+  const { WORK_MODES, WORK_MODE_META, normalizeWorkModeState, promptPrefixForWorkMode } = await import('../src/native/work-mode.mjs');
+  assert.equal(WORK_MODES.includes('batch'), true);
+  assert.equal(WORK_MODES.indexOf('batch'), WORK_MODES.indexOf('design') + 1, 'batch sits between design and produce');
+  assert.equal(WORK_MODE_META.batch.label, '批量制片');
+  assert.deepEqual(
+    (({ mode, effective }) => ({ mode, effective }))(normalizeWorkModeState({ mode: 'batch' })),
+    { mode: 'batch', effective: 'chat' },
+    'a batch conversation begins in the chat phase',
+  );
+  // A stale phase from another mode must not leak into batch.
+  assert.equal(normalizeWorkModeState({ mode: 'batch', effective: 'produce' }).effective, 'chat');
+  assert.match(promptPrefixForWorkMode({ mode: 'batch' }), /批量制片（batch）/);
+  // The other four modes keep their own phase.
+  assert.equal(normalizeWorkModeState({ mode: 'design' }).effective, 'design');
+  assert.equal(normalizeWorkModeState({ mode: 'produce' }).effective, 'produce');
+  assert.equal(normalizeWorkModeState({ mode: 'chat' }).effective, 'chat');
+});

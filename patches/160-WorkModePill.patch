@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..aaa1f6f
+index 0000000..1d5fa83
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,313 @@
 +'use client';
 +
 +import React from 'react';
@@ -21,6 +21,7 @@ index 0000000..aaa1f6f
 +  { id: 'auto', icon: Sparkles },
 +  { id: 'chat', icon: MessageSquare },
 +  { id: 'design', icon: Compass },
++  { id: 'batch', icon: Clapperboard },
 +  { id: 'produce', icon: Clapperboard },
 +];
 +
@@ -157,6 +158,161 @@ index 0000000..aaa1f6f
 +            />
 +          </span>
 +        </button>
++      </div>
++    </Popover>
++  );
++}
++
++// ---- 批量制片进度入口（合并进本文件以避免新增源文件：补丁只允许改既有文件）----
++
++
++/**
++ * 批量制片进度入口。
++ *
++ * 它只读本机 Host 的批次状态，不启动任何东西：批次由对话里的 no996_batch 决定。
++ * 没有批次时完全不渲染——平时剪辑不该多出一个常驻按钮。
++ */
++
++type WorkState = 'queued' | 'making' | 'checking' | 'reviewable' | 'renderQueued' | 'rendering' | 'delivered' | 'needsAttention';
++
++interface WorkView {
++  workId: string;
++  title: string;
++  state: WorkState;
++  lastError?: { code?: string; message?: string };
++}
++
++interface BatchView {
++  batchId: string;
++  deliveryPolicy?: 'autoDeliver' | 'reviewFirst';
++  works: WorkView[];
++}
++
++const LABEL: Record<WorkState, string> = {
++  queued: '排队中',
++  making: '制作中',
++  checking: '检查中',
++  reviewable: '待你确认',
++  renderQueued: '开始导出',
++  rendering: '导出中',
++  delivered: '已交付',
++  needsAttention: '需要处理',
++};
++
++async function callBatch(body: unknown): Promise<any> {
++  const response = await fetch('/api/no996-openfilm/batch', {
++    method: 'POST',
++    credentials: 'same-origin',
++    headers: { 'content-type': 'application/json', accept: 'application/json' },
++    body: JSON.stringify(body),
++  });
++  const value = await response.json().catch(() => null);
++  if (!response.ok) throw new Error(value?.message || `HTTP ${response.status}`);
++  return value;
++}
++
++export function BatchProgressPill({ disabled = false }: { disabled?: boolean }) {
++  const [batches, setBatches] = React.useState<BatchView[]>([]);
++  const [open, setOpen] = React.useState(false);
++  const [busy, setBusy] = React.useState('');
++  const [error, setError] = React.useState('');
++  const anchorRef = React.useRef<HTMLButtonElement>(null);
++
++  React.useEffect(() => {
++    let live = true;
++    let timer: ReturnType<typeof setInterval> | undefined;
++    const load = async () => {
++      try {
++        const value = await callBatch({ action: 'list' });
++        if (live) { setBatches(Array.isArray(value?.batches) ? value.batches : []); setError(''); }
++      } catch {
++        if (live) setError('读不到制片进度');
++      }
++    };
++    void load();
++    timer = setInterval(load, 10000);
++    return () => { live = false; if (timer) clearInterval(timer); };
++  }, []);
++
++  const latest = batches[0];
++  const works = latest?.works ?? [];
++  if (!latest || works.length === 0) return null;
++
++  const done = works.filter(work => work.state === 'delivered').length;
++  const stalled = works.some(work => work.state === 'needsAttention');
++  const ratio = works.length ? done / works.length : 0;
++
++  const openWork = async (work: WorkView) => {
++    if (busy) return;
++    setBusy(work.workId);
++    setError('');
++    try {
++      const value = await callBatch({ action: 'open', batchId: latest.batchId, workId: work.workId });
++      if (!value?.projectId) { setError('这条影片还没准备好'); return; }
++      window.location.assign(`/projects/${value.projectId}`);
++    } catch (cause) {
++      setError(cause instanceof Error ? cause.message : '打不开这条影片');
++    } finally {
++      setBusy('');
++    }
++  };
++
++  return (
++    <Popover
++      open={open}
++      onOpenChange={setOpen}
++      placement="top"
++      align="start"
++      anchorRef={anchorRef}
++      bare
++      trigger={(
++        <button
++          ref={anchorRef}
++          type="button"
++          aria-haspopup="dialog"
++          aria-expanded={open}
++          aria-label={`制片进度 ${done}/${works.length}`}
++          title={error || `这次制片：${done}/${works.length} 个成片`}
++          disabled={disabled}
++          onClick={() => setOpen(!open)}
++          className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] data-[stalled=true]:text-[var(--text)]"
++          data-stalled={stalled ? 'true' : undefined}
++        >
++          <Clapperboard size={15} strokeWidth={1.75} />
++          <span className="tabular-nums">{done}/{works.length}</span>
++          <span className="relative h-[3px] w-8 overflow-hidden rounded-full bg-[var(--bg-hover)]">
++            <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--text)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
++          </span>
++          {stalled ? <span aria-hidden>!</span> : null}
++        </button>
++      )}
++    >
++      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`} onKeyDown={keepFocus}>
++        <div className="flex items-center justify-between px-1 pb-2 text-[11px] text-[var(--text-muted)]">
++          <span>{latest.deliveryPolicy === 'reviewFirst' ? '先看草稿' : '自动交付'}</span>
++          <span className="tabular-nums">{done}/{works.length}</span>
++        </div>
++        {error ? <p className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
++        <ul className="flex flex-col">
++          {works.map(work => (
++            <li key={work.workId} className="flex items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-[var(--bg-hover)]">
++              <span className="min-w-0 flex-1 truncate" title={work.title}>{work.title}</span>
++              <span className="shrink-0 text-[11px] text-[var(--text-muted)]" title={work.lastError?.message}>{LABEL[work.state] ?? work.state}</span>
++              {work.state === 'queued'
++                ? null
++                : (
++                  <button
++                    type="button"
++                    onClick={() => void openWork(work)}
++                    disabled={Boolean(busy)}
++                    className="shrink-0 rounded border border-[var(--bg-hover)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
++                  >
++                    {busy === work.workId ? '打开中…' : '打开'}
++                  </button>
++                )}
++            </li>
++          ))}
++        </ul>
 +      </div>
 +    </Popover>
 +  );

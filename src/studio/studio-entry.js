@@ -6,7 +6,8 @@ import { createActivationStore } from './panel-keepalive.mjs';
 import { findSidebarFrame, focusSidebar, getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from './focus-layout.mjs';
 import { installWorkspaceSwitch } from '../ui/sidebar-editing.mjs';
 import { createEditingFooter, installEditingFooterStyle } from '../ui/editing-footer.mjs';
-import { getStudioBackground, keepStudioMounted, subscribeStudioBackground } from './background-policy.mjs';
+import { createBatchPanel, installBatchPanelStyle } from '../ui/batch-panel.mjs';
+import { getStudioBackground, keepStudioMounted, subscribeStudioBackground, backgroundIdleMs } from './background-policy.mjs';
 import { createWorkspaceEditingAction } from '../ui/workspace-editing-action.mjs';
 import { areaBus } from '../host/area-bus.mjs';
 import { installHostPathBridge } from '../host/host-paths.mjs';
@@ -83,6 +84,9 @@ window.__ModuleLoader__.load({
       authChecking: '正在确认登录状态…', loginTitle: '登录', loggedIn: '已登录', logout: '退出',
     };
     const Panel = createStudioPanel(React);
+    // One batch surface, rendered inside the editing dialog so it follows that
+    // surface's stacking and visibility in both presentations.
+    const BatchPanel = createBatchPanel(React);
     const SettingsSection = createNo996SettingsSection(React, IconMark);
     // The real panel is rendered once and then only shown or hidden; `main`
     // receives a placeholder that reports selection (see panel-keepalive.mjs).
@@ -105,16 +109,79 @@ window.__ModuleLoader__.load({
         }
       }), [props.layout]);
       const box = React.useRef(null);
+      // 进入剪辑台的耗时：请求显示 → iframe 真正加载完成。
+      const shownAt = React.useRef(0);
+      React.useEffect(() => { if (shown) shownAt.current = performance.now(); }, [shown]);
+      // 重建计数以 iframe 的 load 次数为准：第一次不算重建。
+      const rebuildCount = React.useRef(0);
+      const rebuildReason = React.useRef('unknown');
+      const noteReason = reason => { rebuildReason.current = reason; };
+      const reportLoaded = () => {
+        const start = shownAt.current;
+        if (!start) return;
+        shownAt.current = 0;
+        const ms = Math.round(performance.now() - start);
+        try {
+          void fetch('/api/no996-openfilm/perf', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'sample', kind: 'enter', ms }),
+          });
+        } catch { /* 打点失败不影响面板 */ }
+        rebuildCount.current += 1;
+        if (rebuildCount.current > 1) {
+          const reason = rebuildReason.current;
+          rebuildReason.current = 'unknown';
+          try {
+            void fetch('/api/no996-openfilm/perf', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'sample', kind: 'rebuild', ms, reason }),
+            });
+          } catch { /* 打点失败不影响面板 */ }
+        }
+      };
       React.useEffect(() => activation.subscribe(active => { setShown(active); if (active) setMounted(true); }), []);
+      // 常驻成本：可见期间每 30 秒报一次「每秒动画回调数」——这是能真实测到的刷新压力。
+      // 内存无法可靠取得，就宁可不报，不用估算值充数。
+      React.useEffect(() => {
+        if (!shown || typeof requestAnimationFrame !== 'function') return undefined;
+        let frames = 0;
+        let handle = 0;
+        const tick = () => { frames += 1; handle = requestAnimationFrame(tick); };
+        handle = requestAnimationFrame(tick);
+        const timer = setInterval(() => {
+          const perSecond = Math.round(frames / 30);
+          frames = 0;
+          try {
+            void fetch('/api/no996-openfilm/perf', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'sample', kind: 'resident', callbacksPerSecond: perSecond }),
+            });
+          } catch { /* 打点失败不影响面板 */ }
+        }, 30000);
+        return () => { if (handle) cancelAnimationFrame(handle); clearInterval(timer); };
+      }, [shown]);
       const { layout } = props;
       const mode = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
       const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
+      // Auto release: the page leaves the document only after the chosen quiet
+      // time. It never stops a Host job, an export or a draft; returning to the
+      // panel mounts it again and re-checked Studio, as before.
+      React.useEffect(() => {
+        if (shown) return undefined;
+        const idle = backgroundIdleMs(background);
+        if (!idle) return undefined;
+        const timer = setTimeout(() => setMounted(false), idle);
+        return () => clearTimeout(timer);
+      }, [shown, background.mode, background.minutes]);
       const focus = mode === 'focus';
       // Keep the entire Windows titlebar outside the plugin overlay. Electron
       // owns its menus, drag region, and caption controls; the iframe starts below it.
       const desktopCaption = focus && (DESKTOP_PROTOCOL || navigator.windowControlsOverlay?.visible === true) && /^Win/i.test(navigator.platform);
       const captionOffset = desktopCaption ? 'max(40px, env(titlebar-area-height, 40px))' : '0px';
-      const recover = () => setStudioPresentation('embedded');
+      const recover = () => { noteReason('mode-switch'); setStudioPresentation('embedded'); };
       React.useLayoutEffect(() => {
         if (!shown || !focus || typeof layout?.toggleSidebar !== 'function') return;
         return focusSidebar({ frame: findSidebarFrame(activation.seat()), toggle: () => layout.toggleSidebar() });
@@ -162,7 +229,7 @@ window.__ModuleLoader__.load({
           margin: 0, padding: 0, border: 0, maxWidth: 'none', maxHeight: 'none', color: 'var(--dsw-alias-label-primary)',
           background: 'var(--dsw-alias-bg-base, #fff)', borderLeft: focus ? 0 : '1px solid var(--dsw-alias-separator, #0000)',
         },
-      }, h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, visible: shown, recover: focus ? recover : undefined, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
+      }, h('div', { style: { flex: '1 1 auto', minHeight: 0, minWidth: 0 } }, h(Panel, { ...props, visible: shown, onPanelLoaded: reportLoaded, recover: focus ? recover : undefined, brandIcon: h(SettingsNavIcon, { size: 54 }) })));
     }
     // The desktop window loads the UI from `dsh-app://app`, where a relative
     // `/api/...` goes to the app protocol handler (which answers 404) instead of
@@ -230,6 +297,10 @@ window.__ModuleLoader__.load({
         ctx.effect(() => installHostDiagnosticsStyle(document), 'openfilm: diagnostics styles');
         ctx.effect(() => installStudioStatusStyle(document), 'openfilm: status views styles');
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'no996-host-diagnostics', order: 90 }, Overlay));
+    // The batch chip lives inside the editing surface (see PanelKeepAlive), not in
+    // a shell corner: it is this plugin's chrome and never injected into the
+    // OpenFilm page. Only its styles are installed here.
+    if (typeof document !== 'undefined') ctx.effect(() => installBatchPanelStyle(document), 'openfilm: batch styles');
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS }, PanelSeat));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 21, locale: NS, label: () => t('panel') }, PanelIcon));
         const layout = ctx.get('layout');

@@ -16,7 +16,7 @@
 // - exactly one slot registration (`settings.section`); the row icon comes from
 //   the bundle `icon` field.
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from '../studio/focus-layout.mjs';
-import { getStudioBackground, setStudioBackground, subscribeStudioBackground } from '../studio/background-policy.mjs';
+import { RELEASE_MINUTES, describeBackground, getStudioBackground, setStudioBackground, subscribeStudioBackground } from '../studio/background-policy.mjs';
 
 import { areaBus } from '../host/area-bus.mjs';
 import { createCapabilityControls } from './capability-controls.mjs';
@@ -59,8 +59,9 @@ export function createNo996SettingsSection(React, BrandMark) {
   }
 
   const TABS = [
-    { id: 'overview', label: '概览' },
+    { id: 'overview', label: '通用' },
     { id: 'appearance', label: '外观' },
+    { id: 'performance', label: '性能' },
     { id: 'tools', label: '技能与提示词' },
     { id: 'models', label: '模型与组件' },
     { id: 'advanced', label: '高级与诊断' },
@@ -69,11 +70,25 @@ export function createNo996SettingsSection(React, BrandMark) {
   return function No996SettingsSection() {
     const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
     const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
-    const [confirmRelease, setConfirmRelease] = React.useState(false);
     // Keep `data` as the first useState call: the node test harness feeds the
     // environment fixture through the first state slot.
     const [data, setData] = React.useState(null);
     const [tab, setTab] = React.useState('overview');
+    // 性能页只读快照：打开这一页才取一次，不轮询、不常驻。
+    const [perf, setPerf] = React.useState(null);
+    React.useEffect(() => {
+      if (tab !== 'performance') return undefined;
+      let live = true;
+      void fetch('/api/no996-openfilm/perf', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ action: 'snapshot' }),
+      })
+        .then(response => (response.ok ? response.json() : null))
+        .then(value => { if (live) setPerf(value); })
+        .catch(() => { if (live) setPerf(null); /* 读不到就空着，不弹错 */ });
+      return () => { live = false; };
+    }, [tab]); /* no996: perf snapshot */
     const [error, setError] = React.useState('');
     const [loading, setLoading] = React.useState(true);
     const [busy, setBusy] = React.useState(false);
@@ -278,12 +293,47 @@ export function createNo996SettingsSection(React, BrandMark) {
           detail: '切换后立即生效，可在工作时随时改回。',
         }),
         h(Row, {
-          label: '切出剪辑台后保留页面',
-          detail: background === 'keep' ? '保留剪辑页面和草稿，在后台停止状态轮询；返回时重新检查服务。' : '离开时关闭剪辑页面，返回重新连接。离开前请保存编辑和聊天草稿。',
-        }, h(Switch, { checked: background === 'keep', label: '切出剪辑台后保留页面', onChange: value => { if (value) { setConfirmRelease(false); setStudioBackground('keep'); } else setConfirmRelease(true); } })),
-        confirmRelease && background === 'keep' ? h(Row, { label: '关闭后台保留？', detail: '若剪辑台已在后台，确认后立即关闭它。请先保存未保存的编辑和聊天草稿。' },
-          h(Btn, { onClick: () => setConfirmRelease(false) }, '取消'),
-          h(Btn, { variant: 'primary', onClick: () => { setConfirmRelease(false); setStudioBackground('release'); } }, '确认关闭')) : null,
+          label: '后台保留',
+          detail: `${describeBackground(background)}。释放只关页面，不影响已派任务、导出或已保存的草稿。`,
+        }, h(Segmented, {
+          value: background.mode, label: '后台保留方式',
+          options: [{ value: 'keep', label: '始终保留' }, { value: 'auto', label: '自动释放' }, { value: 'leave', label: '离开即释放' }],
+          onChange: mode => setStudioBackground({ mode, minutes: background.minutes }),
+        })),
+        background.mode === 'auto' ? h(Row, {
+          label: '多久后释放',
+          detail: '从切出剪辑台开始计时；切回来会重新计时。',
+        }, h(Segmented, {
+          value: String(background.minutes), label: '自动释放时间',
+          options: RELEASE_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} 分钟` })),
+          onChange: value => setStudioBackground({ mode: 'auto', minutes: Number(value) }),
+        })) : null,
+      )),
+
+      panel('performance', h(React.Fragment, null,
+        h(Card, { title: '剪辑台性能', hint: '自动记录，不需要手动开启；只有打开这一页时才读取。' },
+          perf ? h(React.Fragment, null,
+            h(Row, {
+              label: '进入剪辑台',
+              badge: perf.slow?.enter ? h(Badge, { tone: 'error' }, '偏慢') : h(Badge, { tone: 'success' }, '正常'),
+              detail: `最近 ${perf.enter?.last ?? 0} ms · 中位数 ${perf.enter?.median ?? 0} ms · 最慢 ${perf.enter?.worst ?? 0} ms（样本 ${perf.enter?.count ?? 0}）`,
+            }),
+            h(Row, {
+              label: '页面重建',
+              detail: `${perf.rebuild?.count ?? 0} 次${(perf.rebuild?.reasons ?? []).length ? ` · 原因：${perf.rebuild.reasons.map(item => `${item.reason} ${item.count}`).join('，')}` : ''}`,
+            }),
+            h(Row, {
+              label: '导出耗时',
+              badge: perf.slow?.export ? h(Badge, { tone: 'warn' }, '偏慢') : undefined,
+              detail: `最近 ${perf.export?.last ?? 0} ms · 中位数 ${perf.export?.median ?? 0} ms（样本 ${perf.export?.count ?? 0}）`,
+            }),
+            h(Row, {
+              label: '常驻成本',
+              badge: perf.slow?.resident ? h(Badge, { tone: 'warn' }, '偏高') : undefined,
+              detail: `内存约 ${perf.resident?.memoryMb ?? 0} MB · 每秒回调 ${perf.resident?.callbacksPerSecond ?? 0}`,
+            }),
+          ) : h(Row, { label: '读取中…', detail: '打开这一页才会取一次快照。' }),
+        ),
       )),
 
       panel('tools', h(React.Fragment, null,
