@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "6b358fb12fa2cf4c88e4ebfaf2c6a5804a0e7f9971bca9e229422d8c86296a16"
+    "sha256": "aea1e94096aa4efba23350d9070704b4c4792e0fff1aafa87cef93db6e9fdf68"
   },
   "patches": [
     {
@@ -13,8 +13,8 @@
       "file": "010-App.patch",
       "source": "apps/desktop/chat/src/App.tsx",
       "group": "chat",
-      "sha256": "becf52b6eefa2b8fa8677b8d17caa24d94bbe1c2f652683df76370c2ce6d97ac",
-      "bytes": 88416
+      "sha256": "087191d94e7a1c1360665adf988dd05b4a1cb596dbe2273ad6fb5a49eab5558d",
+      "bytes": 88917
     },
     {
       "id": "020-app-bridge",
@@ -493,8 +493,8 @@
       "file": "610-NewWorkbenchPage.patch",
       "source": "packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx",
       "group": "chat",
-      "sha256": "553199726afa4e0e1b7fdbe2af55aef1eabaceb730d2a88e9420ce6aa95c3fc5",
-      "bytes": 1736
+      "sha256": "797970d44405e0fa5e7096cd743f5bf5e63e79bd111a74a6510936676b3e96d3",
+      "bytes": 2454
     },
     {
       "id": "620-No996Brand",
