@@ -284,6 +284,8 @@ export function publicBatchView(doc) {
       state: work.state,
       ...(work.styleRef ? { styleRef: work.styleRef } : {}),
       ...(work.draftRev ? { draftRev: work.draftRev } : {}),
+      /* 这条作品对应的会话：侧栏要按它打「批量」标识，页面不该去猜标题。 */
+      ...(work.conversation ? { conversation: work.conversation } : {}),
       deliveryIds: [...work.deliveryIds],
       ...(work.lastError ? { lastError: { ...work.lastError } } : {}),
     })),

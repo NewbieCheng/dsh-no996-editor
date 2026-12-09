@@ -41,3 +41,10 @@ test('without a childStatus port the read is unchanged', () => {
   const { api } = service(undefined);
   assert.equal(api.read('batch-derive-1').works[0].state, 'making');
 });
+
+test('the public view names each work\'s conversation, so the sidebar can mark it', async () => {
+  const { publicBatchView, createBatchDocument } = await import('../src/batch/batch-document.mjs');
+  const doc = createBatchDocument({ batchId: 'batch-conv-1', projectId: 'pj123456', deliveryPolicy: 'autoDeliver', works: [{ workId: 'work-1', title: 'A 版' }] });
+  const withConv = { ...doc, works: doc.works.map(w => ({ ...w, conversation: 'work-1-c1' })) };
+  assert.equal(publicBatchView(withConv).works[0].conversation, 'work-1-c1');
+});
