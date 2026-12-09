@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/components/ConversationSessionBar.tsx b/apps/desktop/chat/src/components/ConversationSessionBar.tsx
-index 3ac4be6..720e1e4 100644
+index 3ac4be6..7e8e60f 100644
 --- a/apps/desktop/chat/src/components/ConversationSessionBar.tsx
 +++ b/apps/desktop/chat/src/components/ConversationSessionBar.tsx
 @@ -13,11 +13,12 @@ import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
@@ -16,7 +16,45 @@ index 3ac4be6..720e1e4 100644
  }
  
  /** A title being renamed, in place: Enter or leaving keeps it, Esc lets it go (`onDone(null)`). */
-@@ -168,8 +169,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+@@ -98,6 +99,26 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+ }) {
+   const t = useT();
+   const [editing, setEditing] = React.useState(false);
++  /* 这条会话是不是某个「批量制片」作品：问一次 Host（它自己知道 conversation 归属），
++     不靠标题猜，也不改侧栏结构。 */
++  const [isBatchWork, setIsBatchWork] = React.useState(false);
++  React.useEffect(() => {
++    let live = true;
++    void (async () => {
++      try {
++        const response = await fetch('/api/no996-openfilm/batch', {
++          method: 'POST', credentials: 'same-origin',
++          headers: { 'content-type': 'application/json', accept: 'application/json' },
++          body: JSON.stringify({ action: 'list' }),
++        });
++        const value = await response.json().catch(() => null);
++        const hit = (Array.isArray(value?.batches) ? value.batches : [])
++          .some((batch: any) => (batch?.works ?? []).some((work: any) => work?.conversation === sessionId));
++        if (live) setIsBatchWork(hit);
++      } catch { /* 读不到就不显示标识，不打扰 */ }
++    })();
++    return () => { live = false; };
++  }, [sessionId]);
+   const button = React.useRef<HTMLButtonElement>(null);
+   const more = useClickOpen();
+   const moreButton = React.useRef<HTMLButtonElement>(null);
+@@ -156,6 +177,10 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+           }}
+           className={`flex h-[26px] min-w-0 max-w-full items-center rounded-md px-2 text-[var(--text)] outline-none hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] ${editing ? 'invisible' : ''}`}>
+           <span className={TITLE_TEXT}>{title || placeholder}</span>
++          {isBatchWork && (
++            <span data-no996-batch-badge title="这条会话属于一次批量制片"
++              className="ml-1.5 shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg-raised)] px-1.5 text-[10px] leading-[15px] text-[var(--text-muted)]">批量</span>
++          )}
+         </button>
+         {editing && <TitleInput initial={title} placeholder={placeholder}
+           onDone={(next, restoreFocus) => {
+@@ -168,8 +193,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
        <div className="ml-auto flex shrink-0 items-center gap-0.5">
          {onNew ? <Tooltip label={t('projectMenu.newSession')} side="bottom">
            <button type="button" data-conversation-new aria-label={t('projectMenu.newSession')} onClick={onNew}
@@ -27,7 +65,7 @@ index 3ac4be6..720e1e4 100644
            </button>
          </Tooltip> : null}
          <Popover bare align="end" open={more.open} onOpenChange={more.setOpen} trigger={
-@@ -214,7 +215,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+@@ -214,7 +239,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
  
  export function ConversationManager({
    sessions, currentSessionId, running, dismissSidebar,
@@ -36,7 +74,7 @@ index 3ac4be6..720e1e4 100644
  }: SessionActions & {
    sessions: ProjectSessionItem[];
    currentSessionId: string;
-@@ -254,7 +255,7 @@ export function ConversationManager({
+@@ -254,7 +279,7 @@ export function ConversationManager({
          }}>
          <SessionHistory sessions={sessions} currentSessionId={currentSessionId} running={running}
            onSelectSession={session => { dismissSidebar(); onSelectSession(session); }}
@@ -45,7 +83,7 @@ index 3ac4be6..720e1e4 100644
            <button type="button" className={menu.newButton}
              onClick={() => { if (onNewSession()) dismissSidebar(); else setAlreadyNew(true); }}>
              <NewChatIcon size={13} strokeWidth={2} aria-hidden /><span>{t('projectMenu.newSession')}</span>
-@@ -268,11 +269,12 @@ export function ConversationManager({
+@@ -268,11 +293,12 @@ export function ConversationManager({
  
  const ROW_BTN = menu.iconButton;
  
@@ -59,7 +97,7 @@ index 3ac4be6..720e1e4 100644
    const icon = item.pinned ? <Pin size={13} className={menu.rowIcon} /> : <MessageCircle size={13} className={menu.rowIcon} />;
    return (
      <div className={`group ${menu.row} ${active ? menu.active : ''} ${renaming ? menu.editing : ''}`}>
-@@ -313,6 +315,17 @@ function SessionRow({ item, label, active, running, onSelect, onRenameSession, o
+@@ -313,6 +339,17 @@ function SessionRow({ item, label, active, running, onSelect, onRenameSession, o
                </button>
              </Tooltip>
            ) : null}

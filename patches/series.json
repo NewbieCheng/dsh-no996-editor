@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "2bb58fd5d9eb0af8f897905011d23b250db77c45776d014d71257b05d8dcb100"
+    "sha256": "39fd22676425427873820379cc38a342e01e33b0394b3a5ca8a85dbd145071c4"
   },
   "patches": [
     {
@@ -53,8 +53,8 @@
       "file": "060-ConversationSessionBar.patch",
       "source": "apps/desktop/chat/src/components/ConversationSessionBar.tsx",
       "group": "chat",
-      "sha256": "8542a88eea08854ecb1cac4536890f4bca68dce2ff1783f63b8b7c8efd40c3ff",
-      "bytes": 5182
+      "sha256": "d023b38e25409828411580d33cf896fd0d805e084e7730514bb9991978990fdc",
+      "bytes": 7402
     },
     {
       "id": "070-DictationNoticeToast",
