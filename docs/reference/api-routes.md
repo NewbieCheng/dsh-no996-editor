@@ -8,7 +8,7 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 
 # HTTP 路由（自动生成）
 
-> 生成命令：`npm run docs:gen`。共 **29** 条。**不要手改**——改了也会被 `--check` 判为过期。
+> 生成命令：`npm run docs:gen`。共 **30** 条。**不要手改**——改了也会被 `--check` 判为过期。
 > 方法列来自 handler 里的 `request.method` 判断，可能不完整；镜像路由（如代理）不在此表。
 
 ## /api/no996-openfilm/
@@ -38,9 +38,10 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 | GET | `/api/no996-openfilm/environment` | exact | `src/studio/studio-controller/routes/environment.mjs:53` |
 | POST | `/api/no996-openfilm/film-mode` | exact | `src/studio/studio-controller/routes/film-mode.mjs:57` |
 | POST | `/api/no996-openfilm/logs` | exact | `src/studio/studio-controller/routes/diag-logs.mjs:185` |
-| GET/POST | `/api/no996-openfilm/models` | exact | `src/studio/studio-controller.mjs:1597` |
+| GET/POST | `/api/no996-openfilm/models` | exact | `src/studio/studio-controller.mjs:1624` |
 | POST | `/api/no996-openfilm/perf` | exact | `src/studio/studio-controller/routes/perf.mjs:18` |
 | POST | `/api/no996-openfilm/renew-session` | exact | `src/studio/studio-controller/routes/bootstrap.mjs:83` |
+| GET/POST | `/api/no996-openfilm/restart-backend` | exact | `src/studio/studio-controller.mjs:1585` |
 | POST | `/api/no996-openfilm/system/check` | exact | `src/studio/studio-controller/routes/system.mjs:75` |
 | POST | `/api/no996-openfilm/system/install` | exact | `src/studio/studio-controller/routes/system.mjs:87` |
 | POST | `/api/no996-openfilm/templates` | exact | `src/film/template-bridge.mjs:8` |

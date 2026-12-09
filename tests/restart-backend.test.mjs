@@ -1,0 +1,24 @@
+// 「重启后台」必须真的重启后端，而不是只刷新页面：
+// 关掉 runtime 与代理、再 ensureStarted；且只能由已鉴权的本窗口触发。
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const controller = readFileSync(new URL('../src/studio/studio-controller.mjs', import.meta.url), 'utf8');
+const footer = readFileSync(new URL('../src/ui/editing-footer.mjs', import.meta.url), 'utf8');
+
+test('the route closes the runtime and every proxy before starting again', () => {
+  assert.match(controller, /path: '\/api\/no996-openfilm\/restart-backend'/);
+  const body = controller.slice(controller.indexOf('/api/no996-openfilm/restart-backend'));
+  assert.match(body, /await runtime\.close\(\)/, 'the studio process is stopped');
+  assert.match(body, /proxies\.clear\(\)/, 'the proxies are dropped so the shell reconnects');
+  assert.match(body, /await runtime\.ensureStarted\(\)/, 'and it is started again');
+  assert.match(body, /admission\.peer\.id !== ctx\.connection\.browserPeer\.id/, 'only this window may do it');
+});
+
+test('the footer item restarts the backend, then reloads only the editing frame', () => {
+  assert.match(footer, /重启后台/);
+  assert.match(footer, /restart-backend', \{ method: 'POST'/);
+  assert.match(footer, /finally\(\(\) => command\(openStudio, 'reload'\)\)/, 'a failed restart still reloads the frame');
+  assert.match(footer, /刷新剪辑台/, 'the plain reload stays available');
+});

@@ -4647,7 +4647,10 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           { ref: menu, id: "no996-settings-menu", popover: "auto", onToggle: (event) => setExpanded(event.newState === "open"), "data-no996-footer-menu": "", "aria-label": "\u526A\u8F91\u53F0\u83DC\u5355" },
           item("sliders", "\u526A\u8F91\u5DE5\u5177\u8BBE\u7F6E", "\u5B57\u5E55\u3001\u8F68\u9053\u4E0E\u5BFC\u51FA\u53C2\u6570", () => command(openStudio, "settings")),
           item("clapperboard", "\u89C6\u9891\u521B\u4F5C\u53F0\u8BBE\u7F6E", "\u663E\u793A\u3001\u540E\u53F0\u4FDD\u7559\u3001\u8D26\u53F7\u4E0E\u6A21\u578B", () => openSettings("no996-openfilm")),
-          item("refresh", "\u5237\u65B0\u526A\u8F91\u53F0", "\u91CD\u65B0\u52A0\u8F7D\u9875\u9762\uFF0C\u4E0D\u91CD\u542F\u540E\u53F0", () => command(openStudio, "reload")),
+          item("refresh", "\u91CD\u542F\u540E\u53F0", "\u7ED3\u675F\u526A\u8F91\u53F0\u8FDB\u7A0B\u5E76\u91CD\u65B0\u542F\u52A8\uFF1B\u5361\u4F4F\u65F6\u7528\u8FD9\u4E2A", () => {
+            void fetch("/api/no996-openfilm/restart-backend", { method: "POST", credentials: "same-origin" }).catch(() => null).finally(() => command(openStudio, "reload"));
+          }),
+          item("rotate", "\u5237\u65B0\u526A\u8F91\u53F0", "\u91CD\u65B0\u52A0\u8F7D\u9875\u9762\uFF0C\u4E0D\u91CD\u542F\u540E\u53F0", () => command(openStudio, "reload")),
           item("settings", "DSH \u8BBE\u7F6E", "\u5DE5\u4F5C\u533A\u3001\u5916\u89C2\u4E0E\u8D26\u53F7", () => openSettings())
         )
       );
@@ -5370,6 +5373,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     NETWORK_ERROR: ["\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25\u6216\u8D85\u65F6", "Connection failed or timed out"],
     JS_ERROR: ["\u526A\u8F91\u9875\u9762\u811A\u672C\u5F02\u5E38", "Workbench script error"],
     UI_LONG_TASK: ["\u754C\u9762\u957F\u65F6\u95F4\u963B\u585E\uFF08\u591A\u534A\u662F\u6E32\u67D3\u6B7B\u5FAA\u73AF\uFF09", "The page blocked its own thread"],
+    UI_FROZEN: ["\u4E3B\u7EBF\u7A0B\u5B8C\u5168\u51BB\u4F4F\uFF08\u770B\u95E8\u72D7\u4ECE Worker \u62A5\u544A\uFF09", "The page stopped answering"],
+    CANVAS_RENDER_STORM: ["\u753B\u677F\u6E32\u67D3\u6B21\u6570\u5F02\u5E38\uFF08\u9644\u8282\u70B9/\u8FDE\u7EBF\u6570\uFF09", "Canvas re-rendered far too often"],
     UNHANDLED_REJECTION: ["\u526A\u8F91\u4EFB\u52A1\u5F02\u5E38\u7ED3\u675F", "Workbench task failed"],
     REACT_ERROR: ["\u526A\u8F91\u754C\u9762\u7EC4\u4EF6\u5F02\u5E38", "Workbench component error"],
     SSE_ERROR: ["\u5B9E\u65F6\u8FDE\u63A5\u4E2D\u65AD\u6216\u6B63\u5728\u91CD\u8FDE", "Live connection interrupted or reconnecting"],

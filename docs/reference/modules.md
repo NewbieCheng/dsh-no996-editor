@@ -8,14 +8,14 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、41053 行。
-> 没有测试直接 import 的模块：25 个（待补清单，不是失败项）；另有 1 个已登记排除。
+> 生成命令：`npm run docs:gen`。240 个模块、41086 行。
+> 没有测试直接 import 的模块：24 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
 
 | 模块 | 行数 | 导出 | 同名测试 |
 |---|---|---|---|
-| `src/studio/studio-controller.mjs` | 2092 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
+| `src/studio/studio-controller.mjs` | 2119 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`restart-backend.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
 | `src/native/dsh-native-agent-service.mjs` | 1813 | createDshNativeAgentService | `diag-logs-route.test.mjs`、`dsh-native-agent-service.test.mjs`、`native-child-session.test.mjs`、`work-mode.test.mjs` |
 | `src/studio/studio-proxy.mjs` | 1667 | startStudioProxy | `dev-hmr-proxy.test.mjs`、`diag-logs-route.test.mjs`、`editor-fullscreen.test.mjs`、`host-diagnostics.test.mjs`、`proxy-error-sanitize.test.mjs`、`session-renewal.test.mjs`、`studio-proxy-files.test.mjs`、`studio-proxy-film-viewer.test.mjs`、`theme-injection.test.mjs` |
 | `src/ui/sidebar-editing.mjs` | 1271 | EDITING_LABEL, installWorkspaceSwitch | `sidebar-editing-rows.test.mjs` |
@@ -160,11 +160,11 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/studio/studio-controller/routes/film-mode.mjs` | 96 | createFilmModeRoutes | `film-mode-route.test.mjs` |
 | `src/asr/asr-segments.mjs` | 95 | SEGMENT_LIMITS, normalizeSegments, planSegments | `asr-segments.test.mjs` |
 | `src/film/character-theater-archive.mjs` | 94 | CHARACTER_EXCERPT_SECONDS, CHARACTER_PAGE, CHARACTER_THEATER_SHA256, CHARACTER_THEATER_TITLE_ID, CHARACTER_TITLE_SELECTOR, adaptLocalCharacterTheater… | `character-theater-archive.test.mjs` |
+| `src/ui/editing-footer.mjs` | 93 | createEditingFooter, installEditingFooterStyle | 读源码：`restart-backend.test.mjs` |
 | `src/film/motion-recipe.mjs` | 92 | motionToRecipe | `motion-recipe.test.mjs` |
 | `src/dev/dev-routes.mjs` | 91 | registerDevRoutes | **无** |
 | `src/film/recipe-zip.mjs` | 90 | readRecipeZip, writeRecipeZip, writeZip | `local-template-store.test.mjs`、`motion-import.test.mjs`、`motion-package.test.mjs`、`template-recipe-rpc.test.mjs` |
 | `src/asr/asr-sensevoice.mjs` | 89 | createSenseVoiceRecognizer, loadSherpa | **无** |
-| `src/ui/editing-footer.mjs` | 87 | createEditingFooter, installEditingFooterStyle | **无** |
 | `src/studio/studio-controller/routes/perf.mjs` | 86 | createPerfRoutes | `perf-routes.test.mjs` |
 | `src/film/offline-asset-store.mjs` | 84 | OFFLINE_ASSET_NAME, installVerifiedOfflineAssets, installedOfflineAssetVersion, offlineAssetLibrary | `offline-asset-store.test.mjs` |
 | `src/studio/studio-controller/turns.mjs` | 84 | createTurnLog | `turn-log.test.mjs` |
@@ -269,7 +269,6 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 - `src/dev/dev-badge-client.js`（98 行）
 - `src/dev/dev-routes.mjs`（91 行）
 - `src/asr/asr-sensevoice.mjs`（89 行）
-- `src/ui/editing-footer.mjs`（87 行）
 - `src/studio/studio-status-styles.mjs`（81 行）
 - `src/film/motion-import/no996.mjs`（76 行）
 - `src/studio/kernel-vision-patch.mjs`（62 行）

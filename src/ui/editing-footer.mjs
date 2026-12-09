@@ -54,7 +54,13 @@ function createStudioSettingsMenu(React, openStudio) {
       h('div', { ref: menu, id: 'no996-settings-menu', popover: 'auto', onToggle: event => setExpanded(event.newState === 'open'), 'data-no996-footer-menu': '', 'aria-label': '剪辑台菜单' },
         item('sliders', '剪辑工具设置', '字幕、轨道与导出参数', () => command(openStudio, 'settings')),
         item('clapperboard', '视频创作台设置', '显示、后台保留、账号与模型', () => openSettings('no996-openfilm')),
-        item('refresh', '刷新剪辑台', '重新加载页面，不重启后台', () => command(openStudio, 'reload')),
+        item('refresh', '重启后台', '结束剪辑台进程并重新启动；卡住时用这个', () => {
+          /* 关掉剪辑台与代理再起一次，然后只重载剪辑台这一帧（不刷新整个 DSH） */
+          void fetch('/api/no996-openfilm/restart-backend', { method: 'POST', credentials: 'same-origin' })
+            .catch(() => null)
+            .finally(() => command(openStudio, 'reload'));
+        }),
+        item('rotate', '刷新剪辑台', '重新加载页面，不重启后台', () => command(openStudio, 'reload')),
         item('settings', 'DSH 设置', '工作区、外观与账号', () => openSettings()),
       ),
     );

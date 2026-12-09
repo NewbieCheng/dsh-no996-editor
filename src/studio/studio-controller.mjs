@@ -1578,6 +1578,33 @@ export function createStudioController(ctx, createProxy, {
   }));
   trackRoute(createBrandRoutes({ ctx, register: registerRoute, track: trackRoute }));
 
+  /* 「重启后台」：卡住时的唯一自救手段——把剪辑台进程与代理全部关掉再起。
+     只结束我们自己的后端，不动 DSH 本身，也不触碰项目文件。 */
+  trackRoute(registerRoute({
+    kind: 'exact',
+    path: '/api/no996-openfilm/restart-backend',
+    async handler(req, res) {
+      res.setHeader('cache-control', 'no-store');
+      res.setHeader('content-type', 'application/json; charset=utf-8');
+      if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end('{}'); return; }
+      const admission = ctx.connection.admit({ headers: req.headers });
+      if ('rejection' in admission) { res.writeHead(admission.rejection).end('{}'); return; }
+      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      void log.warn('backend-restart', { by: 'footer' });
+      try {
+        await runtime.close().catch(() => {});
+        const pending = [...proxies.values()];
+        proxies.clear();
+        lastProxy = undefined;
+        await Promise.allSettled(pending.map(item => item.close()));
+        await runtime.ensureStarted();
+        res.writeHead(200).end(JSON.stringify({ ok: true }));
+      } catch (error) {
+        res.writeHead(503).end(JSON.stringify({ ok: false, code: String(error?.code || 'RESTART_FAILED').slice(0, 60) }));
+      }
+    },
+  }));
+
   /* P0：壳产物也从 Host 源提供，这样壳页面里的 /api/no996-openfilm/* 天然同源。
      目录在每次请求时解析：换壳（vendor/official-shell 被替换）后立刻生效，
      不需要重启路由，也不需要任何跨源转发。 */
