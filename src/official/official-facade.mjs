@@ -295,6 +295,12 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
           try { globalThis.dispatchEvent(new CustomEvent('no996-openfilm:conversation-deleted', { detail: { projectId: id } })); } catch {}
           return;
         }
+        /* 归档/恢复也是"这个列表变了"：壳已经监听 conversation-deleted 去做重取，
+           复用它而不是新增一个事件名——壳不用重建，两侧立刻一致。 */
+        if (value.kind === 'conversation_archived') {
+          try { globalThis.dispatchEvent(new CustomEvent('no996-openfilm:conversation-deleted', { detail: { projectId: id, reason: value.reason || 'archived' } })); } catch {}
+          return;
+        }
         if (value.kind === 'done') {
           const pending = pendingAgentPrompts.get(value.key);
           if (!pending || pending.source !== entry || !pending.dispatched || value.turnId !== pending.turnId || pending.terminalSeen) return;
