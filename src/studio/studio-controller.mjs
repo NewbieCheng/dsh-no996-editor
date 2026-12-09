@@ -1723,6 +1723,9 @@ export function createStudioController(ctx, createProxy, {
       voiceSettings,
       visionPack,
       modelCatalog,
+      /* 壳页面就跑在这个源上：插件自己的 /api/no996-openfilm/* 由这里直接应答，
+         否则它们会落进内核静态/API，变成 404（制片面板因此不渲染）。 */
+      pluginApi: () => (batchRoutes?.handler ? { [batchRoutes.path]: batchRoutes.handler } : {}),
       rewriteLibraryVoices: async () => {
         try {
           const choice = await voiceSettings.prepare();

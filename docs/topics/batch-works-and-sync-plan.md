@@ -273,6 +273,18 @@ Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conver
 按发布手册，npm 上传与 2FA 批准只能由维护者执行；在此之前"两包一致"只在**本机**成立
 （主包 + 手工替换的 .3 dist）。发布后应把依赖指到 `.3` 并重新打包，那时才算正式一致。
 
+## 8.6 本轮修复（2026-12-09 23:45，全部已装机）
+
+1. **同源路由没生效的真正原因**：`pluginApi` 只接进了面板用的代理（`portalProxyOptions`），
+   壳页面用的那一个（`proxyFor`）漏了 → `/api/no996-openfilm/batch` 依旧 404。
+   现在两处都带，并加测试 `tests/shell-plugin-api-wiring.test.mjs` 盯住"两处都要有"。
+2. **画布入口恢复**：新标签页重新列出「画布」；内核 UI 重建后装入 profile。
+3. **社区入口**：按产品边界从新标签页隐藏（`hidden`，不做删除，保持源码可读）。
+4. **原生 `<select>` 白底看不清**：`assets/theme/studio.css` 让它跟随主题变量（不需要重建壳）。
+5. **普通 DSH 会话里的模式菜单透明**：菜单底色取 `--dsw-specific-menu → --dsw-alias-bg-overlay`
+   都缺失时给固定兜底 `#242428`，并显式 `backdrop-filter:none`（那里要**不透明**，
+   毛玻璃只作用于壳里的 `#of-chat-layer .of-menu`）。
+
 ## 9. 红线
 
 - 不改 DSH 本体；不迁移用户项目/会话内容（回填只读、可退）。

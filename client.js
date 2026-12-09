@@ -5079,7 +5079,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   .no996-fm-trigger>svg{flex:none}
   .no996-fm-label{overflow:hidden;text-overflow:ellipsis}
   @container (width<=560px){.no996-fm-label{display:none}.no996-fm-trigger{padding:0 6px}}
-  .no996-fm-menu{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:248px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay));color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:var(--dsw-elevation-prominent)}
+  .no996-fm-menu{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:248px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay,#242428));color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:var(--dsw-elevation-prominent);backdrop-filter:none}
   .no996-fm-option{display:flex;width:100%;flex-direction:column;gap:1px;padding:6px 8px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
   .no996-fm-option:hover{background:var(--dsw-alias-interactive-bg-hover)}
   .no996-fm-option:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}
@@ -5369,6 +5369,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     RESOURCE_LOAD_FAILED: ["\u9875\u9762\u8D44\u6E90\u52A0\u8F7D\u5931\u8D25", "Page resource failed to load"],
     NETWORK_ERROR: ["\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25\u6216\u8D85\u65F6", "Connection failed or timed out"],
     JS_ERROR: ["\u526A\u8F91\u9875\u9762\u811A\u672C\u5F02\u5E38", "Workbench script error"],
+    UI_LONG_TASK: ["\u754C\u9762\u957F\u65F6\u95F4\u963B\u585E\uFF08\u591A\u534A\u662F\u6E32\u67D3\u6B7B\u5FAA\u73AF\uFF09", "The page blocked its own thread"],
     UNHANDLED_REJECTION: ["\u526A\u8F91\u4EFB\u52A1\u5F02\u5E38\u7ED3\u675F", "Workbench task failed"],
     REACT_ERROR: ["\u526A\u8F91\u754C\u9762\u7EC4\u4EF6\u5F02\u5E38", "Workbench component error"],
     SSE_ERROR: ["\u5B9E\u65F6\u8FDE\u63A5\u4E2D\u65AD\u6216\u6B63\u5728\u91CD\u8FDE", "Live connection interrupted or reconnecting"],

@@ -123,7 +123,7 @@ export function installFilmModeStyle(doc) {
   .no996-fm-trigger>svg{flex:none}
   .no996-fm-label{overflow:hidden;text-overflow:ellipsis}
   @container (width<=560px){.no996-fm-label{display:none}.no996-fm-trigger{padding:0 6px}}
-  .no996-fm-menu{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:248px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay));color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:var(--dsw-elevation-prominent)}
+  .no996-fm-menu{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:248px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay,#242428));color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:var(--dsw-elevation-prominent);backdrop-filter:none}
   .no996-fm-option{display:flex;width:100%;flex-direction:column;gap:1px;padding:6px 8px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
   .no996-fm-option:hover{background:var(--dsw-alias-interactive-bg-hover)}
   .no996-fm-option:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}
