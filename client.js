@@ -6049,8 +6049,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
               const Footer = createEditingFooter(React, { openStudio, DiagnosticsButton: FooterAction });
               let unregister;
               const sync = () => {
-                const { area, mounted, useStudioSidebar } = areaBus.sidebar();
-                const enabled = mounted && area === "editing" && !useStudioSidebar && getStudioPresentation() === "embedded";
+                const { area, mounted } = areaBus.sidebar();
+                const enabled = mounted && area === "editing" && getStudioPresentation() === "embedded";
                 if (enabled && !unregister) {
                   try {
                     unregister = ctx.slots.register({ name: "settings.launcher", priority: -10 }, Footer);

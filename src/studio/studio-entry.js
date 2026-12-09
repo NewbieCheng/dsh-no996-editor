@@ -400,8 +400,11 @@ window.__ModuleLoader__.load({
             const Footer = createEditingFooter(React, { openStudio, DiagnosticsButton: FooterAction });
             let unregister;
             const sync = () => {
-              const { area, mounted, useStudioSidebar } = areaBus.sidebar();
-              const enabled = mounted && area === 'editing' && !useStudioSidebar && getStudioPresentation() === 'embedded';
+              const { area, mounted } = areaBus.sidebar();
+              /* 剪辑区自己带侧栏时（useStudioSidebar）同样需要这条底部条：
+                 以前把它排除掉，结果「创作账号 / 齿轮 / 诊断」整条消失。
+                 占的是 settings.launcher 座位，与侧栏由谁绘制无关。 */
+              const enabled = mounted && area === 'editing' && getStudioPresentation() === 'embedded';
               if (enabled && !unregister) {
                 try { unregister = ctx.slots.register({ name: 'settings.launcher', priority: -10 }, Footer); }
                 catch { /* The native launcher is still registered. */ }

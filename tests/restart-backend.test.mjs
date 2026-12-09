@@ -22,3 +22,10 @@ test('the footer item restarts the backend, then reloads only the editing frame'
   assert.match(footer, /finally\(\(\) => command\(openStudio, 'reload'\)\)/, 'a failed restart still reloads the frame');
   assert.match(footer, /刷新剪辑台/, 'the plain reload stays available');
 });
+
+test('the account footer is registered in the editing area even when Studio owns the sidebar', () => {
+  const entry = readFileSync(new URL('../src/studio/studio-entry.js', import.meta.url), 'utf8');
+  const line = entry.split('\n').find(l => l.includes('const enabled = mounted')) || '';
+  assert.match(line, /area === 'editing'/, 'only the editing area borrows the seat');
+  assert.doesNotMatch(line, /useStudioSidebar/, 'which sidebar draws itself must not decide whether the strip exists');
+});
