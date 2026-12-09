@@ -36,3 +36,16 @@ test('the workspace switch never mounts on a row inside the editing list', () =>
   assert.match(src, /closest\?\.\(`\[\$\{LIST\}\]`\)/, 'rows in the editing list are refused even when they look like a header');
   assert.match(src, /for \(const strict of \[true, false\]\)/, 'the strict match is tried before the loose one');
 });
+
+test('folder and chevron glyphs are styled outside the editing list too', () => {
+  const src = readFileSync(new URL('../src/ui/sidebar-editing.mjs', import.meta.url), 'utf8');
+  assert.match(src, /\.n996-chevron\{display:none/, 'the chevron waits for hover in both sidebar modes');
+  assert.match(src, /\.n996-folder-toggle:hover \.n996-folder\{display:none/, 'one glyph at a time, not two stacked');
+});
+
+test('the account footer mounts in the editing area regardless of presentation', () => {
+  const entry = readFileSync(new URL('../src/studio/studio-entry.js', import.meta.url), 'utf8');
+  const line = entry.split('\n').find(l => l.includes('const enabled = mounted')) || '';
+  assert.match(line, /area === 'editing'/);
+  assert.doesNotMatch(line, /getStudioPresentation/, 'focus presentation must not hide the strip');
+});

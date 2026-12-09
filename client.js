@@ -3572,11 +3572,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "[data-no996-editing-tools]>button:hover,[data-no996-editing-tools]>button[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}",
         "[data-no996-editing-tools]>button:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}",
         // One leading slot per folder row: folder at rest, chevron on hover.
-        "[data-no996-editing-list] .n996-folder{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-secondary, currentColor)}",
-        "[data-no996-editing-list] .n996-chevron{display:none;flex:none;align-items:center;justify-content:center;width:16px;height:16px;opacity:.62;transition:transform .16s cubic-bezier(.2,.8,.2,1),opacity .12s ease}",
-        "[data-no996-editing-list] .n996-folder-toggle:hover .n996-folder{display:none}",
-        "[data-no996-editing-list] .n996-folder-toggle:hover .n996-chevron{display:inline-flex}",
-        "[data-no996-editing-list] .n996-folder-toggle{transition:background-color .12s ease}",
+        "[data-no996-editing-list] .n996-folder,.n996-folder{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-secondary, currentColor)}",
+        "[data-no996-editing-list] .n996-chevron,.n996-chevron{display:none;flex:none;align-items:center;justify-content:center;width:16px;height:16px;opacity:.62;transition:transform .16s cubic-bezier(.2,.8,.2,1),opacity .12s ease}",
+        "[data-no996-editing-list] .n996-folder-toggle:hover .n996-folder,.n996-folder-toggle:hover .n996-folder{display:none}",
+        "[data-no996-editing-list] .n996-folder-toggle:hover .n996-chevron,.n996-folder-toggle:hover .n996-chevron{display:inline-flex}",
+        "[data-no996-editing-list] .n996-folder-toggle,.n996-folder-toggle{transition:background-color .12s ease}",
         "[data-no996-editing-list] .n996-row-open{transition:background-color .12s ease}",
         "[data-no996-editing-list] .n996-row-action{transition:opacity .12s ease,background-color .12s ease}",
         "[data-no996-workspace-switch]{transition:background-color .12s ease,color .12s ease}",
@@ -6062,7 +6062,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
               let unregister;
               const sync = () => {
                 const { area, mounted } = areaBus.sidebar();
-                const enabled = mounted && area === "editing" && getStudioPresentation() === "embedded";
+                const enabled = mounted && area === "editing";
                 if (enabled && !unregister) {
                   try {
                     unregister = ctx.slots.register({ name: "settings.launcher", priority: -10 }, Footer);

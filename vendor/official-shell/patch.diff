@@ -11290,10 +11290,10 @@ index 0000000..96d1d00
 +}
 diff --git a/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
 new file mode 100644
-index 0000000..960f3d0
+index 0000000..1ef5320
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx
-@@ -0,0 +1,463 @@
+@@ -0,0 +1,498 @@
 +import React from 'react';
 +import { ChevronDown, Download, FolderOpen, Loader2, RefreshCw, Trash2, Upload, Film, Store, Layers } from 'lucide-react';
 +import { CardButton } from './Card';
@@ -11542,6 +11542,26 @@ index 0000000..960f3d0
 +    try { window.localStorage.setItem('no996.market.view', next); } catch { /* 存不下就只在本次生效 */ }
 +  };
 +  const [marketFailed, setMarketFailed] = React.useState(false);
++  /* 市场面板的搜索与分类：分类来自市场数据本身（真实上架分类），不预置一套猜的。
++     "全部"始终在第一项，其余按出现顺序排列。 */
++  const [marketQuery, setMarketQuery] = React.useState('');
++  const [marketCategory, setMarketCategory] = React.useState('');
++  const marketCategories = React.useMemo(() => {
++    const seen: string[] = [];
++    for (const item of market?.items ?? []) {
++      const name = typeof item.category === 'string' ? item.category.trim() : '';
++      if (name && !seen.includes(name)) seen.push(name);
++    }
++    return seen;
++  }, [market]);
++  const shownMarket = React.useMemo(() => {
++    const needle = marketQuery.trim().toLowerCase();
++    return (market?.items ?? []).filter(item => {
++      if (marketCategory && (item.category ?? '').trim() !== marketCategory) return false;
++      if (!needle) return true;
++      return [item.title, item.description, item.category ?? ''].some(value => String(value ?? '').toLowerCase().includes(needle));
++    });
++  }, [market, marketCategory, marketQuery]);
 +  async function loadMarket(address?: string) {
 +    await action('market-get', async () => {
 +      setMarketFailed(false);
@@ -11702,6 +11722,21 @@ index 0000000..960f3d0
 +        {!marketFailed && busy !== 'market-get' && <span className="text-xs text-[var(--text-muted)]">{zh ? '你可以先用内置模板开始。' : 'Start with a built-in template.'}</span>}
 +      </div> : null}
 +      {market?.refreshedAt ? <p className="text-xs text-[var(--text-muted)]">{zh ? '最近刷新' : 'Last refreshed'}: {new Date(market.refreshedAt).toLocaleString(zh ? 'zh-CN' : undefined)}</p> : null}
++      {market?.items.length ? <div className="flex flex-wrap items-center gap-2">
++        <label className="min-w-48 flex-1">
++          <span className="sr-only">{zh ? '搜索市场模板' : 'Search market templates'}</span>
++          <input className={`${field} w-full focus-visible:outline-none focus-visible:border-[var(--accent)]`} value={marketQuery}
++            onChange={event => setMarketQuery(event.target.value)} placeholder={zh ? '搜索模板名称、描述或分类' : 'Search templates'} aria-label={zh ? '搜索市场模板' : 'Search market templates'} />
++        </label>
++        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={zh ? '模板分类' : 'Template categories'}>
++          {['', ...marketCategories].map(name => (
++            <button type="button" key={name || 'all'} aria-pressed={marketCategory === name}
++              className={`${tabButton(marketCategory === name)} whitespace-nowrap`}
++              onClick={() => setMarketCategory(name)}>{name || (zh ? '全部' : 'All')}</button>
++          ))}
++        </div>
++      </div> : null}
++      {market?.items.length && !shownMarket.length ? <p role="status" className="text-xs text-[var(--text-muted)]">{zh ? '没有符合条件模板，试试其它关键词或分类。' : 'No templates match this filter.'}</p> : null}
 +      {market?.items.length ? <div className="flex items-center gap-1 rounded-md border border-[var(--border)] p-0.5" role="group" aria-label={zh ? '市场视图' : 'Market view'}>
 +        <button type="button" aria-pressed={marketView === 'cards'} className={tabButton(marketView === 'cards')} onClick={() => chooseMarketView('cards')}>{zh ? '卡片' : 'Cards'}</button>
 +        <button type="button" aria-pressed={marketView === 'list'} className={tabButton(marketView === 'list')} onClick={() => chooseMarketView('list')}>{zh ? '列表' : 'List'}</button>
@@ -11719,7 +11754,7 @@ index 0000000..960f3d0
 +            </tr>
 +          </thead>
 +          <tbody>
-+            {market.items.map(item => <tr key={item.id} className="border-t border-[var(--border)] align-middle">
++            {shownMarket.map(item => <tr key={item.id} className="border-t border-[var(--border)] align-middle">
 +              <td className="px-2 py-1.5">
 +                <div className="h-9 w-16 overflow-hidden rounded border border-[var(--border)] bg-[var(--bg-field)]">
 +                  {item.cover_url ? <img src={item.cover_url} alt="" loading="lazy" className="h-full w-full object-cover" /> : null}
@@ -11742,7 +11777,7 @@ index 0000000..960f3d0
 +        </table>
 +      </div> : null}
 +      {marketView === 'cards' ? <div className={cardGrid}>
-+        {market?.items.map(item => <article key={item.id} className="flex min-h-36 flex-col gap-2 rounded-lg border border-[var(--border)] p-3">
++        {shownMarket.map(item => <article key={item.id} className="flex min-h-36 flex-col gap-2 rounded-lg border border-[var(--border)] p-3">
 +          {item.cover_url ? <div className="aspect-video w-full overflow-hidden rounded border border-[var(--border)] bg-[var(--bg-field)]"><img src={item.cover_url} alt="" loading="lazy" className="h-full w-full object-cover" /></div> : null}
 +          <h4 className="break-words text-sm font-semibold">{item.title}</h4>
 +          <p className="flex-1 break-words text-xs text-[var(--text-muted)]">{item.description}</p>

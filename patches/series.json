@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "39fd22676425427873820379cc38a342e01e33b0394b3a5ca8a85dbd145071c4"
+    "sha256": "5a9b90180af694e0e8cad1313faec67e731b61b8b410192793530eb035903b46"
   },
   "patches": [
     {
@@ -525,8 +525,8 @@
       "file": "650-No996TemplateLibrary.patch",
       "source": "packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx",
       "group": "chat",
-      "sha256": "d4ad6328caa046573f6c05390bcd26f1cd07fefad28923685f8abc7ddd21c67d",
-      "bytes": 47080
+      "sha256": "44d755e6b9530b0b19f6d1f1a09f6a322b841e3106954a6ce1b1606250711224",
+      "bytes": 49512
     },
     {
       "id": "660-No996TemplateRecipe",
