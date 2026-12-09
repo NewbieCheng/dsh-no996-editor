@@ -80,6 +80,7 @@ const labels = {
   RESOURCE_LOAD_FAILED: ['页面资源加载失败', 'Page resource failed to load'],
   NETWORK_ERROR: ['网络请求失败或超时', 'Connection failed or timed out'],
   JS_ERROR: ['剪辑页面脚本异常', 'Workbench script error'],
+  UI_LONG_TASK: ['界面长时间阻塞（多半是渲染死循环）', 'The page blocked its own thread'],
   UNHANDLED_REJECTION: ['剪辑任务异常结束', 'Workbench task failed'],
   REACT_ERROR: ['剪辑界面组件异常', 'Workbench component error'],
   SSE_ERROR: ['实时连接中断或正在重连', 'Live connection interrupted or reconnecting'],
