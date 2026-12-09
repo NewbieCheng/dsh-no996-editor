@@ -6066,7 +6066,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
                 if (enabled && !unregister) {
                   try {
                     unregister = ctx.slots.register({ name: "settings.launcher", priority: -10 }, Footer);
-                  } catch {
+                  } catch (error) {
+                    try {
+                      console.warn("[no996] footer register failed:", error?.message ?? error);
+                    } catch {
+                    }
                   }
                 } else if (!enabled && unregister) {
                   unregister();

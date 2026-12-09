@@ -8,7 +8,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、41160 行。
+> 生成命令：`npm run docs:gen`。240 个模块、41164 行。
 > 没有测试直接 import 的模块：24 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
@@ -28,7 +28,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/audio/rhythm-analyzer.mjs` | 576 | DEFAULT_SAMPLE_RATE, MAX_ANALYSIS_SECONDS, analyzeAudioSamples, extractMonoFloat32, fftRadix2, hashFileSha256… | `rhythm-analyzer.test.mjs`、`spoken-bgm.test.mjs` |
 | `src/tools/clip-tool.mjs` | 488 | MAX_CLIP_BYTES, MAX_CLIP_OPERATIONS, createClipTool, filmIdentity | `clip-tool.test.mjs`、`editable-deliverable.test.mjs`、`tool-schema.test.mjs` |
 | `src/auth/workbench-auth.mjs` | 475 | DEFAULT_WORKBENCH_BASE_URL, createWorkbenchAuth, parseAuthActionBody | `dev-mode.test.mjs`、`workbench-auth-jwt-session.test.mjs`、`workbench-auth.test.mjs` |
-| `src/studio/studio-entry.js` | 471 | — | 读源码：`batch-panel.test.mjs`、`embedded-sidebar.test.mjs`、`panel-keepalive.test.mjs`、`restart-backend.test.mjs`、`settings-section.test.mjs`、`shell-extras.test.mjs`、`sidebar-brand.test.mjs`、`sidebar-untouched.test.mjs`、`studio-status-views.test.mjs`、`template-panel.test.mjs` |
+| `src/studio/studio-entry.js` | 475 | — | 读源码：`batch-panel.test.mjs`、`embedded-sidebar.test.mjs`、`panel-keepalive.test.mjs`、`restart-backend.test.mjs`、`settings-section.test.mjs`、`shell-extras.test.mjs`、`sidebar-brand.test.mjs`、`sidebar-untouched.test.mjs`、`studio-status-views.test.mjs`、`template-panel.test.mjs` |
 | `src/studio/template-recipe-rpc.mjs` | 390 | RECIPE_RPC_CHANNELS, createTemplateRecipeRpc | `template-recipe-rpc.test.mjs` |
 | `src/audio/sfx-synth.mjs` | 385 | SFX_CATALOG, SFX_KINDS, SFX_SAMPLE_RATE, encodeWav16Stereo, packCuesToLanes, renderSfxStem… | `sfx-synth.test.mjs` |
 | `src/asr/transcribe-service.mjs` | 379 | CACHE_VERSION, RUNNER_VERSION, createTranscribeService, fingerprint | `asr-routing-dictation.test.mjs` |

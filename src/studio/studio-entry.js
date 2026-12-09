@@ -409,7 +409,11 @@ window.__ModuleLoader__.load({
               const enabled = mounted && area === 'editing';
               if (enabled && !unregister) {
                 try { unregister = ctx.slots.register({ name: 'settings.launcher', priority: -10 }, Footer); }
-                catch { /* The native launcher is still registered. */ }
+                catch (error) {
+                  /* 原生 launcher 仍会显示（于是底部是「已登录 DeepSeek」）：
+                     把原因留在控制台，别再静默。 */
+                  try { console.warn('[no996] footer register failed:', error?.message ?? error); } catch { /* ignore */ }
+                }
               } else if (!enabled && unregister) { unregister(); unregister = undefined; }
             };
             const stopArea = areaBus.subscribe(event => { if (event.type === 'sidebar') sync(); });
