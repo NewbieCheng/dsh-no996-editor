@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "fe39fd62fd8e02ec6f3ef2196e2a3aefde87b2219b9a9e8e433bfb4644ac0c8f"
+    "sha256": "6b358fb12fa2cf4c88e4ebfaf2c6a5804a0e7f9971bca9e229422d8c86296a16"
   },
   "patches": [
     {
@@ -13,8 +13,8 @@
       "file": "010-App.patch",
       "source": "apps/desktop/chat/src/App.tsx",
       "group": "chat",
-      "sha256": "cd1597bde56243e8a42fc35f3a781383788d23ae5772aa0be460443bd9af57ef",
-      "bytes": 85461
+      "sha256": "becf52b6eefa2b8fa8677b8d17caa24d94bbe1c2f652683df76370c2ce6d97ac",
+      "bytes": 88416
     },
     {
       "id": "020-app-bridge",
@@ -157,40 +157,40 @@
       "file": "190-en-US.patch",
       "source": "apps/desktop/chat/src/i18n/locales/en-US.ts",
       "group": "i18n",
-      "sha256": "1dc444a128cce8fefc8e07187ced15ac214fb30be3b37a0bcc421cd3ac01826a",
-      "bytes": 8210
+      "sha256": "ee5c127b76d02b048a47af8dd290f737079138b650303dc5c398922d8fdbe984",
+      "bytes": 8491
     },
     {
       "id": "200-es",
       "file": "200-es.patch",
       "source": "apps/desktop/chat/src/i18n/locales/es.ts",
       "group": "i18n",
-      "sha256": "501190a79019dbacd5bd77a8581f54dac1252aae2988df31ebb79967a0797e0a",
-      "bytes": 2649
+      "sha256": "085e4dc80afea722176d86bc380df819476ee98439d5970fa2242a4c65511ce1",
+      "bytes": 2905
     },
     {
       "id": "210-ja",
       "file": "210-ja.patch",
       "source": "apps/desktop/chat/src/i18n/locales/ja.ts",
       "group": "i18n",
-      "sha256": "1e58d8e83922c5feccafb64062fb7585394d6be76db82d5c77f7f5fdcb286a4a",
-      "bytes": 2944
+      "sha256": "74d6d3ab7a459001437bc3086a2fddfa946b60cb6ee941b937da9cb7758af418",
+      "bytes": 3220
     },
     {
       "id": "220-ko",
       "file": "220-ko.patch",
       "source": "apps/desktop/chat/src/i18n/locales/ko.ts",
       "group": "i18n",
-      "sha256": "273608e3912bd68217a581af269ed7fbe711699f0617059cabebbe36620e179d",
-      "bytes": 2761
+      "sha256": "e48197201f0044723330e14e366318945d9f919caebfe856e5fa8b02fcbd6342",
+      "bytes": 3028
     },
     {
       "id": "230-zh-CN",
       "file": "230-zh-CN.patch",
       "source": "apps/desktop/chat/src/i18n/locales/zh-CN.ts",
       "group": "i18n",
-      "sha256": "9177226af34d900494a5b9f21ecdd04445434af4eb23971c867933f0f1aad0a1",
-      "bytes": 8048
+      "sha256": "b807be869d7a6acc343bf4ac3b82253c1de476b6e381b3934a4fe864b4912c63",
+      "bytes": 8293
     },
     {
       "id": "240-agent-activity-runs",

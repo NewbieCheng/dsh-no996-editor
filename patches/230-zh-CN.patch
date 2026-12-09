@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9bf2e65..d79859c 100644
+index 9bf2e65..50ce289 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -76,7 +76,15 @@ index 9bf2e65..d79859c 100644
      filesFailed: '{names} 添加失败：{error} 移除后再发送。',
      filesPending: '文件还在添加中。',
      model: '模型',
-@@ -320,6 +359,7 @@ export const zhCN: Words = {
+@@ -230,6 +269,7 @@ export const zhCN: Words = {
+     currentTimeUnavailable: '影片准备好后可用',
+     groupAssets: '素材',
+     groupMoment: '时刻',
++    groupWorks: '这次的作品',
+     menu: '引用菜单',
+   },
+   refCard: {
+@@ -320,6 +360,7 @@ export const zhCN: Words = {
      archiveBusy: '对话进行中，无法归档',
      cancel: '取消',
      delete: '删除',
@@ -84,7 +92,7 @@ index 9bf2e65..d79859c 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -338,12 +378,54 @@ export const zhCN: Words = {
+@@ -338,12 +379,54 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -141,7 +149,7 @@ index 9bf2e65..d79859c 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -512,4 +594,24 @@ export const zhCN: Words = {
+@@ -512,4 +595,24 @@ export const zhCN: Words = {
      used: '{names} 是这一轮生成的，但现在别处（另一条时间线、页面或画布）还在用，所以保留了。',
      failed: '这一轮没能撤销：{error}',
    },

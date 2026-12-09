@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 001a31f..6162624 100644
+index 001a31f..6fda150 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,22 +8,23 @@
@@ -624,7 +624,38 @@ index 001a31f..6162624 100644
    }), [pickSkill]);
    /* a skill added from the examples (AddSkillDialog, at the chat's root), or turned on or off in them: the list read
       again, and the agents' sessions take it up; "make one with the agent" there: its message put in the composer */
-@@ -625,30 +927,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -590,6 +892,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     window.addEventListener(MAKE_SKILL, make);
+     return () => { window.removeEventListener(SKILLS_CHANGED, changed); window.removeEventListener(MAKE_SKILL, make); };
+   }, [reloadSkills, skillListing, t]);
++  /* 批量制片的作品：@ 里能直接点到某一条，让 Agent 针对它改。
++     数据复用已有的 batch list（不为 @ 单开接口），引用只带 workId 与标题，
++     路径与作用域由 Host 在发送时解析。 */
++  const [no996Works, setNo996Works] = React.useState<Array<{ batchId: string; workId: string; title: string; state: string }>>([]);
++  React.useEffect(() => {
++    let live = true;
++    void (async () => {
++      try {
++        const response = await fetch('/api/no996-openfilm/batch', {
++          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list' }),
++        });
++        if (!response.ok) return;
++        const value = await response.json();
++        if (!live) return;
++        const works = (Array.isArray(value?.batches) ? value.batches : []).flatMap((batch: { batchId?: string; works?: Array<{ workId?: string; title?: string; state?: string }> }) =>
++          (Array.isArray(batch?.works) ? batch.works : []).map((work) => ({
++            batchId: String(batch?.batchId ?? ''), workId: String(work?.workId ?? ''), title: String(work?.title ?? '作品'), state: String(work?.state ?? ''),
++          })).filter((work: { workId: string; batchId: string }) => work.workId && work.batchId));
++        setNo996Works(works.slice(0, 20));
++      } catch { /* 没有批次时菜单里就是空的，不报错 */ }
++    })();
++    return () => { live = false; };
++  }, []);
++
+   const mentionProviders = React.useMemo<MentionProvider[]>(() => {
+     const picked = selection?.refs ?? [];
+     const range = selection ? selectionRange(selection) : null;
+@@ -625,30 +951,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            select: () => takeStudioRefs(picked),
          }],
        },
@@ -655,9 +686,29 @@ index 001a31f..6162624 100644
        {
          id: 'asset',
          groupLabel: t('mention.groupAssets'),
-@@ -662,59 +940,37 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -661,60 +963,57 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+           };
          }),
        },
++      /* 这次批量制片的作品：点一条 = 引用它，发送后 Agent 针对这一条改 */
++      ...(no996Works.length ? [{
++        id: 'works',
++        groupLabel: t('mention.groupWorks'),
++        items: no996Works.map((work) => {
++          const pill: PromptReference = {
++            id: `work:${work.batchId}:${work.workId}`,
++            kind: 'thing',
++            label: work.title,
++            detail: work.state,
++            keywords: [work.title, work.workId],
++            target: { id: work.workId, label: work.title, facts: `批量制片作品：${work.title}（${work.state}）`, workId: work.workId, batchId: work.batchId },
++          };
++          return {
++            id: pill.id, kind: pill.kind, label: pill.label, detail: pill.detail, keywords: [work.title],
++            select: () => { setFileRefs((list) => (list.some((p) => p.id === pill.id) ? list : [...list, pill])); return pill; },
++          };
++        }),
++      }] : []),
        /* the skills, each the pill the Skills button makes: after the files, which people reach for most and which stop
 -         at 20. Every one, uncut: an agent's own can be a hundred or more, and a person may not remember the name to type.
 -         Each its name over what it does, with where it comes from when not OpenFilm's or the person's (this project's,
@@ -722,7 +773,7 @@ index 001a31f..6162624 100644
  
    /* A reference from Studio or the conversation becomes a pill where the cursor is. */
    const insertReference = React.useCallback((pill: PromptReference) => {
-@@ -748,11 +1004,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -748,11 +1047,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -752,7 +803,7 @@ index 001a31f..6162624 100644
      });
    }), [takeStudioRefs]);
  
-@@ -801,10 +1071,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -801,10 +1114,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        else if (file.previewUrl) setOpenedFile({ name: file.name, kind: file.kind, url: file.previewUrl, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
        return;
      }
@@ -763,7 +814,7 @@ index 001a31f..6162624 100644
      const ref = refFromPill(pill);
      if (ref) app.showInStudio(ref);
    }, [attachmentOf]);
-@@ -905,10 +1171,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -905,10 +1214,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
      } = {},
    ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; markSent: () => void } {
@@ -775,7 +826,7 @@ index 001a31f..6162624 100644
      const stopped = previous.map((entry) => waitForRunningLocalTurn(entry.id));
      for (const entry of previous) {
        if (resumeRequests.current.delete(entry.id)) renderResume();
-@@ -972,7 +1235,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -972,7 +1278,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
         what it changed in them is kept with it and shown under its reply. The turn settles first: comparing the files
         is not worth keeping the person waiting for */
      const ready = Promise.all([...stopped, fileComparisons.current.get(id)])
@@ -784,7 +835,7 @@ index 001a31f..6162624 100644
      /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
         interrupted, what it did so far shown and the next message going on from there */
      let keeping: ReturnType<typeof setTimeout> | null = null;
-@@ -1045,7 +1308,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1045,7 +1351,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            images,
            turn,
            options: prefs,
@@ -793,7 +844,7 @@ index 001a31f..6162624 100644
            onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
            /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
            onStarted: said,
-@@ -1094,25 +1357,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1094,25 +1400,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      notesOfUndo.undone(sessionId, entry.agent ?? agent);
      const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
      const kept = done.kept ?? [];
@@ -821,7 +872,7 @@ index 001a31f..6162624 100644
      const studio = new Map<string, Reference>();
      const files: PromptReference[] = [];
      const named: PromptReference[] = [];
-@@ -1131,6 +1377,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1131,6 +1420,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    };
    const undoNow = React.useRef(undoTurn);
    undoNow.current = undoTurn;
@@ -846,7 +897,7 @@ index 001a31f..6162624 100644
    /* the last turn's Undo, for the conversation shown and none running: asked on the composer first */
    const [undoAsk, setUndoAsk] = React.useState<ProjectVersion | null>(null);
    const onUndo = React.useMemo(() => (
-@@ -1146,28 +1410,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1146,28 +1453,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
      const soFar = (text: string) => (session?.forkedFrom && !agentSession
        ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
@@ -887,7 +938,7 @@ index 001a31f..6162624 100644
          said: kept.said,
        })));
      if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
-@@ -1175,6 +1434,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1175,6 +1477,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    }
  
    function submitFollowUp(): void {
@@ -895,7 +946,7 @@ index 001a31f..6162624 100644
      if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1195,15 +1455,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1195,15 +1498,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      }).trim();
      if (!instruction) return;
  
@@ -911,7 +962,7 @@ index 001a31f..6162624 100644
      };
      setFollowUpError(null);
      if (assetsOverlay) app.setAssetsOpen(false);
-@@ -1216,59 +1473,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1216,59 +1516,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      setSkillRefs([]);
      const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
      const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
@@ -971,7 +1022,7 @@ index 001a31f..6162624 100644
    const runningHere = React.useMemo(() => allRunning.filter((r) => r.projectId === projectKey), [allRunning, projectKey]);
    const running = React.useMemo(() => new Set(runningHere.map((r) => r.sessionId)), [runningHere]);
    /* those waiting on the person's answer (a question, a permission): the sidebar's light says so */
-@@ -1280,8 +1488,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1280,8 +1531,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      && !followUpFilled);
    const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
      || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
@@ -986,7 +1037,7 @@ index 001a31f..6162624 100644
    const continueTask = () => {
      if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
      const restart = () => {
-@@ -1327,38 +1540,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1327,38 +1583,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      composerRef.current?.setText(latestDraft.current, draft?.references);
      setSessionId(id);
    };
@@ -1025,7 +1076,7 @@ index 001a31f..6162624 100644
    /* a new conversation is only shown, not kept: it is on the list (here, the sidebar's, on disk) once a message is sent
       in it (touchSession) */
    const createSession = () => {
-@@ -1390,7 +1571,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1390,7 +1614,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const forked = forkConversation(session, chatTurns(projectKey), { id: fresh.id, now: fresh.createdAt,
        title: title ?? forkTitle(session.title || t('project.untitledSession'), t('projectMenu.forkTitle')) });
      for (const entry of forked.turns) putChatTurn(projectKey, entry);
@@ -1034,7 +1085,7 @@ index 001a31f..6162624 100644
      switchSession(fresh.id);
      composerRef.current?.focus();
    };
-@@ -1409,7 +1590,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1409,7 +1633,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const deleting = app.chat.deleteSession(projectKey, id);
      drafts.current.delete(id);
      dropChatTurns(projectKey, id);
@@ -1043,7 +1094,7 @@ index 001a31f..6162624 100644
      if (shownSession.current === id) createSession();
      void deleting.then(
        (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
-@@ -1531,28 +1712,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1531,28 +1755,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          }`}
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
@@ -1075,7 +1126,7 @@ index 001a31f..6162624 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1565,17 +1727,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1565,17 +1770,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -1155,7 +1206,7 @@ index 001a31f..6162624 100644
              <button
                type="button"
                onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-@@ -1584,11 +1804,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1584,11 +1847,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
                aria-label={sendLabel}
              >
@@ -1184,7 +1235,7 @@ index 001a31f..6162624 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1597,19 +1833,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1597,19 +1876,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -1205,7 +1256,7 @@ index 001a31f..6162624 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1629,8 +1855,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1629,8 +1898,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -1247,7 +1298,7 @@ index 001a31f..6162624 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1657,6 +1916,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1657,6 +1959,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -1255,7 +1306,7 @@ index 001a31f..6162624 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
-@@ -1671,11 +1931,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1671,11 +1974,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />
@@ -1272,7 +1323,7 @@ index 001a31f..6162624 100644
                            <ProjectFolderContext.Provider value={projectFolder}>
                              <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
                                <LiveConversation
-@@ -1688,6 +1953,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1688,6 +1996,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                                />
                              </ConversationMenuProvider>
                            </ProjectFolderContext.Provider>
@@ -1280,7 +1331,7 @@ index 001a31f..6162624 100644
                            </TurnUndoContext.Provider>
                          </PromptPillRevealContext.Provider>
                        </div>
-@@ -1725,7 +1991,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1725,7 +2034,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                        own trouble, the asks waiting on the person, then this conversation's */}
                    {assetsOverlay ? null : banners}
@@ -1297,7 +1348,7 @@ index 001a31f..6162624 100644
                    {localTurn?.state.question ? (
                      <LocalAgentQuestionCard
                        key={localTurn.state.question.requestId}
-@@ -1750,6 +2024,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1750,6 +2067,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                        {t('undo.description')}
                      </Notice>
                    ) : null}
@@ -1313,7 +1364,7 @@ index 001a31f..6162624 100644
                    {turnError && !closed.has(errorNoticeKey) ? (
                      <Notice tone="error" below onClose={() => close(errorNoticeKey)}
                        actions={<>
-@@ -1773,21 +2056,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1773,21 +2099,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      <Notice onClose={() => setContextNoticeOff(sessionId)}
                        actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
                    ) : null}
@@ -3383,7 +3434,7 @@ index 91081bc..c8aee6e 100644
          const given = new Map(references?.map((reference) => [reference.id, reference]));
          editor.update(() => $renderValue(text, (id) => given.get(id) ?? lookupRef.current(id), true));
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 0cf3941..b96793b 100644
+index 0cf3941..f0a3deb 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -3460,7 +3511,15 @@ index 0cf3941..b96793b 100644
      filesFailed: 'Couldn\'t attach {names}: {error} Remove it to send.',
      filesPending: 'The files are still being attached.',
      model: 'Model',
-@@ -321,6 +360,7 @@ export const enUS = {
+@@ -230,6 +269,7 @@ export const enUS = {
+     currentTimeUnavailable: 'Once the film is ready',
+     groupAssets: 'Assets',
+     groupMoment: 'Moments',
++    groupWorks: 'This batch',
+     menu: 'Reference menu',
+   },
+   /** a reference's hover card (studio-refs.ts pillCard) */
+@@ -321,6 +361,7 @@ export const enUS = {
      archiveBusy: 'Can\u2019t archive while it is working',
      cancel: 'Cancel',
      delete: 'Delete',
@@ -3468,7 +3527,7 @@ index 0cf3941..b96793b 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -339,12 +379,54 @@ export const enUS = {
+@@ -339,12 +380,54 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -3525,7 +3584,7 @@ index 0cf3941..b96793b 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -513,4 +595,24 @@ export const enUS = {
+@@ -513,4 +596,24 @@ export const enUS = {
      used: '{names} came from this turn but are used elsewhere now (another timeline, a page or the canvas), so they stay.',
      failed: 'This turn could not be undone: {error}',
    },
@@ -3551,7 +3610,7 @@ index 0cf3941..b96793b 100644
 +  },
  };
 diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
-index 630bd75..a1d9c99 100644
+index 630bd75..f893cc9 100644
 --- a/apps/desktop/chat/src/i18n/locales/es.ts
 +++ b/apps/desktop/chat/src/i18n/locales/es.ts
 @@ -58,6 +58,7 @@ export const es: Words = {
@@ -3570,7 +3629,15 @@ index 630bd75..a1d9c99 100644
      command: {
        run: 'Ejecutó un comando',
      },
-@@ -338,12 +340,40 @@ export const es: Words = {
+@@ -230,6 +232,7 @@ export const es: Words = {
+     currentTimeUnavailable: 'Cuando la película esté lista',
+     groupAssets: 'Recursos',
+     groupMoment: 'Momentos',
++    groupWorks: 'Este lote',
+     menu: 'Menú de referencias',
+   },
+   refCard: {
+@@ -338,12 +341,40 @@ export const es: Words = {
      unarchive: 'Desarchivar',
      unpin: 'Dejar de fijar',
    },
@@ -3614,7 +3681,7 @@ index 630bd75..a1d9c99 100644
    turnAsk: {
      collapse: 'Contraer',
 diff --git a/apps/desktop/chat/src/i18n/locales/ja.ts b/apps/desktop/chat/src/i18n/locales/ja.ts
-index e6bcf8d..1c614c5 100644
+index e6bcf8d..079677e 100644
 --- a/apps/desktop/chat/src/i18n/locales/ja.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ja.ts
 @@ -58,6 +58,7 @@ export const ja: Words = {
@@ -3633,7 +3700,15 @@ index e6bcf8d..1c614c5 100644
      command: {
        run: 'コマンドを実行しました',
      },
-@@ -338,12 +340,40 @@ export const ja: Words = {
+@@ -230,6 +232,7 @@ export const ja: Words = {
+     currentTimeUnavailable: '映像の準備ができたら使えます',
+     groupAssets: '素材',
+     groupMoment: 'タイミング',
++    groupWorks: '今回の作品',
+     menu: '参照メニュー',
+   },
+   refCard: {
+@@ -338,12 +341,40 @@ export const ja: Words = {
      unarchive: 'アーカイブを解除',
      unpin: 'ピン留めを外す',
    },
@@ -3677,7 +3752,7 @@ index e6bcf8d..1c614c5 100644
    turnAsk: {
      collapse: '折りたたむ',
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index aafcec8..28a930b 100644
+index aafcec8..def8ede 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
 @@ -54,6 +54,7 @@ export const ko: Words = {
@@ -3696,7 +3771,15 @@ index aafcec8..28a930b 100644
      command: {
        run: '명령 실행함',
      },
-@@ -334,12 +336,40 @@ export const ko: Words = {
+@@ -226,6 +228,7 @@ export const ko: Words = {
+     currentTimeUnavailable: '영상이 준비되면 사용할 수 있습니다',
+     groupAssets: '에셋',
+     groupMoment: '순간',
++    groupWorks: '이번 작품',
+     menu: '참조 메뉴',
+   },
+   refCard: {
+@@ -334,12 +337,40 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },
@@ -3740,7 +3823,7 @@ index aafcec8..28a930b 100644
    turnAsk: {
      collapse: '접기',
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9bf2e65..d79859c 100644
+index 9bf2e65..50ce289 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -3817,7 +3900,15 @@ index 9bf2e65..d79859c 100644
      filesFailed: '{names} 添加失败：{error} 移除后再发送。',
      filesPending: '文件还在添加中。',
      model: '模型',
-@@ -320,6 +359,7 @@ export const zhCN: Words = {
+@@ -230,6 +269,7 @@ export const zhCN: Words = {
+     currentTimeUnavailable: '影片准备好后可用',
+     groupAssets: '素材',
+     groupMoment: '时刻',
++    groupWorks: '这次的作品',
+     menu: '引用菜单',
+   },
+   refCard: {
+@@ -320,6 +360,7 @@ export const zhCN: Words = {
      archiveBusy: '对话进行中，无法归档',
      cancel: '取消',
      delete: '删除',
@@ -3825,7 +3916,7 @@ index 9bf2e65..d79859c 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -338,12 +378,54 @@ export const zhCN: Words = {
+@@ -338,12 +379,54 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -3882,7 +3973,7 @@ index 9bf2e65..d79859c 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -512,4 +594,24 @@ export const zhCN: Words = {
+@@ -512,4 +595,24 @@ export const zhCN: Words = {
      used: '{names} 是这一轮生成的，但现在别处（另一条时间线、页面或画布）还在用，所以保留了。',
      failed: '这一轮没能撤销：{error}',
    },

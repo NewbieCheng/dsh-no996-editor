@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ja.ts b/apps/desktop/chat/src/i18n/locales/ja.ts
-index e6bcf8d..1c614c5 100644
+index e6bcf8d..079677e 100644
 --- a/apps/desktop/chat/src/i18n/locales/ja.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ja.ts
 @@ -58,6 +58,7 @@ export const ja: Words = {
@@ -18,7 +18,15 @@ index e6bcf8d..1c614c5 100644
      command: {
        run: 'コマンドを実行しました',
      },
-@@ -338,12 +340,40 @@ export const ja: Words = {
+@@ -230,6 +232,7 @@ export const ja: Words = {
+     currentTimeUnavailable: '映像の準備ができたら使えます',
+     groupAssets: '素材',
+     groupMoment: 'タイミング',
++    groupWorks: '今回の作品',
+     menu: '参照メニュー',
+   },
+   refCard: {
+@@ -338,12 +341,40 @@ export const ja: Words = {
      unarchive: 'アーカイブを解除',
      unpin: 'ピン留めを外す',
    },

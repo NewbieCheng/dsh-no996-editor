@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
-index 630bd75..a1d9c99 100644
+index 630bd75..f893cc9 100644
 --- a/apps/desktop/chat/src/i18n/locales/es.ts
 +++ b/apps/desktop/chat/src/i18n/locales/es.ts
 @@ -58,6 +58,7 @@ export const es: Words = {
@@ -18,7 +18,15 @@ index 630bd75..a1d9c99 100644
      command: {
        run: 'Ejecutó un comando',
      },
-@@ -338,12 +340,40 @@ export const es: Words = {
+@@ -230,6 +232,7 @@ export const es: Words = {
+     currentTimeUnavailable: 'Cuando la película esté lista',
+     groupAssets: 'Recursos',
+     groupMoment: 'Momentos',
++    groupWorks: 'Este lote',
+     menu: 'Menú de referencias',
+   },
+   refCard: {
+@@ -338,12 +341,40 @@ export const es: Words = {
      unarchive: 'Desarchivar',
      unpin: 'Dejar de fijar',
    },

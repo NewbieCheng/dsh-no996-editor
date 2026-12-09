@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 0cf3941..b96793b 100644
+index 0cf3941..f0a3deb 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -76,7 +76,15 @@ index 0cf3941..b96793b 100644
      filesFailed: 'Couldn\'t attach {names}: {error} Remove it to send.',
      filesPending: 'The files are still being attached.',
      model: 'Model',
-@@ -321,6 +360,7 @@ export const enUS = {
+@@ -230,6 +269,7 @@ export const enUS = {
+     currentTimeUnavailable: 'Once the film is ready',
+     groupAssets: 'Assets',
+     groupMoment: 'Moments',
++    groupWorks: 'This batch',
+     menu: 'Reference menu',
+   },
+   /** a reference's hover card (studio-refs.ts pillCard) */
+@@ -321,6 +361,7 @@ export const enUS = {
      archiveBusy: 'Can\u2019t archive while it is working',
      cancel: 'Cancel',
      delete: 'Delete',
@@ -84,7 +92,7 @@ index 0cf3941..b96793b 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -339,12 +379,54 @@ export const enUS = {
+@@ -339,12 +380,54 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
@@ -141,7 +149,7 @@ index 0cf3941..b96793b 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -513,4 +595,24 @@ export const enUS = {
+@@ -513,4 +596,24 @@ export const enUS = {
      used: '{names} came from this turn but are used elsewhere now (another timeline, a page or the canvas), so they stay.',
      failed: 'This turn could not be undone: {error}',
    },

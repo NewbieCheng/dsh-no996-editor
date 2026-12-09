@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index aafcec8..28a930b 100644
+index aafcec8..def8ede 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
 @@ -54,6 +54,7 @@ export const ko: Words = {
@@ -18,7 +18,15 @@ index aafcec8..28a930b 100644
      command: {
        run: '명령 실행함',
      },
-@@ -334,12 +336,40 @@ export const ko: Words = {
+@@ -226,6 +228,7 @@ export const ko: Words = {
+     currentTimeUnavailable: '영상이 준비되면 사용할 수 있습니다',
+     groupAssets: '에셋',
+     groupMoment: '순간',
++    groupWorks: '이번 작품',
+     menu: '참조 메뉴',
+   },
+   refCard: {
+@@ -334,12 +337,40 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },
