@@ -244,6 +244,18 @@ Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conver
 
 每阶段独立 commit；全量 `npm run check` 必须 `EXIT=0`。
 
+## 8.5 交付物与验收边界（2026-12-09 23:05）
+
+| 工件 | 状态 | 证据 |
+|---|---|---|
+| 主包（壳+Host） | 已构建并装入本机 profile | 60,635,136 B；壳产物含 works 分组文案 |
+| 内核 0.5.5-no996.3 的 tarball | **已构建**（37,196,259 B），dist 含 0.28 更新日志与画布入口隐藏 | 解包校验：SettingsModal 分块含「批量制片」 |
+| 内核 dist 装入 profile | 已用 .3 的 dist 替换（备份 `~/.dsh/profile-backups/openfilm-dist-before-k3-1209-2303`） | 同上校验 |
+
+**必须由维护者完成的一步**：`.3` 还没上 npm，所以主包内的依赖仍是 `npm:@newbiecheng/openfilm-kernel@0.5.5-no996.2`。
+按发布手册，npm 上传与 2FA 批准只能由维护者执行；在此之前"两包一致"只在**本机**成立
+（主包 + 手工替换的 .3 dist）。发布后应把依赖指到 `.3` 并重新打包，那时才算正式一致。
+
 ## 9. 红线
 
 - 不改 DSH 本体；不迁移用户项目/会话内容（回填只读、可退）。
