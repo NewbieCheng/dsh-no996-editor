@@ -18,12 +18,20 @@ const dependency = require('../../package.json').dependencies?.openfilm;
 function installedOpenfilmVersion() {
   try { return String(require('openfilm/package.json').version ?? ''); } catch { return ''; }
 }
+// Our fork publishes the same upstream kernel with a build suffix
+// (0.5.5-no996.1). The base version is what the upstream contracts and the shell
+// manifest are keyed by; the full string is what the installed package reports.
+const RELEASE = /^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const declared = typeof dependency === 'string'
-  ? /(\d+\.\d+\.\d+)$/.exec(dependency.trim())
+  ? RELEASE.exec(dependency.trim().split('@').pop() ?? '')
   : null;
-const version = installedOpenfilmVersion() || declared?.[1] || '';
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('OpenFilm dependency must be an exact official npm release version or URL');
-export const OPENFILM_VERSION = version;
+const version = installedOpenfilmVersion() || declared?.[0] || '';
+const parsed = RELEASE.exec(version);
+if (!parsed) throw new Error('OpenFilm dependency must be an exact official npm release version or URL');
+/** Upstream base version: 0.5.5 for both openfilm@0.5.5 and @newbiecheng/openfilm-kernel@0.5.5-no996.1. */
+export const OPENFILM_VERSION = parsed[1];
+/** The version the installed package reports, build suffix included. */
+export const OPENFILM_KERNEL_VERSION = version;
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
 /**
@@ -72,7 +80,7 @@ export async function loadPinnedStudio() {
     version = require(packageFile).version;
   }
   catch { throw failure('STUDIO_DEPENDENCY', `Install openfilm@${OPENFILM_VERSION} in the Host dependency tree`); }
-  if (version !== OPENFILM_VERSION) throw failure('STUDIO_DEPENDENCY', `OpenFilm Studio must be version ${OPENFILM_VERSION}`);
+  if (version !== OPENFILM_KERNEL_VERSION) throw failure('STUDIO_DEPENDENCY', `OpenFilm Studio must be version ${OPENFILM_KERNEL_VERSION}`);
   try {
     configureOfflineLibrary();
     // Use the renderer dependency resolved by OpenFilm itself (pnpm can retain
@@ -95,7 +103,7 @@ async function studioHealthy(instance) {
     const response = await fetch(`http://127.0.0.1:${instance.port}/api/health`, { signal: AbortSignal.timeout(2000), redirect: 'error' });
     if (!response.ok) return false;
     const health = await response.json();
-    return matchesStudioHealth(instance, health, OPENFILM_VERSION);
+    return matchesStudioHealth(instance, health, OPENFILM_VERSION, OPENFILM_KERNEL_VERSION);
   } catch { return false; }
 }
 

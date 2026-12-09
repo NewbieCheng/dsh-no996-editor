@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { createStudioRuntime, installedAfterStart, OPENFILM_VERSION } from '../src/studio/studio-runtime.mjs';
+import { createStudioRuntime, installedAfterStart, OPENFILM_KERNEL_VERSION, OPENFILM_VERSION } from '../src/studio/studio-runtime.mjs';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
@@ -69,7 +69,7 @@ test('health observes a lost upstream and the next start cleans up and recovers'
       server = createServer((req, res) => {
         assert.equal(req.url, '/api/health');
         res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ product: 'openfilm-studio', version: OPENFILM_VERSION, app: true, filmOrigin: 'http://127.0.0.1:12345', pagesOrigin: 'http://127.0.0.1:12345' }));
+        res.end(JSON.stringify({ product: 'openfilm-studio', version: OPENFILM_KERNEL_VERSION, app: true, filmOrigin: 'http://127.0.0.1:12345', pagesOrigin: 'http://127.0.0.1:12345' }));
       });
       await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
       const current = server;

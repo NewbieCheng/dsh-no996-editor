@@ -33,6 +33,12 @@ rot-if: 源码版本、实装或发布证据变化
   - `.dev/slim-check/newbiecheng-dsh-no996-editor-0.28.0.tgz` — 25,795,397 bytes — `sha256 b1c17d73…26bb73`
   两个包都确认含本轮文案改动（`剪辑工具随剪辑区项目启用` 以 `\u` 转义形式在 `client.js` 里）。
 - **现场事故：设置页 React #185（本轮修）**：报错 `Minified React error #185` = “Maximum update depth exceeded”。根因是我在合并设置页时给「剪辑台驻留」加了第二个 `useSyncExternalStore`，而 `getStudioBackground()` 每次调用都 `normalizeBackground(...)` 出一个**新对象**——React 用 `Object.is` 比对快照，永远不相等 → 每帧重渲染 → 死循环。存储为空时返回的是模块级 `transient`（稳定），所以只有**本机已经存过驻留策略**（`no996.studio.background` 有值）的人才会撞上，我的 jsdom 检查也因此漏掉了它。现在按存储原值缓存：同一个值永远返回同一个对象，值变了才换新对象；坏数据回落到 `transient` 同样稳定。新增回归测试（同一值两次同一引用、值变才换新、坏数据也稳定）。包已重打。
+- **内核包已发布 `0.5.5-no996.1`（2026-12-09 18:4x）**：
+  - 用 `~/.npmrc` 里的 `@newbiecheng` token 发布成功（`npm publish` 走 `registry.npmjs.org`）；版本带 `-no996.1` 后缀、dist-tag `no996`，**未覆盖上游 0.5.5**。
+  - **旧 `0.5.5` 无法用该 token 删除**：npm 拒绝「bypass 2FA 的 granular token」做 unpublish（403），要删必须交互式 `npm login` 后手动执行。
+  - 主包依赖已改为 `npm:@newbiecheng/openfilm-kernel@0.5.5-no996.1`，锁文件指向该 tarball；真实安装并重跑闸门 **EXIT=0**（1199 项 / 1194 通过 / 0 失败）。
+  - 版本语义：`OPENFILM_VERSION`（契约与壳 manifest 用）取**上游基版本 0.5.5**，新增 `OPENFILM_KERNEL_VERSION` 记录实际安装的完整版本（含 `-no996.N`），健康检查比对完整版本。
+  - 包：dev `60,616,055`（`2098bafe`）、slim `25,911,531`（`d441f4c3`）。
 - **UI 找回完成（0.5.5 上重建，全量闸门绿）**：
   - fork：`NewbieCheng/openfilm` 分支 `no996-ui-0.5.5`（提交 `533b471`，132 条补丁）＋上游镜像 `upstream/v0.5.2`；`no996-ui-baseline` / tag `v0.5.2-no996.1` 作历史对照。
   - 构建：干净 worktree `openfilm-shell-build` @ `bdc315a`，`build:ui` + `build:shell` 均通过；`build-official-shell.mjs` 打包 788 文件，替换 `vendor/official-shell` 后 `shell:bake` 补 `no996-theme.css`。

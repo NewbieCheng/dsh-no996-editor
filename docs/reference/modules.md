@@ -8,7 +8,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。239 个模块、40833 行。
+> 生成命令：`npm run docs:gen`。239 个模块、40846 行。
 > 没有测试直接 import 的模块：25 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
@@ -46,8 +46,8 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/official/official-chat-store.mjs` | 272 | OFFICIAL_CHAT_DOMAIN, OFFICIAL_CHAT_MAX_BYTES, openOfficialChatStore | `official-chat-store-delete.test.mjs` |
 | `src/film/library-presets.mjs` | 271 | buildGradeFilterCss, configureOfflineLibrary, findLibraryItem, inspectLibraryItem, loadBuiltInLibraryModule, mergeFadeOverride… | `library-inspect.test.mjs` |
 | `src/batch/batch-document.mjs` | 270 | BATCH_SCHEMA_VERSION, DELIVERY_POLICIES, WORK_STATES, applyWorkChange, createBatchDocument, findWork… | `batch-document.test.mjs`、`batch-store.test.mjs` |
+| `src/studio/studio-runtime.mjs` | 268 | OPENFILM_KERNEL_VERSION, OPENFILM_VERSION, createStudioRuntime, installedAfterStart, loadPinnedStudio, studioPackageFiles | `studio-runtime.test.mjs` |
 | `src/ui/settings/css.mjs` | 264 | NO996_SETTINGS_CSS | **无** |
-| `src/studio/studio-runtime.mjs` | 260 | OPENFILM_VERSION, createStudioRuntime, installedAfterStart, loadPinnedStudio, studioPackageFiles | `studio-runtime.test.mjs` |
 | `src/tools/library-tool.mjs` | 259 | LIBRARY_KINDS, createLibraryTool | `library-inspect.test.mjs`、`library-transition.test.mjs`、`studio-tools.test.mjs`、`template-discovery.test.mjs`、`template-prompts.test.mjs`、`tool-schema.test.mjs` |
 | `src/dev/dev-hmr-proxy.mjs` | 256 | createDevHmrHooks, isViteUiPath, parseLoopbackViteOrigin | `dev-browser-portal.test.mjs`、`dev-hmr-proxy.test.mjs` |
 | `src/film/recipe-html.mjs` | 251 | sanitizeRecipeCss, sanitizeRecipeScene, validateRecipeScene | `motion-import.test.mjs`、`template-recipe.test.mjs` |
@@ -241,6 +241,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/host/dsh-ai.mjs` | 29 | createDshAskAgent | `spoken-creation.test.mjs` |
 | `src/project/editing-sessions.mjs` | 29 | buildEditingProjects | `editing-sessions.test.mjs` |
 | `src/host/distribution.mjs` | 28 | isReleasePackage | `dev-browser-portal.test.mjs` |
+| `src/studio/studio-upstream-contract.mjs` | 28 | adaptStudioInstance, matchesStudioHealth, studioContract | `studio-upstream-contract.test.mjs` |
 | `src/film/template-prompts.mjs` | 27 | TEMPLATES_FILE, readActiveTemplates, writeActiveTemplates | `template-prompts.test.mjs` |
 | `src/host/elevation.mjs` | 26 | createElevationProbe | `elevation.test.mjs` |
 | `src/studio/sidebar-handoff.mjs` | 26 | createSidebarHandoff | `sidebar-handoff.test.mjs` |
@@ -248,7 +249,6 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/studio/mic-delegation.mjs` | 25 | STUDIO_FRAME_ALLOW, micDelegation | `mic-delegation.test.mjs` |
 | `src/studio/panel-failure.mjs` | 25 | safeStudioFailureCode, startDesktopStudio, studioFailureSummary | `editing-archive-batch.test.mjs`、`panel-bootstrap-fallback.test.mjs` |
 | `src/film/draft-session.mjs` | 24 | MAX_DRAFT_OPERATIONS, appendDraft, startDraft, undoDraft | `draft-session.test.mjs` |
-| `src/studio/studio-upstream-contract.mjs` | 23 | adaptStudioInstance, matchesStudioHealth, studioContract | `studio-upstream-contract.test.mjs` |
 | `src/official/official-attachment.mjs` | 20 | officialUploadSource | `official-attachment.test.mjs` |
 | `src/native/mic-failure.mjs` | 16 | MIC_FAILURES, micFailureCode | `mic-failure.test.mjs` |
 | `src/studio/studio-controller/http-body.mjs` | 15 | readJsonBody | **无** |

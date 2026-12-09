@@ -15,9 +15,14 @@ export function adaptStudioInstance(instance, version) {
   return { ...instance, filmOrigin: instance.pagesOrigin, close: (...args) => instance.close(...args) };
 }
 
-export function matchesStudioHealth(instance, health, version) {
+/**
+ * @param version upstream base version (`0.5.5`), which selects the contract
+ * @param kernelVersion what the installed kernel reports; our fork appends a build
+ *   suffix (`0.5.5-no996.1`), so the health payload is compared against that
+ */
+export function matchesStudioHealth(instance, health, version, kernelVersion = version) {
   const { originField } = studioContract(version);
   const expected = instance?.filmOrigin;
   return typeof expected === 'string' && expected.length > 0 && health?.product === 'openfilm-studio'
-    && health.version === version && health.app === true && health[originField] === expected;
+    && health.version === kernelVersion && health.app === true && health[originField] === expected;
 }
