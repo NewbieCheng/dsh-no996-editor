@@ -982,12 +982,12 @@
     "ui/assets/zh-jglyCmjs-CUB933ya.js": "b64ee9d114f8bee2a28ac4bccad59fe44835ced4a8c799c107caa8377b76b89f",
     "ui/assets/zig-VOosw3JB.js": "7c369292579d89b781e91b76a4df1bfba604287c7a5e2c426925935ef08c0841",
     "ui/index.html": "3d40feb833dd0b5f77670ec5fdc5007f0a7e5613a93d783f75d548922baf16d0",
-    "ui/assets/no996-theme.css": "69d3e1a567c71c4f457eb37198a8da65ff04dc2c2cdea31dd37274245c0b9aaf"
+    "ui/assets/no996-theme.css": "d08d472443bb5ca3265b516a4ebf2cfdff519d4b296eaed9240722b526a8aeb1"
   },
   "overrides": {
     "theme": {
       "file": "ui/assets/no996-theme.css",
-      "sha256": "69d3e1a567c71c4f457eb37198a8da65ff04dc2c2cdea31dd37274245c0b9aaf",
+      "sha256": "d08d472443bb5ca3265b516a4ebf2cfdff519d4b296eaed9240722b526a8aeb1",
       "sources": [
         "assets/theme/tokens.css",
         "assets/theme/shell.css",
