@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ja.ts b/apps/desktop/chat/src/i18n/locales/ja.ts
-index e6bcf8d..1a33f70 100644
+index e6bcf8d..1c614c5 100644
 --- a/apps/desktop/chat/src/i18n/locales/ja.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ja.ts
 @@ -58,6 +58,7 @@ export const ja: Words = {
@@ -18,12 +18,13 @@ index e6bcf8d..1a33f70 100644
      command: {
        run: 'コマンドを実行しました',
      },
-@@ -338,12 +340,39 @@ export const ja: Words = {
+@@ -338,12 +340,40 @@ export const ja: Words = {
      unarchive: 'アーカイブを解除',
      unpin: 'ピン留めを外す',
    },
 +  workMode: {
 +    tooltip: 'AI ワークモードを切り替え',
++    needsProject: 'モードはプロジェクトに紐づきます：Studio でこのプロジェクトを開くか、上部の「編集セッションを再定位」を押してください。',
 +    heading: 'ワークモード',
 +    shortAuto: '自動',
 +    shortDesign: '設計',

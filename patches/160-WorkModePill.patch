@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..1d5fa83
+index 0000000..fef4702
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,327 @@
 +'use client';
 +
 +import React from 'react';
@@ -39,6 +39,9 @@ index 0000000..1d5fa83
 +  const t = useT();
 +  const state = useAgentWorkMode(projectId, conversation, agent);
 +  const [open, setOpen] = React.useState(false);
++  /* 模式存在「项目 + 对话」上：没有项目就落不下去，点了也不会生效。
++     所以这里显式判绑，界面上说清原因，而不是让人以为点坏了。 */
++  const bound = Boolean(projectId && projectId.trim());
 +
 +  const activeMode = state.mode;
 +  const effective = state.effective;
@@ -99,6 +102,11 @@ index 0000000..1d5fa83
 +        <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-[var(--text-faint)]">
 +          {t('workMode.heading')}
 +        </div>
++        {bound ? null : (
++          <div className="mx-1 mb-1 rounded-[6px] bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] leading-snug text-[var(--text-muted)]" data-work-mode-hint="needs-project">
++            {t('workMode.needsProject')}
++          </div>
++        )}
 +        {MODES.map(({ id, icon: ItemIcon }) => {
 +          const selected = activeMode === id;
 +          return (
@@ -221,16 +229,22 @@ index 0000000..1d5fa83
 +  React.useEffect(() => {
 +    let live = true;
 +    let timer: ReturnType<typeof setInterval> | undefined;
-+    const load = async () => {
++    /* 只在第一次成功读取后开始轮询：宿主没挂这条路由时（比如内核换成独立包之前的老壳），
++       每 10 秒一次的 404 会把诊断日志刷满，也白费请求。失败一次就停，点开胶囊时再试。 */
++    let stopped = false;
++    const tick = async () => {
++      if (stopped) return;
 +      try {
 +        const value = await callBatch({ action: 'list' });
 +        if (live) { setBatches(Array.isArray(value?.batches) ? value.batches : []); setError(''); }
++        if (!timer && live) timer = setInterval(tick, 10000);
 +      } catch {
++        stopped = true;
++        if (timer) { clearInterval(timer); timer = undefined; }
 +        if (live) setError('读不到制片进度');
 +      }
 +    };
-+    void load();
-+    timer = setInterval(load, 10000);
++    void (async () => { stopped = false; await tick(); })();
 +    return () => { live = false; if (timer) clearInterval(timer); };
 +  }, []);
 +

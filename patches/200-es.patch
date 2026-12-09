@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
-index 630bd75..ad67edd 100644
+index 630bd75..a1d9c99 100644
 --- a/apps/desktop/chat/src/i18n/locales/es.ts
 +++ b/apps/desktop/chat/src/i18n/locales/es.ts
 @@ -58,6 +58,7 @@ export const es: Words = {
@@ -18,12 +18,13 @@ index 630bd75..ad67edd 100644
      command: {
        run: 'Ejecutó un comando',
      },
-@@ -338,12 +340,39 @@ export const es: Words = {
+@@ -338,12 +340,40 @@ export const es: Words = {
      unarchive: 'Desarchivar',
      unpin: 'Dejar de fijar',
    },
 +  workMode: {
 +    tooltip: 'Cambiar modo de trabajo',
++    needsProject: 'Los modos necesitan un proyecto: abre este proyecto en Studio o pulsa “Localizar la sesión de edición” arriba.',
 +    heading: 'Modo de trabajo',
 +    shortAuto: 'Auto',
 +    shortDesign: 'Diseño',

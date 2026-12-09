@@ -1,8 +1,8 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/whats-new.ts b/packages/openfilm/studio/ui/src/lib/whats-new.ts
-index fe29533..2dfe4d3 100644
+index fe29533..eb1533b 100644
 --- a/packages/openfilm/studio/ui/src/lib/whats-new.ts
 +++ b/packages/openfilm/studio/ui/src/lib/whats-new.ts
-@@ -17,264 +17,31 @@ export type NoteKind = 'new' | 'improved' | 'fixed';
+@@ -17,264 +17,32 @@ export type NoteKind = 'new' | 'improved' | 'fixed';
  export interface ReleaseNote { kind: NoteKind; text: string }
  export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
  
@@ -11,13 +11,14 @@ index fe29533..2dfe4d3 100644
 + * 而这里说的都是这个插件自己的变化，跟编辑内核的版本没有关系。
 + */
 +const NO996_NOTES: ReleaseNote[] = [
-+  { kind: 'new', text: '批量制片模式：选它之后先说清做几条、每条差在哪，AI 先出剧本，你确认后才开工。' },
-+  { kind: 'new', text: '剧本文件面板：每条影片一份剧本，可在右侧查看、修改，也能一键引用到对话里。' },
-+  { kind: 'new', text: '对话内进度面板：输入框那一排显示进度，点开能看到逐条状态，并可进入草稿。' },
-+  { kind: 'improved', text: '设置重写：通用、性能、品牌与 Logo 各自独立，性能面板自动记录剪辑台的加载与刷新。' },
++  { kind: 'new', text: '模板市场回来了：新建项目时直接挑模板，选完就能开工。' },
++  { kind: 'new', text: '设置页恢复完整分区：服务、模型、扩展、本地模型、存储、诊断、品牌与 Logo。' },
++  { kind: 'improved', text: '界面与官方版脱钩：去掉了官网、社区、软件下载入口，标题与品牌改为「不加班剪辑台」。' },
++  { kind: 'improved', text: '批量制片模式：选它之后先说清做几条、每条差在哪，AI 先出剧本，你确认后才开工。' },
++  { kind: 'fixed', text: '修掉了更新后偶发的白屏与设置页崩溃。' },
 +];
 +
-+export const NO996_ANNOUNCEMENT_VERSION = '0.27.0';
++export const NO996_ANNOUNCEMENT_VERSION = '0.28.0';
 +
  export const RELEASE: ReleaseNotes = {
 -  "version": "0.5.5",
@@ -275,7 +276,7 @@ index fe29533..2dfe4d3 100644
 -    ]
 -  }
 +  version: NO996_ANNOUNCEMENT_VERSION,
-+  date: '2026-12-08',
++  date: '2026-12-09',
 +  notes: {
 +    en: NO996_NOTES,
 +    'zh-CN': NO996_NOTES,

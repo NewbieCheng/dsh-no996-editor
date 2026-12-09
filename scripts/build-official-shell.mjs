@@ -33,6 +33,7 @@ function main() {
   // Only explicitly reviewed changes are accepted; patch.diff records those
   // inputs alongside the build so the fork remains reviewable and replayable.
   const PATCHED = [
+    "packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx",
     "packages/openfilm/studio/ui/src/components/library/FilmReadmeEditor.tsx",
     "packages/openfilm/studio/ui/src/components/library/MyWorks.tsx",
     "packages/openfilm/studio/ui/src/components/library/CreatorStudio.tsx",

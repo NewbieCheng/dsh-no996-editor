@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/hover-open.ts b/packages/openfilm/studio/ui/src/lib/hover-open.ts
-index bbb8e14..2fb7002 100644
+index bbb8e14..6833a32 100644
 --- a/packages/openfilm/studio/ui/src/lib/hover-open.ts
 +++ b/packages/openfilm/studio/ui/src/lib/hover-open.ts
 @@ -6,39 +6,43 @@ export const PROJECT_SIDEBAR_WIDTH = 224;
@@ -72,15 +72,33 @@ index bbb8e14..2fb7002 100644
    const timer = React.useRef<number | null>(null);
    const hoverSuppressed = React.useRef(false);
    const clear = React.useCallback(() => {
-@@ -56,6 +60,7 @@ export function useHoverOpen() {
-     setPreviewing(false);
+@@ -49,29 +53,31 @@ export function useHoverOpen() {
+   const dismiss = React.useCallback(() => {
+     clear();
+     hoverSuppressed.current = Boolean(corner.current?.matches(':hover'));
+-    setPreviewing(false);
++    setMode(null);
+   }, [clear]);
+   const dismissPreview = React.useCallback(() => {
+     clear();
+-    setPreviewing(false);
++    setMode(previous => previous === 'preview' ? null : previous);
    }, [clear]);
    const showPreview = () => {
 +    if (disabled) return;
      clear();
-     if (!dockedGet()) setPreviewing(true);
+-    if (!dockedGet()) setPreviewing(true);
++    setMode(previous => previous ?? 'preview');
    };
-@@ -68,6 +73,7 @@ export function useHoverOpen() {
+   const toggle = () => {
+-    if (docked) { setDocked(false); dismiss(); }
++    keepDocked(!docked);
++    if (docked) dismiss();
+     else {
+       clear();
+-      setPreviewing(false);
+-      setDocked(true);
++      setMode('docked');
      }
    };
    const hover = (event: React.PointerEvent) => {
@@ -88,6 +106,20 @@ index bbb8e14..2fb7002 100644
      if (event.pointerType !== 'mouse' || event.buttons || open || hoverSuppressed.current || timer.current !== null) return;
      timer.current = window.setTimeout(() => {
        timer.current = null;
+-      if (corner.current?.matches(':hover') && !dockedGet()) setPreviewing(true);
++      if (corner.current?.matches(':hover')) setMode(previous => previous ?? 'preview');
+     }, OPEN_MS);
+   };
+   const leaveCorner = (event: React.PointerEvent) => {
+@@ -112,7 +118,7 @@ export function useHoverOpen() {
+         tabFrame = requestAnimationFrame(() => { if (!inside(document.activeElement)) dismissPreview(); });
+       } else if (event.key === 'Escape' && (!docked || inside(document.activeElement)) && !ownedPanels().length) {
+         event.preventDefault();
+-        if (docked) setDocked(false);
++        if (docked) keepDocked(false);
+         dismiss();
+         trigger.current?.focus({ preventScroll: true });
+       }
 @@ -133,5 +139,5 @@ export function useHoverOpen() {
        window.removeEventListener('blur', dismissPreview);
      };

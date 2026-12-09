@@ -1,0 +1,163 @@
+<!-- doc
+id: topic-batch-works-and-sync
+reader: 接下这批改造的 AI/开发；维护者验收用
+fact-source: src/studio/studio-controller/routes/batch.mjs、src/official/*、apps/desktop/chat（壳）、packages/openfilm/studio/ui（内核 UI）、~/.dsh/no996-openfilm/logs 诊断日志
+checked: 0.28.0
+rot-if: 壳改为同源提供、作品成为一等公民、会话改为单一真源
+
+-->
+
+# 批量作品（子作品）与会话同步：实施计划
+
+## 0. 最终要得到的效果（验收口径）
+
+1. 批量制片进行中/完成时，**输入框区域**有两处状态位：模式胶囊右侧的进度胶囊、输入框下方的一行「正在批量制片 · N/M 完成 · 查看作品」。
+2. 右边面板**点得进去**：无论是点聊天里"A 版已完成"，还是点状态位里的「进入作品」，右侧都会打开**该作品的剪辑面板**（tab），和打开自己的项目一样操作。
+3. 子作品是项目里的**一份 part film**，可以同时开多个 tab 并排对比。
+4. **主会话可以直接指挥子作品**：「A 版改成暖调、把开场镜头换成 B 版」→ 落在 A 版那份 part film 上，不动主片、不动 B 版。
+5. **可以 @ 子作品**：输入框 `@` 菜单里能选到"A 版"「B 版」这类作品，选中后成为**引用**（不是路径），发送时由 Host 解析成具体作品作用域。
+6. 两侧（剪辑台内嵌聊天 / DSH 原生会话）**看到的是同一段对话**：正文、工具步骤、可展开明细、子智能体状态都一致。
+
+## 1. 现状与根因（已定位，动手前先复核）
+
+| 现象 | 根因 | 证据位置 |
+|---|---|---|
+| 输入框那排面板不出现 | 壳页面由剪辑台代理源（`:25595`）提供，`/api/no996-openfilm/*` 打不到插件路由 → 404 → 面板 `return null` | `~/.dsh/no996-openfilm/logs/diagnostics-*.jsonl` 中 `HTTP_404 {"path":"/api/no996-openfilm/batch"}` |
+| 切模式报"无法完成" | `POST /__dsh/official-rpc`（`agent:mode-set`）同上不通 | 同上，`OFFICIAL_CHAT_UNAVAILABLE (agent:mode-set)` |
+| "A 版已完成"点不动 | 聊天里没有"作品"这个实体，只是一段文字 | `WorkModePill` 只在有批次时渲染胶囊；作品点击无处理器 |
+| 右侧只有「剪辑」一个 tab | 子作品（part film）没有入口打开成 tab | `NewWorkbenchPage` / `DesktopWorkbenchTabs` 只列当前项目 |
+| 导出 404 | 面板里的 Studio 没有 `/exports` 路由 | 会话记录里的 `no996_export` 报错 |
+| 两侧不同步 | 项目对话记录与 DSH 原生会话各写一份 | `no996_openfilm_project_conversations` 与 session 存储分离 |
+
+## 2. 架构决定（写死，后续不许绕）
+
+1. **一个源**：聊天壳只在 Host 源下运行（路由 `/no996-shell/*`）。剪辑台 iframe 仍在 `:25595`，只走既有 `official-rpc`。**禁止**新增代理转发、端口桥、trusted 绕过标记。
+2. **一份记录**：`(projectId, conversation)` 是唯一真源。原生会话是**投影**（只读渲染），不再持有独立副本。
+3. **一个导航器**：`openWork(workId)` 是唯一打开作品的入口；聊天、状态位、菜单都调它。
+4. 不动 DSH 本体；不迁移/改写用户既有对话正文。
+
+## 3. 数据模型
+
+```
+Batch        { batchId, projectId, deliveryPolicy, works[], createdAt }
+Work         { workId, title, state, filmPath, conversationId, childSessionId?, lastError? }
+WorkState    = queued | making | checking | reviewable | renderQueued | rendering | delivered | needsAttention
+Conversation { projectId, conversation, items[] }        // 单一真源
+Item         = message | toolCall | toolResult | artifact | subagentPhase
+Binding      { nativeSessionId → { projectId, conversation } }
+Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conversation }   // @ 引用的解析结果
+```
+
+要点：
+- 一个 Work **必然**对应当前项目里的一份 part film（`filmPath`）和一条子对话（`conversationId`）。
+- `Ref` 只保存**标识**，绝不保存路径；路径由 Host 解析。
+
+## 4. 后端接口（全部挂在插件 Host，同源可达）
+
+统一约定：`POST`、`application/json`、`cache-control: no-store`、错误体 `{ code, message }`。
+
+### 4.1 批量与作品
+
+| 接口 | 请求 | 响应 | 说明 |
+|---|---|---|---|
+| `POST /api/no996-openfilm/batch` `{action:'list', projectId?}` | — | `{ batches: Batch[] }` | 状态位与面板数据源 |
+| `…{action:'read', batchId}` | — | `{ batch, works }` | 展开明细 |
+| `…{action:'open', batchId, workId}` | — | `{ projectId, conversationId, filmPath }` | **只返回标识**，不返回可执行路径 |
+| `…{action:'capability'}` | — | `{ provider, ready, reason? }` | 面板先解释"为什么不能开工" |
+| `…{action:'start', projectId, works[], policy}` | works 最多 10 | `{ batchId }` | 已有实现，勿改语义 |
+
+### 4.2 打开作品（新增，唯一入口）
+
+`POST /api/no996-openfilm/work/open`
+
+```json
+请求：{ "workId": "w-...", "mode": "edit" | "canvas" }
+响应：{ "ok": true, "tab": { "id": "work:w-...", "title": "A 版 · 暖调", "workbench": "cut" } }
+错误：{ "code": "WORK_NOT_FOUND" | "WORK_UNAVAILABLE" | "PROJECT_LOCKED", "message": "..." }
+```
+
+实现要点：
+- 内部调用 `openProjectFile`（已存在）打开该 part film，并登记右侧 tab；
+- 幂等：同一个 `workId` 重复打开 = 聚焦已有 tab；
+- 不允许通过它打开项目外的路径（只认 work 记录里的 `filmPath`）。
+
+### 4.3 引用（@ 作品）
+
+`GET /api/no996-openfilm/refs?projectId=...&query=...`
+
+```json
+响应：{ "refs": [ { "kind": "work", "workId": "w-...", "title": "A 版", "state": "delivered" } ] }
+```
+
+- 输入框 `@` 菜单的数据源；
+- 发送时只把这批 `Ref` 交给 Host；Host 在**当前项目作用域**内解析成 part film 路径；
+- 解析失败 → 该轮任务整体拒绝并给出可读原因，不允许"猜一个最近的"。
+
+### 4.4 会话
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/no996-openfilm/conversation?projectId=&conversation=` | 单一真源读取（正文 + items） |
+| `POST /api/no996-openfilm/conversation/append` | **唯一写入**：`{ projectId, conversation, item }`，返回新的 `revision` |
+| `POST /api/no996-openfilm/conversation/bind` | `{ nativeSessionId, projectId, conversation }` 绑定校验；冲突返回 `409 BINDING_CONFLICT` |
+| `GET /api/no996-openfilm/conversation/bindings` | 只读审计用 |
+
+## 5. 前端改动
+
+### 5.1 壳（`apps/desktop/chat`）
+1. `BatchProgressPill`（`components/WorkModePill.tsx`）：改为消费 `list/read`，**失败时显示"制片面板暂不可用"**而不是静默消失。
+2. 新增 `BatchStatusLine`：输入框**下方一行**「正在为你批量制片 · 1/2 完成 · 查看作品」；点击 → `openWork`。
+3. 聊天里的作品文本渲染成按钮：`data-no996-work="w-..."`，点击 → `openWork`。
+4. `@` 菜单增加"作品"分组（数据来自 `/refs`），选中后只加引用。
+5. 所有请求走**同源相对路径**（A 完成后天然成立）。
+
+### 5.2 内核（`packages/openfilm/studio/ui`）
+1. `DesktopWorkbenchTabs`：支持打开 `work:` 前缀的 tab，标题显示作品名；同一作品幂等聚焦。
+2. `NewWorkbenchPage`：作品不再作为"编辑器卡片"，而是作为**已交付作品列表**入口。
+3. 编辑器里显示当前作用域（主片 / A 版）。
+
+### 5.3 弹层毛玻璃
+- `#of-chat-layer` 层级已修（保留）；
+- 弹层：`background: color-mix(in srgb, var(--bg-raised) 72%, transparent)` + `backdrop-filter: blur(20px) saturate(140%)` + 1px 亮边。
+
+## 6. 会话同步（分两步，可回退）
+
+1. **投影阶段**：DSH 侧渲染改为读 `/conversation`（只读），写入仍分侧；界面加一个"未同步"提示角标。
+2. **统一写入阶段**：两侧发送都调 `/conversation/append`；原生会话只保留 `Binding`。
+3. 历史：一次性**只读回填**（按项目根 + 时间匹配），输出差异报告，不覆盖；提供 `--dry-run`。
+
+## 7. 画布（根因修复）
+
+1. 加探针：渲染次数 / 单帧耗时，超阈值记录**组件名 + 栈**到诊断日志；
+2. 无头复现：直接请求 `/?workbench=canvas`；
+3. 修具体组件后**恢复入口**，并加回归测试：打开 3 秒内渲染完成、渲染次数 < N。
+
+## 8. 实施顺序与验收
+
+| 阶段 | 内容 | 验收（可复现） |
+|---|---|---|
+| P0 | 壳同源化（`/no996-shell/*`），删除代理转发设想 | `batch list` 200；诊断页 404 归零；模式可切 |
+| P1 | 4.1 + 4.2 + 5.1（状态位、作品按钮）+ 5.2（tab） | 点"A 版已完成"→右侧打开 A 版 tab；输入框两处有状态 |
+| P2 | 4.3 + 5.1.4（@ 作品） | `@` 能选到作品；发送后改写只落在该作品 |
+| P3 | 4.4 + 6（先投影） | 两侧正文/过程一致；未同步有角标 |
+| P4 | 画布（7） | 画布能开、不卡；入口恢复 |
+| P5 | 毛玻璃 + 打包发版（内核 `no996.3` + 主包） | 视觉 + 两个包哈希 |
+
+每阶段独立 commit；全量 `npm run check` 必须 `EXIT=0`。
+
+## 9. 红线
+
+- 不改 DSH 本体；不迁移用户项目/会话内容（回填只读、可退）。
+- 不新增跨源转发/端口桥；作品打开只走 `work/open`。
+- 引用只存标识，路径由 Host 解析；解析失败即拒绝，不猜。
+- 前端不得自行拼项目路径。
+
+## 10. 已拍板的决定（2026-12-09）
+
+1. **子作品 = 独立 tab**（可并排 A/B）。理由（从操作者第一感觉出发）：
+   - 点"A 版"是"我要看它"，不是"我要丢掉现在这个"——替换 tab 会让人以为项目被切走了；
+   - 批量的价值就是对比两版，并排是唯一能一眼比较的形态；
+   - 它和"打开一个项目"是**同一种动作**，心智模型只有一套。
+   约束：同一作品幂等（重复点=聚焦已有 tab）；tab 标题用作品名（`A 版 · 暖调`）；超过 3 个作品时，tab 栏折叠成一个「作品 ▾」切换器，避免 tab 无限膨胀。
+2. 同步第一阶段：接受「未同步」角标，**不拦发送**。
+3. 作品引用：**不允许跨项目**（解析只在当前项目作用域内）。

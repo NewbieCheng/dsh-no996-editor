@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
-index c913ca3..7ba5538 100644
+index c913ca3..dae55a7 100644
 --- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 @@ -1,3 +1,4 @@
@@ -258,7 +258,7 @@ index c913ca3..7ba5538 100644
 -            {words(shownPlugin).title}
 -          </button>
 -        </Tooltip> : null}
-+        {/* 不加班工作台：只要剪辑，不做剪辑/画布切换。 */}
++        {/* 不加班剪辑台：只要剪辑，不做剪辑/画布切换。 */}
        </div>
        <div aria-hidden className="shrink-0 self-stretch" style={{ width: 'var(--titlebar-right-x)' }} />
      </div>

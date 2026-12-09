@@ -18,7 +18,7 @@ const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.u
 
 test('the pinned openfilm kernel matches the bundled desktop shell', () => {
   const pkg = read('package.json');
-  const pinned = /^(?:https:\/\/registry\.npmjs\.org\/openfilm\/-\/openfilm-(\d+\.\d+\.\d+)\.tgz|file:vendor\/kernel\/openfilm-(\d+\.\d+\.\d+)\.tgz|npm:@newbiecheng\/openfilm-kernel@(\d+\.\d+\.\d+)(?:-no996\.\d+)?|(\d+\.\d+\.\d+))$/
+  const pinned = /^(?:https:\/\/registry\.npmjs\.org\/openfilm\/-\/openfilm-(\d+\.\d+\.\d+)\.tgz|file:vendor\/kernel\/openfilm-(\d+\.\d+\.\d+)(?:-no996\.\d+)?\.tgz|npm:@newbiecheng\/openfilm-kernel@(\d+\.\d+\.\d+)(?:-no996\.\d+)?|(\d+\.\d+\.\d+))$/
     .exec(String(pkg.dependencies.openfilm));
   assert.ok(pinned, 'dependencies.openfilm must be a pinned npmjs tarball URL or exact semver');
   const pinnedVersion = pinned[1] || pinned[2] || pinned[3] || pinned[4];

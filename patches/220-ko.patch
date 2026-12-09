@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index aafcec8..88571b9 100644
+index aafcec8..28a930b 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
 @@ -54,6 +54,7 @@ export const ko: Words = {
@@ -18,12 +18,13 @@ index aafcec8..88571b9 100644
      command: {
        run: '명령 실행함',
      },
-@@ -334,12 +336,39 @@ export const ko: Words = {
+@@ -334,12 +336,40 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },
 +  workMode: {
 +    tooltip: 'AI 작업 모드 전환',
++    needsProject: '모드는 프로젝트에 연결됩니다: Studio에서 이 프로젝트를 열거나 위의 “편집 세션 다시 찾기”를 누르세요.',
 +    heading: '작업 모드',
 +    shortAuto: '자동',
 +    shortDesign: '설계',

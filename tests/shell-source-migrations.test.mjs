@@ -53,13 +53,15 @@ test('the project creation dialog owns the template library and import choices',
   assert.doesNotMatch(readPatch('/shell/top-bar.tsx'), /^\+.*<TemplateStartDialog/m);
 });
 
-test('release notes and update prompts stay out of the product', () => {
-  // 用户要求：不显示上游更新日志、不暴露仓库地址。壳里不应再有上游更新公告组件，
-  // 也不该把 whats-new.ts 打进补丁（它属于关于/更新那一块）。
+test('our own release notes ship, the upstream update prompt does not', () => {
+  // 我们要自己的更新日志（0.27 起写在 lib/whats-new.ts），但不要官方那套更新公告/仓库引流。
   assert.doesNotMatch(injection, /no996-shell-update-card/);
   const series = JSON.parse(readFileSync(join(root, 'patches', 'series.json'), 'utf8'));
   const entry = series.patches.find(patch => patch.source.endsWith('studio/ui/src/lib/whats-new.ts'));
-  assert.equal(entry, undefined, 'whats-new is not part of our shell any more');
+  assert.ok(entry, 'our release notes are part of the UI we ship');
+  const notes = readFileSync(join(root, 'patches', entry.file), 'utf8');
+  assert.match(notes, /^\+.*NO996_NOTES/m, 'the notes are ours, not upstream copy');
+  assert.match(notes, /批量制片/, 'this release lists what a person notices');
   assert.match(bundle, /不加班剪辑台/, 'our product name is what the shell shows');
 });
 

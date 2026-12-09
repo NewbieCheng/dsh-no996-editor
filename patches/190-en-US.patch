@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/en-US.ts b/apps/desktop/chat/src/i18n/locales/en-US.ts
-index 0cf3941..b4d70e1 100644
+index 0cf3941..b96793b 100644
 --- a/apps/desktop/chat/src/i18n/locales/en-US.ts
 +++ b/apps/desktop/chat/src/i18n/locales/en-US.ts
 @@ -29,6 +29,22 @@ export const enUS = {
@@ -84,12 +84,13 @@ index 0cf3941..b4d70e1 100644
      deleteBusy: 'Can\u2019t delete while it is working',
      deleteTitle: 'Delete this chat?',
      deleteBody: `It leaves the list, and its messages and logs move to ${TRASH}.`,
-@@ -339,12 +379,53 @@ export const enUS = {
+@@ -339,12 +379,54 @@ export const enUS = {
      unarchive: 'Unarchive',
      unpin: 'Unpin',
    },
 +  workMode: {
 +    tooltip: 'Switch AI work mode',
++    needsProject: 'Modes need a project: open this project in Studio, or press “Locate the editing session” above.',
 +    heading: 'Work Mode',
 +    shortAuto: 'Auto',
 +    shortDesign: 'Design',
@@ -140,7 +141,7 @@ index 0cf3941..b4d70e1 100644
    },
    turnAsk: {
      collapse: 'Collapse',
-@@ -513,4 +594,24 @@ export const enUS = {
+@@ -513,4 +595,24 @@ export const enUS = {
      used: '{names} came from this turn but are used elsewhere now (another timeline, a page or the canvas), so they stay.',
      failed: 'This turn could not be undone: {error}',
    },

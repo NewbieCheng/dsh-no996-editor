@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9bf2e65..86f5384 100644
+index 9bf2e65..d79859c 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -84,12 +84,13 @@ index 9bf2e65..86f5384 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -338,12 +378,53 @@ export const zhCN: Words = {
+@@ -338,12 +378,54 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
 +  workMode: {
 +    tooltip: '切换 AI 工作模式',
++    needsProject: '接通项目后才能切模式：先在剪辑台打开这个项目，或点顶部的「重新定位剪辑会话」。',
 +    heading: '工作模式',
 +    shortAuto: '自动',
 +    shortDesign: '设计',
@@ -140,7 +141,7 @@ index 9bf2e65..86f5384 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -512,4 +593,24 @@ export const zhCN: Words = {
+@@ -512,4 +594,24 @@ export const zhCN: Words = {
      used: '{names} 是这一轮生成的，但现在别处（另一条时间线、页面或画布）还在用，所以保留了。',
      failed: '这一轮没能撤销：{error}',
    },

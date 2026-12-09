@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
-index 9423da4..486d1a7 100644
+index 9423da4..56a676e 100644
 --- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 @@ -26,7 +26,6 @@ import { mediaFetch } from '@/lib/media-queue';
@@ -136,7 +136,7 @@ index 9423da4..486d1a7 100644
  
    /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
 -  const projectSidebar = useHoverOpen();
-+  /* 不加班工作台（DSH 嵌入）：侧边收缩栏直接不要，始终收起。 */
++  /* 不加班剪辑台（DSH 嵌入）：侧边收缩栏直接不要，始终收起。 */
 +  const projectSidebar = useHoverOpen({ disabled: studioHost?.no996 === true });
    const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
 -  const layout = useLayout({ dockSidebar: projectSidebar.docked && !ownWindow(), keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, front,

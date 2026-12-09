@@ -40,3 +40,19 @@
   outline: 2px solid var(--n996-accent);
   outline-offset: 2px;
 }
+
+/* The chat's floating layer (menus, popovers, previews) lives inside Studio's
+ * page. Studio wraps that area in blurred/transformed glass, which makes any
+ * ancestor a stacking context: a menu painted at z-index 10000 inside it can
+ * still end up *under* the article text. Lifting the layer to the top of the
+ * page (fixed, its own layer) keeps every menu above the text it covers, and
+ * nothing else in the chat moves. */
+#of-chat-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+#of-chat-layer > * {
+  pointer-events: auto;
+}

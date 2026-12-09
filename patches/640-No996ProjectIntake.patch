@@ -1,0 +1,67 @@
+diff --git a/packages/openfilm/studio/ui/src/components/No996ProjectIntake.tsx b/packages/openfilm/studio/ui/src/components/No996ProjectIntake.tsx
+new file mode 100644
+index 0000000..96d1d00
+--- /dev/null
++++ b/packages/openfilm/studio/ui/src/components/No996ProjectIntake.tsx
+@@ -0,0 +1,61 @@
++import * as React from 'react';
++import { ArrowRight, Check, ChevronDown, FolderOpen, Github, List, Search } from 'lucide-react';
++import { CardButton } from './Card';
++import { GitHubDialog } from './ProjectSources';
++
++type Project = { id: string; name: string };
++type Source = 'registered' | 'folder' | 'github';
++const input = 'h-10 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-field)] px-3 text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]';
++
++export function No996ProjectIntake({ zh, busy, projects, onOpen, onDuplicate, onFolder, onBrowse, onGitHubDone, onGitHubBusy }: {
++  zh: boolean; busy: boolean; projects: readonly Project[];
++  onOpen: (id: string) => void; onDuplicate: (id: string) => void; onFolder: (path: string) => void;
++  onBrowse: () => void; onGitHubDone: (id: string) => void; onGitHubBusy: (busy: boolean) => void;
++}) {
++  const [source, setSource] = React.useState<Source>('registered');
++  const [selected, setSelected] = React.useState('');
++  const [showProjects, setShowProjects] = React.useState(false);
++  const [query, setQuery] = React.useState('');
++  const [path, setPath] = React.useState('');
++  const [githubBusy, setGithubBusy] = React.useState(false);
++  const [copy, setCopy] = React.useState(false);
++  const picker = React.useRef<HTMLButtonElement>(null);
++  const match = projects.find(project => project.id === selected);
++  const visible = projects.filter(project => project.name.toLowerCase().includes(query.trim().toLowerCase()));
++  const t = (a: string, b: string) => zh ? a : b;
++  const entries = [
++    { id: 'registered', icon: List, title: t('我的项目', 'My projects') },
++    { id: 'folder', icon: FolderOpen, title: t('本地文件夹', 'Local folder') },
++    { id: 'github', icon: Github, title: 'GitHub' },
++  ] as const;
++  const rail = (active: boolean) => `flex min-w-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent)] disabled:opacity-50 ${active ? 'bg-[var(--bg-pressed)] font-semibold text-[var(--text)]' : 'text-[var(--text-muted)]'}`;
++  const githubBusyChange = React.useCallback((value: boolean) => { setGithubBusy(value); onGitHubBusy(value); }, [onGitHubBusy]);
++  return <div data-no996-project-intake="" className="grid min-w-0 gap-4">
++    <nav aria-label={t('项目来源', 'Project source')} className="flex min-w-0 gap-1 overflow-x-auto border-b border-[var(--border)] pb-3">
++      {entries.map(({ id, icon: Icon, title }) => <button key={id} type="button" data-no996-project-source={id} aria-pressed={source === id} className={rail(source === id)} disabled={busy || githubBusy} onClick={() => { setShowProjects(false); setCopy(false); setSource(id); }}><Icon size={16} strokeWidth={1.75} aria-hidden="true" />{title}</button>)}
++    </nav>
++    <div className="min-w-0 pb-3">
++      {source === 'registered' ? <section className="grid min-w-0 gap-4">
++        <div><h3 className="text-base font-semibold">{t('继续编辑已有项目', 'Continue an existing project')}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('选择一个项目，再决定打开原项目还是创建副本。', 'Choose a project, then open the original or create a copy.')}</p></div>
++        <div className="min-w-0" onKeyDown={event => { if (event.key === 'Escape' && showProjects) { event.preventDefault(); event.stopPropagation(); setShowProjects(false); picker.current?.focus(); } }}>
++          <button ref={picker} type="button" aria-expanded={showProjects} aria-controls="no996-open-project-options" className={`${input} flex items-center justify-between gap-2 text-left`} disabled={busy} onClick={() => setShowProjects(value => !value)}>
++            <span className="truncate">{match?.name ?? t('选择项目…', 'Choose a project…')}</span><ChevronDown size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
++          </button>
++          {showProjects && <div id="no996-open-project-options" className="mt-2 grid gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-raised)] p-2">
++            <div className="relative"><Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-[var(--text-muted)]" /><input autoFocus className={`${input} pl-8`} aria-label={t('搜索项目','Search projects')} placeholder={t('按名称搜索','Search by name')} value={query} onChange={event => setQuery(event.target.value)} /></div>
++            <div className="grid max-h-36 gap-1 overflow-y-auto" aria-label={t('匹配的项目','Matching projects')}>
++              {visible.length ? visible.map(project => <button key={project.id} type="button" aria-pressed={selected === project.id} className={rail(selected === project.id)} onClick={() => { setSelected(project.id); setShowProjects(false); picker.current?.focus(); }}><span className="min-w-0 flex-1 truncate">{project.name}</span>{selected === project.id && <Check size={14} aria-hidden="true" />}</button>) : <p className="px-3 py-2 text-sm text-[var(--text-muted)]">{t('没有匹配的项目','No matching projects')}</p>}
++            </div>
++          </div>}
++        </div>
++        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-3">
++          {copy ? <><span className="mr-auto self-center text-xs text-[var(--text-muted)]">{t('新建独立副本，原项目不变。','Creates a separate copy. The original is unchanged.')}</span><CardButton weight="quiet" disabled={busy} onClick={() => setCopy(false)}>{t('取消','Cancel')}</CardButton><CardButton weight="primary" disabled={!match || busy} onClick={() => match && onDuplicate(match.id)}>{t('确认创建副本','Confirm copy')}</CardButton></> : <><CardButton weight="secondary" disabled={!match || busy} onClick={() => setCopy(true)}>{t('创建副本','Create a copy')}</CardButton><CardButton weight="primary" disabled={!match || busy} onClick={() => match && onOpen(match.id)}>{t('打开项目','Open project')}<ArrowRight size={14} aria-hidden="true" /></CardButton></>}
++        </div>
++      </section> : source === 'folder' ? <form className="grid min-w-0 gap-4" onSubmit={event => { event.preventDefault(); if (path.trim() && !busy) onFolder(path.trim()); }}>
++        <div><h3 className="text-base font-semibold">{t('打开本地项目文件夹','Open a local project folder')}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('填入已有剪辑项目的文件夹路径，支持 F 盘等绝对路径，不会覆盖原项目。','Enter the folder of an existing project. Absolute paths are supported. The original is not overwritten.')}</p></div>
++        <input className={input} value={path} spellCheck={false} autoComplete="off" aria-label={t('本地项目文件夹路径','Local project folder path')} placeholder={t('粘贴完整文件夹路径…','Paste the full folder path…')} onChange={event => setPath(event.target.value)} />
++        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-3"><CardButton weight="secondary" disabled={busy} onClick={onBrowse}>{t('浏览文件夹','Browse folders')}</CardButton><CardButton type="submit" weight="primary" disabled={!path.trim() || busy}>{t('打开文件夹','Open folder')}<ArrowRight size={14} aria-hidden="true" /></CardButton></div>
++      </form> : <section className="grid min-w-0 gap-3"><div><h3 className="text-base font-semibold">{t('从 GitHub 导入项目副本','Import a project copy from GitHub')}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t('仓库或子目录必须包含兼容的剪辑项目。导入会创建本地副本。','The repository or subfolder must contain a compatible editing project. Importing creates a local copy.')}</p></div><GitHubDialog embedded onBusyChange={githubBusyChange} onDone={onGitHubDone} onClose={() => {}} /></section>}
++    </div>
++  </div>;
++}

@@ -1,0 +1,20 @@
+diff --git a/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx b/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
+index 43be5dc..822a132 100644
+--- a/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
++++ b/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
+@@ -51,8 +51,13 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
+   const browser = frame.workModes.includes('browser') ? studioHost?.browser : undefined;
+   const address = browser?.address(query);
+   const searchLabel = t(browser ? 'canvas.newTabSearchUrl' : 'canvas.newTabSearch');
+-  const editors = frame.benchPlugins.filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
+-    || plugin.workbench!.toLocaleLowerCase().includes(needle));
++  /* 「画布」在独立内核里打开会卡死主线程（无异常、无超时日志，判断为渲染死循环）。
++     在修好之前不把它摆在这里：宁可少一个入口，也不能让人点一下就把整个窗口锁死。 */
++  const UNSTABLE_WORKBENCHES = new Set(['canvas']);
++  const editors = frame.benchPlugins
++    .filter(plugin => !UNSTABLE_WORKBENCHES.has(String(plugin.workbench ?? '').toLocaleLowerCase()))
++    .filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
++      || plugin.workbench!.toLocaleLowerCase().includes(needle));
+   /* the Community's editors (its plugins, at the editors); with words typed, the Community searched for them */
+   const editorsInCommunity = () => openPlugins({ line: 'plugins', sub: 'editors' });
+   const community = () => (needle ? openPlugins({ line: 'plugins', query: query.trim() }) : editorsInCommunity());
