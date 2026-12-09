@@ -134,6 +134,25 @@ Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conver
 
 **不做**：新建存储、双写对账、改写既有对话。
 
+### 4.4a 决定：用"只留一个入口"实现同步，而不是改 DSH
+
+`src/native/dsh-native-agent-service.mjs` 已经把绑定写下来了
+（`store.setSession(projectId, conversation, { sessionId })`，读回走 `getSession`），
+所以 Host 侧"哪个原生 session 属于哪个项目对话"是已知的。
+
+那么两边为什么会看到不同内容？因为**它们是两个不同的界面**：
+剪辑台面板渲染 Host 的记录，DSH 原生聊天渲染 DSH 自己的 session。
+要让 DSH 原生聊天去渲染 Host 的记录，就必须改 DSH 本体——这是仓库红线，不能做。
+
+因此同步的合规做法是**去掉重复入口**，而不是把两份内容强行对齐：
+
+1. 剪辑预设下，聊天只在**剪辑台面板**发生（一个记录、一个渲染器）；
+2. 预设不再暴露第二条聊天入口（原生聊天侧不提供"同一段对话"的假象）；
+3. 已有的 `setSession/getSession` 绑定保留：它服务「工具、模型、阶段」按对话归属，不用于双写正文。
+
+效果：用户看到的就是一段对话、一个地方；不存在"一侧没反应、另一侧发出去了"。
+这比"两个界面互相同步"少一半代码，也不会碰 DSH。
+
 ### 4.4b 旧草案（若将来确认确需独立投影接口）
 
 单一真源 = `(projectId, conversation)`。第一阶段只做**投影**（写入仍分侧）：
