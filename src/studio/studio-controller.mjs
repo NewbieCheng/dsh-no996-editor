@@ -150,6 +150,7 @@ import { micFailureCode } from '../native/mic-failure.mjs';
 import { micDelegation } from './mic-delegation.mjs';
 import { createWorkbenchSearchRouter } from '../native/search-routing.mjs';
 import { checkEditableDeliverable } from '../film/editable-check.mjs';
+import { mountShellRoutes } from '../official/shell-static.mjs';
 
 /**
  * Host-only route and Studio lifecycle. `createProxy` receives the private
@@ -1564,6 +1565,16 @@ export function createStudioController(ctx, createProxy, {
     onChange: (sessionId, state) => void log.info('film-mode', { sessionId, mode: state.mode, phase: phaseOfWorkMode(state) }),
   }));
   trackRoute(createBrandRoutes({ ctx, register: registerRoute, track: trackRoute }));
+
+  /* P0：壳产物也从 Host 源提供，这样壳页面里的 /api/no996-openfilm/* 天然同源。
+     目录在每次请求时解析：换壳（vendor/official-shell 被替换）后立刻生效，
+     不需要重启路由，也不需要任何跨源转发。 */
+  for (const dispose of mountShellRoutes({
+    register: registerRoute,
+    uiDirNow: () => {
+      try { return fileURLToPath(new URL('../../vendor/official-shell/ui', import.meta.url)); } catch { return ''; }
+    },
+  })) trackRoute(dispose);
 
   // System capability (installed tools, downloads, ASR weights): one snapshot
   // shared by the Host RPC and the panel routes, defined in its own module.

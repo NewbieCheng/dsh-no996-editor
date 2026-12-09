@@ -1,7 +1,7 @@
 // P0 的第二层：把壳产物挂到 Host 路由上。
 // 用 fake register 验证挂载形态与越权保护（真实 Host 路由在装机时验证）。
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -103,4 +103,11 @@ test('an asset the resolver refuses is a 404 at the route', async () => {
   await done;
   assert.equal(resolveShellAsset(root, `${SHELL_PREFIX}/secret.json`), null);
   assert.equal(res.status, 200, 'the entry itself still answers');
+});
+
+test('the controller mounts the shell routes on the Host', () => {
+  // 这一个静态断言防止接线被删掉：壳路由必须由控制器注册，否则 P0 会悄悄退回去。
+  const source = readFileSync(new URL('../src/studio/studio-controller.mjs', import.meta.url), 'utf8');
+  assert.match(source, /mountShellRoutes\(\{/, 'the controller mounts /no996-shell');
+  assert.match(source, /for \(const dispose of mountShellRoutes/, 'and tracks each disposer');
 });
