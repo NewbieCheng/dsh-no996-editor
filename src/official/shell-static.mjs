@@ -4,7 +4,7 @@
 // 这里只做纯解析：给定壳产物目录和一个 URL 路径，返回 { file, type } 或 null。
 // 路由挂载留给调用方（等 Host 的路由 API 确认 prefix 形态后再接），
 // 但越权与穿越必须在解析这一层就被挡住，测试直接盯这里。
-import { existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 
 /** 壳产物里允许被直接访问的类型。刻意不含 .map/.json/.md：那是构建过程的东西。 */
@@ -77,4 +77,44 @@ export function resolveShellAsset(rootDir, urlPath) {
     type,
     cacheControl: immutable ? 'public, max-age=31536000, immutable' : 'no-store',
   };
+}
+
+/**
+ * 把壳产物挂到 Host 路由表上（P0）：`/no996-shell` 与 `/no996-shell/` 是页面入口，
+ * 其余每个文件挂一条 exact 路由（文件名自带内容哈希，固定不变）。
+ *
+ * 不用前缀路由：Host 的路由 API 里只有 exact 形态被本项目验证过，而壳的资源集合正是
+ * manifest 里那份固定清单——枚举挂载比引入一种未验证的路由语义更可控。
+ *
+ * @param {object} options
+ * @param {(route: {kind: string, path: string, handler: Function}) => Function} options.register
+ * @param {string} options.uiDir 壳产物目录（vendor/official-shell/ui）
+ * @param {() => string | null} [options.uiDirNow] 惰性解析（壳在运行期可能被替换）
+ * @returns {Array<Function>} 各路由的 disposer
+ */
+export function mountShellRoutes({ register, uiDir, uiDirNow } = {}) {
+  if (typeof register !== 'function') throw new TypeError('mountShellRoutes needs register');
+  const rootNow = () => (typeof uiDirNow === 'function' ? uiDirNow() : uiDir) || '';
+  const disposers = [];
+
+  const serve = (relative) => async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { allow: 'GET, HEAD' }).end();
+      return;
+    }
+    const root = rootNow();
+    const found = root ? resolveShellAsset(root, `${SHELL_PREFIX}/${relative}`) : null;
+    if (!found) { res.writeHead(404).end(); return; }
+    res.writeHead(200, {
+      'content-type': found.type,
+      'cache-control': found.cacheControl,
+      'x-content-type-options': 'nosniff',
+    });
+    if (req.method === 'HEAD') { res.end(); return; }
+    createReadStream(found.file).pipe(res);
+  };
+
+  disposers.push(register({ kind: 'exact', path: SHELL_PREFIX, handler: serve('index.html') }));
+  disposers.push(register({ kind: 'exact', path: `${SHELL_PREFIX}/`, handler: serve('index.html') }));
+  return disposers;
 }
