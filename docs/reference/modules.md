@@ -8,7 +8,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、41023 行。
+> 生成命令：`npm run docs:gen`。240 个模块、41024 行。
 > 没有测试直接 import 的模块：25 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
@@ -72,7 +72,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/ui/client-entry.js` | 197 | — | 排除：浏览器端打包入口；运行时界面行为需要客户端集成或真机验收 |
 | `src/asr/asr-models.mjs` | 192 | SENSE_VOICE, ensureModels, libraryCacheRoot, modelState, modelsRoot, senseVoiceDir… | `asr-models.test.mjs`、`model-catalog-ledger.test.mjs` |
 | `src/tools/transcribe-tool.mjs` | 192 | createTranscribeTool | `transcribe-tool.test.mjs` |
-| `src/ui/host-diagnostics.mjs` | 191 | createDiagnosticsStore, createHostDiagnostics, fetchHostDiagnostics, installHostDiagnosticsStyle | `host-diagnostics.test.mjs` |
+| `src/ui/host-diagnostics.mjs` | 192 | createDiagnosticsStore, createHostDiagnostics, fetchHostDiagnostics, installHostDiagnosticsStyle | `host-diagnostics.test.mjs` |
 | `src/film/script-doc.mjs` | 189 | SCRIPT_DIR, SCRIPT_MAX_BYTES, SCRIPT_MAX_SHOTS, SCRIPT_SCHEMA_VERSION, isProjectRelativeMedia, isScriptPath… | `script-doc.test.mjs` |
 | `src/film/script-plan.mjs` | 186 | planFromTranscript, sentencesFromSegments, shotsFromScript, storyboardFromPlan, subtitlesFromScript, toSrt… | `storyboard.test.mjs` |
 | `src/host/fallback-prompt.mjs` | 186 | buildFallbackPayload, createFallbackPrompt | `fallback-prompt.test.mjs` |

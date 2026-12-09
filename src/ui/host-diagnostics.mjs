@@ -82,6 +82,7 @@ const labels = {
   JS_ERROR: ['剪辑页面脚本异常', 'Workbench script error'],
   UI_LONG_TASK: ['界面长时间阻塞（多半是渲染死循环）', 'The page blocked its own thread'],
   UI_FROZEN: ['主线程完全冻住（看门狗从 Worker 报告）', 'The page stopped answering'],
+  CANVAS_RENDER_STORM: ['画板渲染次数异常（附节点/连线数）', 'Canvas re-rendered far too often'],
   UNHANDLED_REJECTION: ['剪辑任务异常结束', 'Workbench task failed'],
   REACT_ERROR: ['剪辑界面组件异常', 'Workbench component error'],
   SSE_ERROR: ['实时连接中断或正在重连', 'Live connection interrupted or reconnecting'],
