@@ -225,6 +225,23 @@ Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conver
 - 若将来要根治，路径是：在内核 fork 里对该组件加渲染计数探针（超阈值抛错并 dump 组件栈），
   拿到确切状态更新点后修那一处，再把入口放回。探针属于上游改动，必须同上游版本走。
 
+## 6.6 画布取证与二分计划（2026-12-09 23:25）
+
+已上线取证（`9f6f7aa`）：编辑器页面注入 `longtask` 观察者，>1.5s 记一条 `UI_LONG_TASK`，
+带路由与时长，走已有的 `/__dsh/client-diag`。诊断抽屉里读得出来。
+
+若打开画布后**一条都没有**，说明是"任务永不返回"的死循环（连上报都轮不到），改按二分做，
+每次只关一块、只改画布插件本身：
+
+1. 关「自动保存」effect（`CanvasView.tsx` 里 deps `[nodes,edges,ready,projectId,boardId,shown]` 那段）
+   ——它是唯一会在节点变化后再写回状态的路径；
+2. 关「读板后 fitGroups 重排」（`setNodes(list => fitGroups(list))`）；
+3. 关「ResizeObserver + setViewport」（`useLayoutEffect` deps `[fitted,shown,boardId]`）；
+4. 关「媒体探测/上传」effects。
+
+每步只改一处、构建一次内核、打开一次画布，卡与不卡立刻分辨；定位到的那个 effect 就是根因，
+再按它的真实意图改写（而不是加超时或隔离层）。
+
 ## 7. 画布（根因修复）
 
 1. 加探针：渲染次数 / 单帧耗时，超阈值记录**组件名 + 栈**到诊断日志；
