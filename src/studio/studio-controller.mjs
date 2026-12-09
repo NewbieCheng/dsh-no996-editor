@@ -1189,6 +1189,12 @@ export function createStudioController(ctx, createProxy, {
       // Openers for an empty conversation: only public project facts (clips,
       // storyboard) decide, and only the ids cross the wire.
       starters: createProjectStarters(verifyOfficialProject),
+      /* 归档/恢复之后广播一次：两侧（剪辑台列表、工作区侧栏）各自重取，
+         仍然只有一份状态；通知失败不影响这次操作。 */
+      changed: (projectId, reason) => {
+        void log.info('chat-list-changed', { projectId: String(projectId).slice(0, 10), reason });
+        try { eventHub.publish(projectId, { key: 'dsh-native', kind: 'conversation_archived', reason }, { replay: false }); } catch { /* 通知而已 */ }
+      },
       /* 官方聊天门面短暂不可用时，模式切换仍写进同一份会话模式存储。 */
       workMode: {
         get: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),

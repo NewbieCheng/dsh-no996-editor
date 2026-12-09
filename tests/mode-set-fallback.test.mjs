@@ -48,3 +48,29 @@ test('with neither an agent nor a fallback, the failure names the surface', asyn
   const rpc = rpcWith(null, null);
   await assert.rejects(() => rpc('agent:mode-set', { projectId: 'pj123456', mode: 'produce' }), /unavailable/i);
 });
+
+test('archiving and restoring announce once each, so both surfaces re-read', async () => {
+  const announced = [];
+  const store2 = {
+    async load() { return { sessions: [], last: '' }; },
+    async saveSessions() { return 1; },
+    async saveTurn() { return 1; },
+  };
+  let archived = false;
+  const rpc = createOfficialChatRpc(store2, null, {
+    state: async () => ({ archived, available: true }),
+    archive: async () => { archived = true; },
+    unarchive: async () => { archived = false; },
+    changed: (projectId, reason) => { announced.push([projectId, reason]); },
+  });
+  await rpc('chat:archive', { projectId: 'pj123456' });
+  await rpc('chat:unarchive', { projectId: 'pj123456' });
+  assert.deepEqual(announced, [['pj123456', 'archived'], ['pj123456', 'unarchived']]);
+});
+
+test('an archived project withholds its history from the chat surface', async () => {
+  const rpc = createOfficialChatRpc(store, null, { state: async () => ({ archived: true, available: true }) });
+  const loaded = await rpc('chat:load', { projectId: 'pj123456' });
+  assert.equal(loaded.archived, true);
+  assert.deepEqual(loaded.sessions, []);
+});

@@ -8,14 +8,14 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、41035 行。
+> 生成命令：`npm run docs:gen`。240 个模块、41047 行。
 > 没有测试直接 import 的模块：25 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
 
 | 模块 | 行数 | 导出 | 同名测试 |
 |---|---|---|---|
-| `src/studio/studio-controller.mjs` | 2086 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
+| `src/studio/studio-controller.mjs` | 2092 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
 | `src/native/dsh-native-agent-service.mjs` | 1813 | createDshNativeAgentService | `diag-logs-route.test.mjs`、`dsh-native-agent-service.test.mjs`、`native-child-session.test.mjs`、`work-mode.test.mjs` |
 | `src/studio/studio-proxy.mjs` | 1667 | startStudioProxy | `dev-hmr-proxy.test.mjs`、`diag-logs-route.test.mjs`、`editor-fullscreen.test.mjs`、`host-diagnostics.test.mjs`、`proxy-error-sanitize.test.mjs`、`session-renewal.test.mjs`、`studio-proxy-files.test.mjs`、`studio-proxy-film-viewer.test.mjs`、`theme-injection.test.mjs` |
 | `src/ui/sidebar-editing.mjs` | 1271 | EDITING_LABEL, installWorkspaceSwitch | `sidebar-editing-rows.test.mjs` |
@@ -53,9 +53,9 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/film/recipe-html.mjs` | 251 | sanitizeRecipeCss, sanitizeRecipeScene, validateRecipeScene | `motion-import.test.mjs`、`template-recipe.test.mjs` |
 | `src/official/official-permission.mjs` | 249 | FULL_ACCESS, PROJECT_PERMISSIONS_DOMAIN, WORKSPACE_WRITE, openProjectPermissions | `official-permission.test.mjs` |
 | `src/audio/audio-ops.mjs` | 247 | buildDuckingVolumeExpr, deriveActiveSegments, extractProjectAudio, mergeSpeechRanges, parseSilenceDetect, parseVolumeDetect… | `audio-tool.test.mjs` |
+| `src/official/official-chat-rpc.mjs` | 245 | createOfficialChatRpc | `diag-logs-route.test.mjs`、`mode-set-fallback.test.mjs`、`official-chat-rpc.test.mjs`、`starter-prompts.test.mjs` |
 | `src/studio/studio-controller/routes/diag-logs.mjs` | 245 | createDiagLogsController, formatDiagnosticMarkdown | `diag-logs-route.test.mjs`、`host-diagnostics.test.mjs` |
 | `src/film/storyboard.mjs` | 239 | GROWTH_TYPES, KINDS, MOTIONS, STORYBOARD_FILE, VERSION, normalizeStoryboard… | `storyboard.test.mjs` |
-| `src/official/official-chat-rpc.mjs` | 239 | createOfficialChatRpc | `diag-logs-route.test.mjs`、`mode-set-fallback.test.mjs`、`official-chat-rpc.test.mjs`、`starter-prompts.test.mjs` |
 | `src/ui/settings/kit.mjs` | 236 | createSettingsKit | **无** |
 | `src/audio/builtin-bgm.mjs` | 234 | BUILTIN_BGM_CATALOG, getBuiltinBgmSpec, globalBgmCachePath, installBuiltinBgmToProject, loadBuiltinRhythm, resolveBuiltinBgmFile… | `audio-tool.test.mjs`、`spoken-bgm.test.mjs` |
 | `src/official/official-templates.mjs` | 228 | blankFilmHtml, createBlankOfficialProject, finishTemplateCreation, installTemplate, listTemplates | `official-templates.test.mjs`、`popup-book-template.test.mjs`、`project-brand.test.mjs`、`template-discovery.test.mjs`、`template-registration.test.mjs` |

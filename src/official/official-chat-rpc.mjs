@@ -36,6 +36,10 @@ export function createOfficialChatRpc(store, agent, options = {}) {
   /* 模式读写的兜底通道：官方聊天门面暂时不可用时（比如项目页把主线程占死），
      切换仍要能落地。它写的是同一份会话模式存储，不引入第二份真相。 */
   const workMode = options.workMode && typeof options.workMode === 'object' ? options.workMode : null;
+  /* 列表类变更后通知两侧：归档/恢复/保存会话清单都会改变"另一侧该看到什么"。
+     通知失败不能让这次操作失败——状态已经写下去了。 */
+  const changed = typeof options.changed === 'function' ? options.changed : null;
+  const announce = async (projectId, reason) => { try { await changed?.(projectId, reason); } catch { /* 只是通知 */ } };
   const inspect = async projectId => {
     if (!state) return { archived: false, available: false };
     const value = await state(projectId);
@@ -98,11 +102,13 @@ export function createOfficialChatRpc(store, agent, options = {}) {
       if (channel === 'chat:archive' && exact(payload, ['projectId'])) {
         if (!archive) throw failure();
         await archive(payload.projectId);
+        await announce(payload.projectId, 'archived');
         return await inspect(payload.projectId);
       }
       if (channel === 'chat:unarchive' && exact(payload, ['projectId'])) {
         if (!unarchive) throw failure();
         await unarchive(payload.projectId);
+        await announce(payload.projectId, 'unarchived');
         return await inspect(payload.projectId);
       }
       if (channel === 'agent:models' && exact(payload, ['projectId'], ['conversation', 'model']) && typeof agent?.modelCatalog === 'function') {
