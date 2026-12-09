@@ -3380,17 +3380,29 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   function findHeader(doc) {
     const labelOk = (span) => LABELS2.has(text(span.textContent));
     const usable = (header) => Boolean(header && header.querySelector("input") && header.querySelectorAll("button").length >= 2);
+    const looksSearch = (header) => {
+      const input = header?.querySelector("input");
+      if (!input) return false;
+      const type = (input.getAttribute("type") || "").toLowerCase();
+      const role = (input.getAttribute("role") || "").toLowerCase();
+      const hint = `${input.getAttribute("placeholder") || ""} ${input.getAttribute("aria-label") || ""}`;
+      return type === "search" || role === "searchbox" || /搜索|search|筛选|filter/i.test(hint);
+    };
+    const usableStrict = (header) => usable(header) && looksSearch(header);
     const actionsOf = (header) => [...header.children].filter((element) => element.tagName === "DIV" && !element.hasAttribute("data-no996-editing-tools") && !element.querySelector("input")).pop() ?? null;
     for (const header of doc.querySelectorAll(`[${SWITCH_HOST}]`)) {
       if (!usable(header)) continue;
       const span = [...header.querySelectorAll("span")].find(labelOk) ?? null;
       return { span, header, input: header.querySelector("input"), actions: actionsOf(header) };
     }
-    for (const span of doc.querySelectorAll("span")) {
-      if (!labelOk(span)) continue;
-      const header = span.parentElement;
-      if (!usable(header)) continue;
-      return { span, header, input: header.querySelector("input"), actions: actionsOf(header) };
+    for (const strict of [true, false]) {
+      for (const span of doc.querySelectorAll("span")) {
+        if (!labelOk(span)) continue;
+        const header = span.parentElement;
+        if (!(strict ? usableStrict(header) : usable(header))) continue;
+        if (header.closest?.(`[${LIST}]`)) continue;
+        return { span, header, input: header.querySelector("input"), actions: actionsOf(header) };
+      }
     }
     return null;
   }

@@ -29,3 +29,10 @@ test('the account footer is registered in the editing area even when Studio owns
   assert.match(line, /area === 'editing'/, 'only the editing area borrows the seat');
   assert.doesNotMatch(line, /useStudioSidebar/, 'which sidebar draws itself must not decide whether the strip exists');
 });
+
+test('the workspace switch never mounts on a row inside the editing list', () => {
+  const src = readFileSync(new URL('../src/ui/sidebar-editing.mjs', import.meta.url), 'utf8');
+  assert.match(src, /looksSearch/, 'a real header is recognised by its search field');
+  assert.match(src, /closest\?\.\(`\[\$\{LIST\}\]`\)/, 'rows in the editing list are refused even when they look like a header');
+  assert.match(src, /for \(const strict of \[true, false\]\)/, 'the strict match is tried before the loose one');
+});

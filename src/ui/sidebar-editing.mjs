@@ -76,6 +76,17 @@ const ICONS = {
 function findHeader(doc) {
   const labelOk = span => LABELS.has(text(span.textContent));
   const usable = header => Boolean(header && header.querySelector('input') && header.querySelectorAll('button').length >= 2);
+  /* 松条件会把某条会话行也当成"头部"：那样它会被加上约 60px 左内边距，并在最左侧
+     留下一个孤立的小方块（侧栏里那个错位角标）。真正的头部一定带搜索框。 */
+  const looksSearch = header => {
+    const input = header?.querySelector('input');
+    if (!input) return false;
+    const type = (input.getAttribute('type') || '').toLowerCase();
+    const role = (input.getAttribute('role') || '').toLowerCase();
+    const hint = `${input.getAttribute('placeholder') || ''} ${input.getAttribute('aria-label') || ''}`;
+    return type === 'search' || role === 'searchbox' || /搜索|search|筛选|filter/i.test(hint);
+  };
+  const usableStrict = header => usable(header) && looksSearch(header);
   const actionsOf = header => [...header.children].filter(element => element.tagName === 'DIV' && !element.hasAttribute('data-no996-editing-tools') && !element.querySelector('input')).pop() ?? null;
 
   // Pass 1: a header this script already occupied. The label is the fragile part —
@@ -87,11 +98,17 @@ function findHeader(doc) {
     return { span, header, input: header.querySelector('input'), actions: actionsOf(header) };
   }
   // Pass 2: the shipped section label (first install, or a header rebuilt from scratch).
-  for (const span of doc.querySelectorAll('span')) {
-    if (!labelOk(span)) continue;
-    const header = span.parentElement;
-    if (!usable(header)) continue;
-    return { span, header, input: header.querySelector('input'), actions: actionsOf(header) };
+  // 先按"像头部"严格匹配（必须带搜索框）；严格匹配不到，才退回原来的宽松条件，
+  // 这样既不会把会话行当成头部，也不会在新版布局上完全找不到。
+  for (const strict of [true, false]) {
+    for (const span of doc.querySelectorAll('span')) {
+      if (!labelOk(span)) continue;
+      const header = span.parentElement;
+      if (!(strict ? usableStrict(header) : usable(header))) continue;
+      // 会话列表里的东西永远不是头部：宁可这次不挂，也不把行推开。
+      if (header.closest?.(`[${LIST}]`)) continue;
+      return { span, header, input: header.querySelector('input'), actions: actionsOf(header) };
+    }
   }
   return null;
 }
