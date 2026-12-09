@@ -8,7 +8,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、41089 行。
+> 生成命令：`npm run docs:gen`。240 个模块、41110 行。
 > 没有测试直接 import 的模块：24 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
@@ -40,12 +40,12 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/host/diagnostic-log.mjs` | 350 | DEFAULT_MAX_DAY_BYTES, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, MIN_RETENTION_DAYS, clampRetentionDays… | `diag-logs-route.test.mjs`、`diagnostic-log.test.mjs` |
 | `src/studio/studio-controller/routes/editing.mjs` | 343 | createEditingRoutes | `editing-routes.test.mjs` |
 | `src/tools/tool-installer.mjs` | 296 | TOOL_SOURCES, createToolInstaller, readTarMember | `tool-installer.test.mjs` |
+| `src/batch/batch-document.mjs` | 291 | BATCH_SCHEMA_VERSION, DELIVERY_POLICIES, WORK_STATES, applyWorkChange, createBatchDocument, findWork… | `batch-document.test.mjs`、`batch-settle-work.test.mjs`、`batch-store.test.mjs` |
 | `src/film/editable-check.mjs` | 290 | checkEditableDeliverable, inspectPageEditableLayers, mergeLayerOverride, parseFilmClips | `editable-deliverable.test.mjs`、`motion-style-editable-layouts.test.mjs`、`paper-editable-layouts.test.mjs`、`popup-book-template.test.mjs`、`spoken-project.test.mjs`、`vibe-editable-opening.test.mjs` |
 | `src/host/url-assets.mjs` | 273 | assertSafePublicUrl, fetchWebImageBytes, inspectWebImages, isBlockedIp | `assets-url.test.mjs` |
 | `src/native/search-routing.mjs` | 273 | createWorkbenchSearchRouter | `search-routing.test.mjs` |
 | `src/official/official-chat-store.mjs` | 272 | OFFICIAL_CHAT_DOMAIN, OFFICIAL_CHAT_MAX_BYTES, openOfficialChatStore | `official-chat-store-delete.test.mjs` |
 | `src/film/library-presets.mjs` | 271 | buildGradeFilterCss, configureOfflineLibrary, findLibraryItem, inspectLibraryItem, loadBuiltInLibraryModule, mergeFadeOverride… | `library-inspect.test.mjs` |
-| `src/batch/batch-document.mjs` | 270 | BATCH_SCHEMA_VERSION, DELIVERY_POLICIES, WORK_STATES, applyWorkChange, createBatchDocument, findWork… | `batch-document.test.mjs`、`batch-store.test.mjs` |
 | `src/studio/studio-runtime.mjs` | 268 | OPENFILM_KERNEL_VERSION, OPENFILM_VERSION, createStudioRuntime, installedAfterStart, loadPinnedStudio, studioPackageFiles | `studio-runtime.test.mjs` |
 | `src/ui/settings/css.mjs` | 264 | NO996_SETTINGS_CSS | **无** |
 | `src/tools/library-tool.mjs` | 259 | LIBRARY_KINDS, createLibraryTool | `library-inspect.test.mjs`、`library-transition.test.mjs`、`studio-tools.test.mjs`、`template-discovery.test.mjs`、`template-prompts.test.mjs`、`tool-schema.test.mjs` |

@@ -232,6 +232,27 @@ export function applyWorkChange(doc, change = {}) {
  * A finished film, once its file is committed: the delivery id is what the
  * person opens, and the work keeps every earlier one.
  */
+/**
+ * 子任务收工时推进作品状态。
+ *
+ * 之前没有任何调用点把「子任务完成」变成作品的 delivered：作品一直停在 making，
+ * 面板于是永远显示「制作中」。这里只做状态机允许的推进，并让同一个调用点也处理
+ * 失败（needsAttention）。返回新的 doc；状态没变时原样返回。
+ */
+export function settleWork(doc, { workId, ok, reason, now = Date.now() } = {}) {
+  const work = findWork(doc, workId);
+  const target = ok ? 'checking' : 'needsAttention';
+  if (!(NEXT_STATES[work.state] ?? []).includes(target)) {
+    if (ok && work.state === 'checking') return doc;
+    if (!ok && work.state === 'needsAttention') return doc;
+    throw Object.assign(invalid(`a ${work.state} work cannot settle to ${target}`), { code: 'BATCH_TRANSITION' });
+  }
+  const works = doc.works.map((entry) => entry.workId === work.workId
+    ? { ...entry, state: target, updatedAt: now, ...(ok ? {} : { lastError: String(reason ?? 'the child stopped without a draft').slice(0, 300) }) }
+    : entry);
+  return { ...doc, works, revision: doc.revision + 1, updatedAt: now };
+}
+
 export function recordDelivery(doc, { workId, deliveryId, draftRev, expectedRevision, now = Date.now() } = {}) {
   if (expectedRevision !== doc.revision) throw conflict('the batch changed since this delivery was read');
   const work = findWork(doc, workId);
