@@ -33,6 +33,9 @@ export function createOfficialChatRpc(store, agent, options = {}) {
   // facts; the page owns the words. Absent means the surface is simply not
   // offered, never a guessed set.
   const starters = typeof options.starters === 'function' ? options.starters : null;
+  /* 模式读写的兜底通道：官方聊天门面暂时不可用时（比如项目页把主线程占死），
+     切换仍要能落地。它写的是同一份会话模式存储，不引入第二份真相。 */
+  const workMode = options.workMode && typeof options.workMode === 'object' ? options.workMode : null;
   const inspect = async projectId => {
     if (!state) return { archived: false, available: false };
     const value = await state(projectId);
@@ -170,17 +173,19 @@ export function createOfficialChatRpc(store, agent, options = {}) {
           ...(typeof payload.turnId === 'string' ? { turnId: payload.turnId } : {}),
         });
       }
-      if (channel === 'agent:mode' && exact(payload, ['projectId'], ['conversation']) &&
-          typeof agent?.getWorkMode === 'function') {
-        return await agent.getWorkMode(payload.projectId, conversationOf(payload));
+      if (channel === 'agent:mode' && exact(payload, ['projectId'], ['conversation'])) {
+        if (typeof agent?.getWorkMode === 'function') return await agent.getWorkMode(payload.projectId, conversationOf(payload));
+        if (typeof workMode?.get === 'function') return await workMode.get(payload.projectId, conversationOf(payload));
+        throw failure();
       }
       if (channel === 'agent:mode-set' && exact(payload, ['projectId'], ['conversation', 'mode', 'effective', 'autoExport', 'reason']) &&
           (payload.mode === undefined || (typeof payload.mode === 'string' && ['auto', 'chat', 'design', 'produce'].includes(payload.mode))) &&
           (payload.effective === undefined || (typeof payload.effective === 'string' && ['chat', 'design', 'produce'].includes(payload.effective))) &&
           (payload.autoExport === undefined || typeof payload.autoExport === 'boolean') &&
           (payload.mode !== undefined || payload.effective !== undefined || payload.autoExport !== undefined) &&
-          typeof agent?.setWorkMode === 'function') {
-        return await agent.setWorkMode(payload.projectId, conversationOf(payload), {
+          (typeof agent?.setWorkMode === 'function' || typeof workMode?.set === 'function')) {
+        const apply = agent?.setWorkMode ? agent.setWorkMode.bind(agent) : workMode.set;
+        return await apply(payload.projectId, conversationOf(payload), {
           ...(typeof payload.mode === 'string' ? { mode: payload.mode } : {}),
           ...(typeof payload.effective === 'string' ? { effective: payload.effective } : {}),
           ...(typeof payload.autoExport === 'boolean' ? { autoExport: payload.autoExport } : {}),

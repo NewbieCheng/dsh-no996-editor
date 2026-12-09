@@ -1189,6 +1189,11 @@ export function createStudioController(ctx, createProxy, {
       // Openers for an empty conversation: only public project facts (clips,
       // storyboard) decide, and only the ids cross the wire.
       starters: createProjectStarters(verifyOfficialProject),
+      /* 官方聊天门面短暂不可用时，模式切换仍写进同一份会话模式存储。 */
+      workMode: {
+        get: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
+        set: (projectId, conversation, patch) => nativeAgentService?.setWorkMode?.(projectId, conversation, patch),
+      },
       // A degraded optional surface (the thinking menu) says why here instead of
       // raising a 503 the person has to read.
       log: (event, fields) => { void log.info(event, fields); },
