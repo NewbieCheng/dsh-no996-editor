@@ -16,6 +16,7 @@ const find = (node, type) => {
 };
 const text = node => {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(text).join('');
   if (!node || typeof node !== 'object') return '';
   return node.children.map(text).join('');
 };
@@ -29,7 +30,7 @@ test('the failure log expands inline and never opens a host dialog', () => {
     onCopySummary: () => { copied += 1; },
   };
   let tree = renderFailure(props);
-  const toggle = find(tree, 'button').find(button => String(button.props.className).includes('n996s-log-toggle'));
+  const toggle = find(tree, 'button').find(button => button.props['aria-controls'] === 'no996-failure-log');
   assert.ok(toggle, 'the card renders a log toggle');
   assert.equal(toggle.props['aria-expanded'], false);
   const logBefore = find(tree, 'div').find(node => node.props.id === toggle.props['aria-controls']);
@@ -38,7 +39,7 @@ test('the failure log expands inline and never opens a host dialog', () => {
   assert.equal(toggled, 1, 'the toggle stays in the card instead of opening a dialog');
 
   tree = renderFailure({ ...props, showLog: true });
-  const toggleAfter = find(tree, 'button').find(button => String(button.props.className).includes('n996s-log-toggle'));
+  const toggleAfter = find(tree, 'button').find(button => button.props['aria-controls'] === 'no996-failure-log');
   assert.equal(toggleAfter.props['aria-expanded'], true);
   const logAfter = find(tree, 'div').find(node => node.props.id === toggleAfter.props['aria-controls']);
   assert.equal(logAfter.props['aria-hidden'], false);
@@ -46,7 +47,7 @@ test('the failure log expands inline and never opens a host dialog', () => {
   const copy = find(tree, 'button').find(button => String(button.props.className).includes('n996s-text-btn'));
   copy.props.onClick();
   assert.equal(copied, 1);
-  const retry = find(tree, 'button').find(button => String(button.props.className).includes('n996s-btn--primary'));
+  const retry = find(tree, 'button').find(button => String(button.props.className).includes('n996s-btn--accent'));
   retry.props.onClick();
   assert.equal(retried, 1);
 });
@@ -54,13 +55,13 @@ test('the failure log expands inline and never opens a host dialog', () => {
 test('the starting view keeps its copy on the locale dictionary', () => {
   const seen = [];
   const tree = renderLoading({ t: key => { seen.push(key); return key; } });
-  assert.deepEqual(seen, ['studioLoading', 'studioLoadingDesc', 'studioLoadingHint']);
+  assert.deepEqual(new Set(seen), new Set(['studioLoading', 'studioLoadingDesc', 'studioLoadingHint']));
   assert.match(text(tree), /studioLoading/);
 });
 
 test('both dictionaries carry every status string', () => {
   const entry = readFileSync(new URL('../src/studio/studio-entry.js', import.meta.url), 'utf8');
-  for (const key of ['studioErrorCode', 'studioDiagnosticLog', 'studioFailureDetails', 'studioFailureDetailsHide']) {
+  for (const key of ['studioErrorCode', 'studioDiagnosticLog', 'studioFailureDetails', 'studioFailureDetailsHide', 'studioFailedTitle', 'studioRestartDsh']) {
     assert.equal((entry.match(new RegExp(`${key}:`, 'g')) || []).length, 2, `${key} exists in en and zh`);
   }
   const source = readFileSync(new URL('../src/studio/studio-status-views.mjs', import.meta.url), 'utf8');

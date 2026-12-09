@@ -1,0 +1,69 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
+index 367fabc..e7e2e85 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
++++ b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
+@@ -6,7 +6,11 @@
+  * foot of the nav, links to OpenFilm's code and website.
+  */
+ import React from 'react';
+-import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
++
++/** no996: the OpenFilm release this shell was built on (shown in About). */
++const OPENFILM_PIN = '0.5.5';
++import { Palette, Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
++import { BrandSection } from './BrandSection';
+ import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
+ import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
+ import { showWhatsNew } from '@/lib/whats-new';
+@@ -28,14 +32,14 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
+  * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
+  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
+  */
+-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
++export type SettingsSection = 'general' | 'agents' | 'models' | 'brand' | 'developer';
+ type OwnSection = SettingsSection;
+ 
+ /* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
+    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
+    has run (a build split into several files) */
+ const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
+-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
++  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'brand'] },
+   { group: 'help', sections: ['developer'] },
+ ];
+ 
+@@ -50,6 +54,7 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
+   general: <Settings2 size={18} strokeWidth={1.75} />,
+   agents: <Bot size={18} strokeWidth={1.75} />,
+   models: <Boxes size={18} strokeWidth={1.75} />,
++  brand: <Palette size={18} strokeWidth={1.75} />,
+   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
+ };
+ 
+@@ -59,6 +64,7 @@ const SECTION_WORDS: Record<OwnSection, string | string[]> = {
+   general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
+   agents: 'settings.agents',
+   models: ['settings.models', 'settings.providers'],
++  brand: ['settings.sections.brand'],
+   developer: ['settings.developer', 'settings.report'],
+ };
+ 
+@@ -140,6 +146,8 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+           : <GeneralSection onStorage={() => setSub('storage')} />)}
+         {showing === 'agents' && <AgentsSection />}
+         {showing === 'models' && <ModelsSection />}
++        {/* no996: 品牌与 Logo（只改本机覆盖，包内 brand.json 不动） */}
++        {showing === 'brand' && <BrandSection />}
+         {showing === 'developer' && <DeveloperSection />}
+       </LargeDialogPage>
+     </LargeDialog>
+@@ -195,6 +203,9 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+       {studioHost?.tray ? <WindowGroup /> : null}
+       {studioHost?.notifications ? <NotificationsGroup /> : null}
+       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
++      <SettingsGroup title={t('settings.about.group')}>
++        <SettingsItem title="视频创作台" description={`${t('settings.about.embedded')} · ${OPENFILM_PIN}`} />
++      </SettingsGroup>
+     </SettingsPage>
+   );
+ }

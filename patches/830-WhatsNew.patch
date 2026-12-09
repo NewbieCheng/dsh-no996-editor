@@ -1,0 +1,27 @@
+diff --git a/packages/openfilm/studio/ui/src/components/WhatsNew.tsx b/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
+index e52e7af..c2e3c59 100644
+--- a/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
++++ b/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
+@@ -41,6 +41,14 @@ export function WhatsNew() {
+     return () => { live = false; };
+   }, []);
+ 
++  /* 本插件的更新公告：按版本记一次，看过就不再弹；只看本地，不依赖内核版本 */
++  React.useEffect(() => {
++    let seen: string | null = null;
++    try { seen = localStorage.getItem('no996.whats-new.seen'); } catch { /* private mode */ }
++    if (seen === RELEASE.version) return;
++    setShown(RELEASE);
++  }, []);
++
+   /* asked for (Settings › About, Developer): this release's notes */
+   React.useEffect(() => {
+     const onAsk = () => setShown(RELEASE);
+@@ -49,6 +57,7 @@ export function WhatsNew() {
+   }, []);
+ 
+   const close = React.useCallback(() => {
++    try { localStorage.setItem('no996.whats-new.seen', RELEASE.version); } catch { /* private mode */ }
+     if (marking) void api.setPrefs({ seenVersion: marking }).catch(() => {});
+     setMarking(null);
+     setShown(null);

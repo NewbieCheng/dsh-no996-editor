@@ -2,7 +2,7 @@
 id: playbooks-quick-start
 reader: 视频创作者
 fact-source: README.md、当前模板库界面、docs/playbooks/publish.md
-checked: 0.25.2
+checked: 0.28.0
 rot-if: 视频创作入口、安装来源或模板导入方式变化
 -->
 

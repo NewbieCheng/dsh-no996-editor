@@ -83,6 +83,18 @@ function createPage() {
   return { native, calls, events };
 }
 
+test('the embedded desktop contract answers the boot calls the 0.5 shell makes', () => {
+  // 0.5 的 main bundle 在模块初始化时就读 zoomFactor()/zoomed()；缺一个就抛错，
+  // #root 保持空白，最终表现为 BOOT_RENDER_TIMEOUT → IFRAME_SILENT_TIMEOUT。
+  const { native } = createPage();
+  assert.equal(typeof native.zoomFactor, 'function', 'zoomFactor is read at boot');
+  assert.equal(typeof native.zoomed, 'function', 'zoomed is subscribed at boot');
+  const factor = native.zoomFactor();
+  assert.equal(typeof factor, 'number');
+  assert.ok(factor > 0, 'a zoom factor of 0 would collapse the layout');
+  assert.doesNotThrow(() => native.zoomed());
+});
+
 test('OpenFilm 0.4 can register its command listener without an OS link or a Host RPC', async () => {
   const { native, calls } = createPage();
   assert.equal(await native.takeLink(), null);

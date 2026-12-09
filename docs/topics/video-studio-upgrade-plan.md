@@ -2,7 +2,7 @@
 id: topics-video-studio-upgrade-plan
 reader: 维护者、接手实施的模型
 fact-source: src/studio/studio-entry.js、src/native/film-skill-selection.mjs、src/native/work-mode.mjs、src/film/motion-import/index.mjs、docs/ARCHITECTURE.md
-checked: 0.25.5
+checked: 0.28.0
 rot-if: 剪辑壳入口、Host 权限、Skill 来源或模板导入契约变化
 -->
 

@@ -2,7 +2,7 @@
 id: motion-conversion-handoff
 reader: Motion 转换侧开发者、模板验收人员
 fact-source: src/film/motion-import/index.mjs、src/film/template-recipe.mjs、src/film/recipe-html.mjs、tests/template-recipe.test.mjs
-checked: 0.25.3
+checked: 0.28.0
 rot-if: 嵌入配方格式、媒体时间轴、字幕或安全约束变化
 -->
 

@@ -1,13 +1,15 @@
 diff --git a/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
 new file mode 100644
-index 0000000..f6e33ab
+index 0000000..cbd9d01
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,308 @@
 +import * as React from 'react';
 +import { createPortal } from 'react-dom';
 +import { openProject } from '@/lib/navigate';
 +import { No996TemplateLibrary } from './No996TemplateLibrary';
++import { No996ProjectIntake } from './No996ProjectIntake';
++import { X } from 'lucide-react';
 +
 +type CreationRatio = '9:16' | '16:9';
 +const creationRatios = ['9:16', '16:9'] as const;
@@ -211,12 +213,16 @@ index 0000000..f6e33ab
 +
 +type Result = { projectId?: string; errorCode?: string; warnings?: string[] };
 +
-+export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenRepository }: {
++export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenPath, onDuplicate, existingProjects, onOpenExisting }: {
 +  onClose: () => void; onCreated?: (projectId: string) => void;
-+  onOpenFolder: () => void; onOpenRepository: () => void;
++  onOpenFolder: () => void; onOpenPath: (path: string) => Promise<void>; onDuplicate: (id: string) => Promise<string>;
++  existingProjects: ReadonlyArray<{ id: string; name: string }>;
++  onOpenExisting: (id: string) => Promise<void>;
 +}) {
 +  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
-+  const [libraryBusy, setLibraryBusy] = React.useState(false);
++  const [templateBusy, setLibraryBusy] = React.useState(false);
++  const [githubBusy, setGitHubBusy] = React.useState(false);
++  const libraryBusy = templateBusy || githubBusy;
 +  const [pendingBlank, setPendingBlank] = React.useState<CreationRatio | null>(null);
 +  const [busy, setBusy] = React.useState(false);
 +  const [notice, setNotice] = React.useState('');
@@ -244,14 +250,34 @@ index 0000000..f6e33ab
 +      const result: Result = await response.json();
 +      if (result.errorCode) throw new Error(result.errorCode);
 +      if (!result.projectId || !/^[A-Za-z0-9_-]{6,40}$/.test(result.projectId)) throw new Error('uncertain');
-+      if (result.warnings?.length) window.alert(zh ? '项目已创建，但未能保存模板说明或最近偏好。' : 'Project created; template guidance or recent preferences could not be saved.');
++      if (result.warnings?.length) (window as Window & { __no996ShowError?: (message: string, meta: { code: string }) => void }).__no996ShowError?.('Template preferences were not saved', { code: 'PROJECT_CREATED_WITH_WARNING' });
 +      finish(result.projectId);
 +    } finally {
 +      submitting.current = false;
 +      setBusy(false);
 +    }
 +  }
-+  const finish = (id: string) => { onClose(); onCreated(id); };
++  const leave = (next: () => void) => {
++    // Release the browser's modal top layer before handing focus to a sibling dialog.
++    dialog.current?.close();
++    onClose();
++    next();
++  };
++  const finish = (id: string) => leave(() => onCreated(id));
++  async function existingAction(task: () => Promise<void>, failure: string) {
++    if (submitting.current) return;
++    submitting.current = true;
++    setBusy(true);
++    setNotice('');
++    try {
++      await task();
++    } catch {
++      setNotice(failure);
++    } finally {
++      submitting.current = false;
++      setBusy(false);
++    }
++  }
 +  const start = (id?: string, ratio?: CreationRatio) => {
 +    if (submitting.current) return;
 +    if (!id) setPendingBlank(ratio ?? null);
@@ -263,23 +289,23 @@ index 0000000..f6e33ab
 +  return createPortal(
 +    <dialog ref={dialog} role="dialog" data-no996-template-start="" aria-label={label}
 +      onCancel={event => { event.preventDefault(); if (!submitting.current && !libraryBusy) onClose(); }}
-+      style={{ width: 'min(1160px, calc(100vw - 32px))', height: 'min(640px, calc(100dvh - 32px))' }}
-+      className="m-auto max-h-none max-w-none overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-xl backdrop:bg-black/55">
++      style={{ width: 'min(900px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)' }}
++      className="m-auto h-[570px] max-w-none overflow-hidden has-[[data-no996-project-intake]]:h-[420px] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-xl backdrop:bg-black/55">
 +      <div className="flex h-full min-h-0 flex-col">
 +        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-5 py-3">
 +          <div className="min-w-0 flex-1"><h2 className="font-semibold">{label}</h2><p className="mt-0.5 text-xs text-[var(--text-muted)]">{help}</p></div>
-+          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}>×</button>
++          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}><X size={15} aria-hidden="true" /></button>
 +        </header>
 +        <div className="flex min-h-0 flex-1 flex-col">
 +          {notice ? <p role="alert" className="px-6 pt-2 text-sm text-[var(--err)]">{notice}</p> : null}
 +          <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col">
-+            <No996TemplateLibrary onCreate={finish} onBusy={setLibraryBusy}
++            <No996TemplateLibrary onCreate={finish} onBusy={setLibraryBusy} navigationLocked={githubBusy}
 +              builtin={<No996Templates busy={busy} pendingBlank={pendingBlank} onCreate={start} onBlank={ratio => start(undefined, ratio)} onSpoken={input => create('template:create-spoken', input)} />}
-+              importProject={<div className="space-y-3">
-+                <p className="text-sm text-[var(--text-muted)]">{zh ? '打开已有项目继续剪辑，不会用模板覆盖原项目。' : 'Open an existing project without applying a template to it.'}</p>
-+                <button type="button" className={nav} onClick={() => { onClose(); onOpenFolder(); }}>{zh ? '打开本地项目文件夹' : 'Open local project folder'}</button>
-+                <button type="button" className={nav} onClick={() => { onClose(); onOpenRepository(); }}>{zh ? '从 GitHub 打开' : 'Open from GitHub'}</button>
-+              </div>} />
++              importProject={<No996ProjectIntake zh={zh} busy={busy} projects={existingProjects}
++                onOpen={id => void existingAction(async () => { await onOpenExisting(id); leave(() => {}); }, zh ? '无法打开该项目，请确认原项目文件夹仍在。' : 'Could not open the project. Check its original folder.')}
++                onDuplicate={id => void existingAction(async () => finish(await onDuplicate(id)), zh ? '无法确认副本创建结果，请先检查项目列表。' : 'Could not confirm the copy. Check the project list.')}
++                onFolder={path => void existingAction(async () => { await onOpenPath(path); leave(() => {}); }, zh ? '无法打开这个文件夹。请确认路径有效且目录中已有剪辑项目。' : 'Could not open this folder. Check the path and ensure it contains a project.')}
++                onBrowse={() => leave(onOpenFolder)} onGitHubDone={finish} onGitHubBusy={setGitHubBusy} />} />
 +          </fieldset>
 +        </div>
 +      </div>

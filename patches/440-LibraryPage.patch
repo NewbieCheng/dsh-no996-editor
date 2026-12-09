@@ -1,0 +1,110 @@
+diff --git a/packages/openfilm/studio/ui/src/components/LibraryPage.tsx b/packages/openfilm/studio/ui/src/components/LibraryPage.tsx
+index 943d431..dc61fcc 100644
+--- a/packages/openfilm/studio/ui/src/components/LibraryPage.tsx
++++ b/packages/openfilm/studio/ui/src/components/LibraryPage.tsx
+@@ -106,8 +106,13 @@ const TOOLS_KEY = 'openfilm.library-page.tools';
+ const TOOL_SORT_TITLES: Readonly<Record<string, string>> = {
+   editors: 'desktopNavigation.libEditors', connectors: 'desktopNavigation.libConnectors', skills: 'desktopNavigation.libSkills',
+ };
++/** No996: connectors / skills stay listed but are not entered (OpenFilm Community funnel). */
++const NO996_BLOCKED_SPOTS = new Set(['tools:connectors', 'tools:skills']);
+ /** A place kept from before by where it is now: the services and the models went to Settings › Services. */
+-const placeNow = (place: string) => (place === 'tools:services' || place === 'tools:models' ? 'tools' : place);
++const placeNow = (place: string) => {
++  const next = place === 'tools:services' || place === 'tools:models' ? 'tools' : place;
++  return studioHost?.no996 && NO996_BLOCKED_SPOTS.has(next) ? 'tools:editors' : next;
++};
+ /** The kinds shown across every folder, each a place of the page's own. */
+ const KIND_PLACES = ['video', 'image', 'audio', 'page'] as const;
+ type KindPlace = (typeof KIND_PLACES)[number];
+@@ -134,6 +139,7 @@ const refused = async (): Promise<MediaResult> => 'failed';
+ 
+ export function LibraryPage({ projectId }: { projectId: string | null }) {
+   const t = useT();
++  const no996 = Boolean(studioHost?.no996);
+   /* the Community's part is drawn afresh for another account in use */
+   const account = useCurrentAccount();
+   const { ready, folders } = useLibraryPlaces();
+@@ -145,6 +151,12 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
+      collection:<id> or smart:<id>, tag:<tag>; opened by Back or Forward (lib/side-history), the one it was on then */
+   const [opening] = React.useState(() => sideHistory.pending('library'));
+   const [spot, setSpot] = React.useState<string>(() => { if (opening?.place) return placeNow(opening.place); try { return placeNow(localStorage.getItem(PLACE_KEY) ?? 'all'); } catch { return 'all'; } });
++  const [gateNotice, setGateNotice] = React.useState<string | null>(null);
++  React.useEffect(() => {
++    if (!gateNotice) return undefined;
++    const timer = window.setTimeout(() => setGateNotice(null), 2800);
++    return () => window.clearTimeout(timer);
++  }, [gateNotice]);
+   const folder = spot.startsWith(`${SAVED}/`) ? folders.find((f) => f.path === spot) ?? null : null;
+   const kindPlace = spot.startsWith('kind:') ? spot.slice(5) as KindPlace : null;
+   const collection = spot.startsWith('collection:') || spot.startsWith('smart:') ? shelf?.collections.find((c) => c.id === spot.slice(spot.indexOf(':') + 1)) ?? null : null;
+@@ -259,6 +271,10 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
+   }, [listing, JSON.stringify(rule), starred, words, browsing, spot, film]);
+   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
+   const choose = (next: string) => {
++    if (no996 && NO996_BLOCKED_SPOTS.has(next)) {
++      setGateNotice(t('desktopNavigation.libNotOpenYet'));
++      return;
++    }
+     setSpot(next); setAt(''); setQuery(''); setPicked(null); setProjectPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
+     try { localStorage.setItem(PLACE_KEY, next); } catch { /* private window */ }
+   };
+@@ -429,9 +445,11 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
+               /* Assets' kinds (every one but the voices): New asset pack the main thing, Get from the Community beside it */
+               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
+               return <>
+-                <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
+-                  <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+-                </button>
++                {no996 ? null : (
++                  <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
++                    <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
++                  </button>
++                )}
+                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
+               </>;
+             })() : paneSpot ? <>
+@@ -442,9 +460,11 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
+                   <Upload size={14} strokeWidth={2.2} aria-hidden />{t('assetDrawer.importAny')}
+                 </button>
+               ) : null}
+-              <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
+-                <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+-              </button>
++              {no996 ? null : (
++                <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
++                  <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
++                </button>
++              )}
+             </> : !browsing ? null : (
+               /* Import, and every other way in under its arrow (as the projects' New project): only where things are
+                  kept (全部文件, a folder); a place that only gathers (最近添加, 星标…) has none, as Finder's and Explorer's */
+@@ -550,7 +570,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
+               <div>
+                 <button type="button" onClick={(event) => void importFiles(event.currentTarget)}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
+                 <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
+-                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
++                {no996 ? null : (
++                  <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
++                )}
+               </div>
+             </div>
+           ) : <>
+@@ -722,6 +744,17 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
+             return facts.map((fact, i) => <React.Fragment key={i}>{i ? <span aria-hidden>·</span> : null}<span>{fact}</span></React.Fragment>);
+           }} />
+       ) : null}
++      {gateNotice ? (
++        <div
++          role="status"
++          aria-live="polite"
++          data-library-gate-toast=""
++          className="pointer-events-none fixed bottom-5 right-5 z-[10200] max-w-[min(320px,calc(100vw-2.5rem))] rounded-[12px] border border-[var(--border)] bg-[var(--bg-raised)] px-3.5 py-3 text-[12.5px] leading-relaxed text-[var(--text)] shadow-[var(--shadow-lg)]"
++          style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
++        >
++          {gateNotice}
++        </div>
++      ) : null}
+     </SidePageFrame>
+   );
+ }

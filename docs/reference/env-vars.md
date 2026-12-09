@@ -8,13 +8,14 @@ rot-if: 新增/删除环境变量（重新生成即可）
 
 # 环境变量（自动生成）
 
-> 生成命令：`npm run docs:gen`。共 **25** 个。表格只列"代码读了什么"，用途以 AGENTS.md §6 与各模块注释为准。
+> 生成命令：`npm run docs:gen`。共 **27** 个。表格只列"代码读了什么"，用途以 AGENTS.md §6 与各模块注释为准。
 
 | 变量 | 读取次数 | 位置 |
 |---|---|---|
-| `DSH_HOME` | 15 | `src/audio/builtin-bgm.mjs`、`src/auth/login-remember.mjs`、`src/auth/workbench-auth.mjs`、`src/host/diagnostic-log.mjs`、`src/host/preferences.mjs`、`src/studio/studio-controller.mjs`、`src/studio/studio-controller/routes/assets.mjs`、`src/tools/tool-installer.mjs` |
+| `DSH_HOME` | 16 | `src/audio/builtin-bgm.mjs`、`src/auth/login-remember.mjs`、`src/auth/workbench-auth.mjs`、`src/host/diagnostic-log.mjs`、`src/host/film-mode-store.mjs`、`src/host/preferences.mjs`、`src/studio/studio-controller.mjs`、`src/studio/studio-controller/routes/assets.mjs`、`src/tools/tool-installer.mjs` |
+| `NO996_BRAND_OVERRIDE` | 1 | `src/ui/brand.mjs` |
 | `NO996_EMBEDDED_STUDIO` | 2 | `index.js` |
-| `NO996_NO_AUTO_VISION_DOWNLOAD` | 2 | `src/studio/studio-runtime.mjs` |
+| `NO996_NO_AUTO_VISION_DOWNLOAD` | 4 | `index.js`、`src/studio/studio-runtime.mjs` |
 | `NO996_OPENFILM_ALLOW_GUEST` | 1 | `src/studio/studio-controller.mjs` |
 | `NO996_OPENFILM_CLI` | 1 | `src/tools/cli-tool.mjs` |
 | `NO996_OPENFILM_DEBUG_EDITOR` | 2 | `src/studio/studio-controller.mjs` |
@@ -28,6 +29,7 @@ rot-if: 新增/删除环境变量（重新生成即可）
 | `NO996_OPENFILM_STYLE_LAB` | 2 | `src/studio/studio-controller.mjs`、`src/studio/studio-proxy.mjs` |
 | `NO996_STUDIO_CLI_GUARD` | 1 | `src/studio/studio-controller.mjs` |
 | `NO996_STUDIO_CLI_GUARD_PORT` | 1 | `src/studio/studio-controller.mjs` |
+| `NO996_STUDIO_PREFS` | 1 | `src/studio/studio-prefs.mjs` |
 | `NO996_VISION_MODELS_DIR` | 2 | `src/studio/studio-runtime.mjs` |
 | `NO996_WORKBENCH_BASE_URL` | 1 | `src/auth/workbench-auth.mjs` |
 | `OPENFILM_BUILT_IN_LIBRARY` | 1 | `src/film/library-presets.mjs` |

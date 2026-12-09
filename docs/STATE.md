@@ -2,9 +2,61 @@
 id: state
 reader: 维护者和桌面验收人员
 fact-source: package.json、CHANGELOG.md、最近一次构建与真机验收
-checked: 0.27.0
+checked: 0.28.0
 rot-if: 源码版本、实装或发布证据变化
 -->
+# 0.28 交付状态（最新，**0.28.0** 本地候选）
+- **本轮（制片模式）**：输入框工具行加「制片模式」按钮（`conversation.input.left`，追加槽，仅 `openfilm-video-editing` 会话渲染）；会话级模式存 `~/.dsh/no996-openfilm/film-modes.json`，经 `/api/no996-openfilm/film-mode` 读写；原生会话每步带「会话模式」行（`systemPrompt.context` 的 `no996-work-mode` 加了非项目会话分支）。`/film-mode` 命令注册在 **agent 作用域**（斜杠菜单只在剪辑预设的会话出现）；`no996_mode` 现在对「面板绑定会话」和「剪辑预设原生会话」都可用，两条路共用一个读写适配器。
+- **修掉一个静默 bug**：`toolPhase` 读 `state.phase`（该字段从来不存在）→ 始终视为 produce，按模式裁剪从未生效。现在用 `phaseOfWorkMode()`（auto 用实时 effective；手动模式自持阶段），批量制片按规划集（14 个）发送。
+- **设置页合并**：外观页「后台保留」删除，性能页「剪辑台驻留」成为唯一控件，同时驱动 `studio-prefs.json` 与页面卸载层（`backgroundForResident` 是唯一翻译表，首次打开自动对齐旧值）；通用页删掉重复的账号卡（账号只留顶部横条），运行状态不再放三个跳转按钮。
+- **界面级验证（jsdom，不装机）**：`.dev/react-probe/render-film-mode.mjs` 用真 React 19 + 真 DOM 渲染真实模块，断言：控件出现、五档文案、选「批量」后 POST `{action:'set',mode:'batch'}` 且标签跟随、自动导出开关走同一路由、`visible:false` 时整块不渲染；设置页账号横条只有一条、无「创作账号」卡、无「后台保留」、无三个伪按钮、运行状态显示「按制片模式发送」。顺带修掉一个健壮性问题：没有 `hidePopover` 的环境里点选项会抛错，改为可选调用后重新构建并重打包。
+- **包与安装（本轮新增证据）**：版本抬到 **0.28.0**（`package.json` / `package-lock` / `CHANGELOG` / 本文档头 / 19 份 `docs/` 的 `checked`）。本地测试包 `.dev/dev-preview-newbiecheng-dsh-no996-editor-0.28.0.tgz`（60,413,324 bytes）。在**临时 profile**（`filmmode-verify`，验完即删）里 `dsh plugin add` 成功，`--dump-config` 组合出 `no996-editor` 与 `preset-openfilm-video-editing` 两行；从已安装副本 `import` Host 入口与三个新模块全部成功（`inject` 列表、`FILM_PRESET`、五档模式都正确）。CLI 运行时没有 `connection` / `webServer` / `sessionController`（桌面/网页运行时才提供），所以「pending (waiting for services)」是该运行时的正常表现，**界面级验收仍需装进桌面 profile**。
+- **docs 新鲜度**：19 份停在 0.25.x 的文档先做引用核对（文中点名的 `src/`、`scripts/`、`tests/`、`npm run` 全部可解析），再把 `checked` 刷到 0.28.0；`ARCHITECTURE.md` §2.3 补了「三个入口，一份状态」的现行契约。
+- **证据**：`npm run build` 与 `npm run lint`（0 error，521 文件）；相关单测 **75 项**（film-mode / 路由 / work-mode / tool-exposure / settings-section / native service / tool-schema）+ 控制器装配与路由 **48 项**全绿；`docs:check` / `status:check` 绿。`npm run check:quick` **347 过 / 5 失败**，失败项都在 `patches/`、`vendor/official-shell`、模型选择（既有在途改动，非本轮文件）。包已按当前源码重打（60,421,727 bytes）。
+- **发布前清障（本轮）**：`check:quick` 剩余红灯已定位，写成 [发布前清障](topics/0.28-prerelease-cleanup.md)：①补丁序列与当前 `patch.diff` 不同步（`patches/` 两代命名并存、series 只认 99）；②成品壳不是当前补丁构建的（缺 `no996-openfilm:restart`）；③About 测试停在改名前的键与文案；④`check:quick` 按改动文件挑测试，灯数浮动是选择漂移而非随机失败。本轮未改动 `patches/` 与壳，不删除任何文件。
+- **发布形态（本轮核过）**：`--dev` 测试包 60,421,727 bytes；`--slim` 正式形态在 `.dev/slim-check/` 构建成功，**25,716,658 bytes（24.5 MiB）**，包内确认含 `client.js`、`cordis.patch.yml`、`src/native/film-mode.mjs`、`src/host/film-mode-store.mjs`、`src/studio/studio-controller/routes/film-mode.mjs`、`src/ui/film-mode-control.mjs`，不含 `.dev`，`package.json` 版本 0.28.0。
+- **集成级验证（本轮）**：`tests/work-mode.test.mjs` 新增一条真服务的用例——非项目会话注册了 `no996-work-mode` 上下文，文本随会话模式变化；`/film-mode` 注册在同一 agent 上下文，先报状态再切模式，切完提示词行同步变化；未知模式给可读回复而不是抛错。
+- **真浏览器验证（本轮）**：`.dev/react-probe/browser-film-mode.mjs` 用 Playwright + 本机 Edge 渲染真实控件，覆盖 jsdom 测不到的部分——Popover 开合、菜单整体落在视口内、Esc 关闭、点外面关闭、窄容器下只留图标（CSS 容器查询生效）、以及三种写回请求。**这是不装机能做到的最强界面证据**；DSH 槽位装载本身仍需装机验。
+- **装机步骤已写进验收手册**：`acceptance-0.28.md §0.1` 补了「备份 → 装本地 tgz → 完全退出重启 → 核对版本 → 回滚换目录」，并注明本地 tgz 只用于维护者自测、不是用户通道。
+- **正式形态核验（本轮）**：`.dev/slim-check/newbiecheng-dsh-no996-editor-0.28.0.tgz`（25,716,658 bytes）清点通过——无 `.dev`、无 `openfilm-offline-library`，含 `index.js` / `client.js` / `cordis.patch.yml` / `skills` / `locale` / `assets` / `brand` / 两个 `packages/no996-*` / 固定版壳 `vendor/official-shell/ui`（783 文件）/ `docs`，`package.json` 版本 0.28.0。把它装进**临时 profile**（`slim-verify`，验完已删）后 `--dump-config` 组合出 `no996-editor` 与 `preset-openfilm-video-editing`。**装的过程中 pnpm 报 `ERR_PNPM_IGNORED_BUILDS`（ffmpeg-static/protobufjs）并以 exit 1 结束，但包已落盘且能组合**——该现象与提示已写进验收手册 §0.1，避免把它当成装失败。
+- **提示词真的按模式发了（本轮锁住）**：常驻段 5,332 字符每轮都发；制作态手艺段 2,280 字符只在「这一轮看得到 no996_batch」时发，看不到时返回空串（实测 chat 模式 0 字符）。这条以前等于没生效——工具按模式裁剪是坏的，永远全发。新测试在 `tests/film-prompt-guardrails.test.mjs`。
+- **发布闸门现状**：`node scripts/run-release-check.mjs` 要求工作树干净，当前所有改动未提交（按仓库规矩不擅自提交），所以只能跑纯规则部分——版本/锁文件/CHANGELOG/状态页四条规则**全过**。发版前需要先提交，这一步交给维护者。
+- **构建产物核对（本轮）**：`client.js`（320,268 bytes）里确认内联了控件本体——`conversation.input.left` 注册、`.no996-fm-trigger` / `.no996-fm-menu` / `popover="auto"`、`aria-label`（以 `\u` 转义存放）、`installFilmModeStyle`。也就是说按钮不是「源码里有、包里没有」。同时把验收手册里两处过期说法改掉：§6.2 原文还写着「23 个工具仍常驻、本次没做裁剪」（§6.3/6.4 早已实施），§8 判分表的主包版本仍是 0.27.0。
+- **预设闸门加固（本轮）**：原来三处都直接读 `agent.session.header.agentPreset`。DSH 的会话头里有这个字段（`SessionHeader.agentPreset`，已在本机 app.asar 的类型声明里核实），但它是**创建时**写死的，而 DSH 另有 `agent-preset/selected` 事件——客户端自己读的是 `session.projections.faceOf('agentPreset')`。现在统一成 `presetOfAgent()`：**优先读投影，读不到回落到会话头**，三处入口（路由可见性、模式工具可见性、原生会话模式行注册）共用同一个谓词。新增测试锁住“投影优先 / 头回落 / 都没有就不是剪辑预设”。改完重新构建并重打两个包。
+- **全量测试与并发改动（本轮）**：`node --test tests/*.test.mjs` 跑出 **1185 项、1180 通过、0 失败**（5 项 skipped）。同时观察到工作树里 `vendor/official-shell/{manifest.json,patch.diff,source/...}` 与 `patches/series.json` 正在被改动、`patches:check` 现在报 **current (101 files)**（之前是 99 且 stale）——说明另一侧正在重放 0.5.5 壳与补丁。上一轮[清障清单](topics/0.28-prerelease-cleanup.md)里的第 1、2 条由那一侧修掉了；我这边的四个功能面（48 项测试）与两套界面检查仍然全绿。
+- **打包口径的提醒**：`--slim` / `--dev` 包内嵌 `vendor/official-shell/ui`，所以只要另一侧还在改壳，我这边打的包就会过时。最终那个「给别人测」的包必须在两边都停下后重打一次。
+- **一句会撒谎的文案（本轮修掉）**：按钮底部原来固定显示「本轮发送 N / 共 23 个剪辑工具」。这在**面板会话**是真的（23 个工具按模式裁剪），但在 **DSH 自己开的原生会话**里，除 `no996_mode` 之外的剪辑工具都还没注册（要绑影片项目），报 14/23 是在报它没有的东西。现在路由多回一个 `scope: 'panel' | 'native'`，原生会话改显示「剪辑工具随剪辑区项目启用」。路由读预设也统一到 `presetOfAgent()`。测试：路由 6 项（含新的 scope 断言）+ jsdom 断言原生会话不出现预算行。
+- **全量闸门（本轮）**：`npm run check` 走完 lint/status/login/shell:typecheck/全量测试/smoke/docs/brand/packages/templates/patches。中途发现 `gen-docs --check` 报 `docs/reference/{api-routes,modules}.md` 过期（另一侧新增了路由/模块），已 `npm run docs:gen` 重生成。**注意**：`npm run check | tail` 会把真实退出码换成 tail 的 0，别用管道判断这一关。
+- **全量闸门转绿（本轮）**：`npm run check`（带真实退出码）**EXIT=0** —— lint strict / status / login / shell:typecheck / **1188 项测试、1183 通过、0 失败（5 skipped）** / smoke:apply / docs / brand / packages / templates / **patches current (102 files)** 全过。之前两次红都发生在另一侧写文件的瞬间（`patch.diff` 101→102 的竞态），现在两边都停了，结果稳定。
+- **最终两个包（本轮重打）**：
+  - `.dev/dev-preview-newbiecheng-dsh-no996-editor-0.28.0.tgz` — 60,501,589 bytes — `sha256 1549fd55…44f6f`
+  - `.dev/slim-check/newbiecheng-dsh-no996-editor-0.28.0.tgz` — 25,795,397 bytes — `sha256 b1c17d73…26bb73`
+  两个包都确认含本轮文案改动（`剪辑工具随剪辑区项目启用` 以 `\u` 转义形式在 `client.js` 里）。
+- **现场事故：设置页 React #185（本轮修）**：报错 `Minified React error #185` = “Maximum update depth exceeded”。根因是我在合并设置页时给「剪辑台驻留」加了第二个 `useSyncExternalStore`，而 `getStudioBackground()` 每次调用都 `normalizeBackground(...)` 出一个**新对象**——React 用 `Object.is` 比对快照，永远不相等 → 每帧重渲染 → 死循环。存储为空时返回的是模块级 `transient`（稳定），所以只有**本机已经存过驻留策略**（`no996.studio.background` 有值）的人才会撞上，我的 jsdom 检查也因此漏掉了它。现在按存储原值缓存：同一个值永远返回同一个对象，值变了才换新对象；坏数据回落到 `transient` 同样稳定。新增回归测试（同一值两次同一引用、值变才换新、坏数据也稳定）。包已重打。
+- **UI 找回完成（0.5.5 上重建，全量闸门绿）**：
+  - fork：`NewbieCheng/openfilm` 分支 `no996-ui-0.5.5`（提交 `533b471`，132 条补丁）＋上游镜像 `upstream/v0.5.2`；`no996-ui-baseline` / tag `v0.5.2-no996.1` 作历史对照。
+  - 构建：干净 worktree `openfilm-shell-build` @ `bdc315a`，`build:ui` + `build:shell` 均通过；`build-official-shell.mjs` 打包 788 文件，替换 `vendor/official-shell` 后 `shell:bake` 补 `no996-theme.css`。
+  - 设计落地：上游外链清零（`openfilm.dev` / `github.com/openfilm` / `discussions` 各 0 处）、`whats-new` 回退上游、壳标题与品牌位用「不加班剪辑台」、社区入口移除、GitHub 指向 `NewbieCheng/openfilm`。
+  - 闸门：`npm run check` **EXIT=0**（1199 项、1194 通过、0 失败）；`patches:check` current（132）；壳测试 21 项全绿。
+  - 包：dev `60,615,654`（sha256 `f6d1c065…`）、slim `25,911,004`（sha256 `3459e701…`）。
+  - 验收口径变了：补丁不再显示为“新增”的行为（0.5.5 上游已具备），改为断言**随包壳产物**里确有该标记（`松手` / `no996-editing-request`）。
+- 未做（下一轮）：桌面 profile 装机与界面级真机验收；原生会话的其余 22 个剪辑工具仍要求会话绑定 OpenFilm 项目（`isProjectAgent`）——把「工作区 = 影片项目」自动绑定是独立改动。
+
+- **本轮修复（用户反馈）**：①启动诊断 `IFRAME_SILENT_TIMEOUT` 根因是宿主壳 0.5 main bundle 在模块初始化调用 `openfilmNative.zoomFactor()`，我们的 facade 缺这个函数 → 已补 `zoomFactor/zoomed` 并加启动契约测试；②外部设置页「性能」空白是我们的 TDZ 错误（`live` 在声明前使用），已修；③内核 0.5.5 下离线素材库被 `=== 0.5.2` 精确版本关掉（wordart/滤镜消失），改为 `0.5.x`；④「品牌与 Logo」按要求移入 **OpenFilm 上游设置页**（新增 BrandSection，131 补丁），插件设置页不再有该页签。
+- 检查：`npm run check` exit 0，**1151 项**；包 24.4 MiB；已装机（Done in 7.9s）。
+- **0.28 收尾（本轮）**：「品牌与 Logo」页签已从插件设置页移除（路由与 6 条测试保留，位置待定）；性能页新增驻留策略——常驻/按需/自动 + 折叠的高级阈值，写 `~/.dsh/no996-openfilm/studio-prefs.json`，面板按策略决定是否重建（7 条测试）；预设拆两段：常驻规则 5,332 字符、制作手艺 2,280 字符按 `no996_batch` 可见性动态发送，手艺同步进 openfilm-editing 技能。
+- 检查：`npm run check` exit 0，**1145 项**；装机 24.4 MiB（Done in 11.9s）。
+- 工具按模式暴露已实施：chat 发 8 个、design 14 个、produce 23 个（`src/studio/tool-exposure.mjs` + 6 条契约测试）。
+- 「品牌与 Logo」设置页签已上线（只读）：`/api/no996-openfilm/brand` + `src/ui/settings-section.mjs`；4 条路由测试锁住「只读/POST-only/只认本窗口」。
+- 最终检查：`npm run check` exit 0，**1135 项**；验收手册 §3 已加第 11 条。
+
+
+- `npm run check` **全绿（1125 项通过，0 失败）**；`patches:check` current（130 个补丁）；补丁语法扫描 0 问题。
+- 包体系：主包 **24.4 MiB**（原 66 MiB）；内核独立包 `@newbiecheng/openfilm-kernel@0.5.5` 已发布，官方源与国内镜像均可安装，9 套内置封面模板在内核内。
+- 已装机：plugin 0.27.0 + 内核 alias 0.5.5；profile 备份在 `.backup-0275-final`。
+- 本轮修好的真问题：Studio 版本契约表缺 0.5.5（缺了真机根本起不来）、编辑交接五件套、路由守卫 `projectOnRoute`、会话实时刷新、全页面拖拽、视觉权重离线保护。
+- 待办：工具瘦身（22 个常驻 → 核心 8 + 按需），预设按模式注入的基线测量。
+
 
 # 当前状态
 
@@ -62,7 +114,6 @@ rot-if: 源码版本、实装或发布证据变化
 - **子会话行为已验证**：`tests/native-child-session.test.mjs`（2 个）用 fake `subagents` 证明——发消息只走 `subagents.prompt`（childSessionId + queue），订阅用 subagent 地址，停止走 `subagents.interrupt` 且立即结算，全程不创建/不提示/不取消普通 Session；无 parent 的绑定被拒。存储层 5 个、原生服务 15 个全绿；全量测试仅 docs 产物过期，已重新生成。
 - **子会话已绑定到作品**：批次为每条作品算稳定的 `conversation`（`work-<workId>`），派完子会话后调 `bindChild`，Host 侧接到 `dsh-native-agent-service.bindChildSession`；绑定失败只打 `chatUnbound: true`，**已开始的影片不丢**。`binding()`／`action=open` 都会带回 `conversation`。批次相关测试 46 个全绿。
 - **左栏联通路径已查清（下一步照做）**：页面左栏由 `chat:navigation` 供给（`src/official/official-chat-rpc.mjs:76`，读 official chat store 的 `{sessions,last}`），选中对话靠页面侧 `conversations.open(projectId, conversation)`。所以不必改 OpenFilm 页面：绑定时往该 part 工程的聊天存储写一行 `{id: conversation, title: 作品名}` 并把 `last` 指向它，左栏就会列出并选中这条子对话。剩下一半是 `chat:load`／历史：子会话取历史要与 `follow` 一样用 subagent 地址（`sessionController.projections` 不能拿子 sessionId），否则列表有了但历史为空。
-- **实现规格已写进计划**：`docs/topics/0.27.0-studio-upgrade-plan.md` §7——联动的三条必同时成立的条件（对话行、part 工程对 `inspect` 可见、历史用 subagent 地址取）及验收步骤；任何一条不成立时只开作品、不谎称左栏已切。
 - **关键发现（阻塞点）**：`verifyOfficialProject` 要求 id 出现在 Studio `/api/projects`，而 part 工程被 `outerProject()` 排除在该列表外，所以对 part 工程调 `chat:navigation` 会直接 “Project unavailable”——**只写对话行没用，页面左栏根本不会为它加载**。两条出路已写进计划 §7.2.1：A（推荐，Host 对“自己造出的 part 工程”开白名单，不改 pin）与 B（左栏停在主工程，只切右侧影片）。
 - **方案 A 已落窄口径实现**：新增 `src/official/work-conversation.mjs`（`workConversationId` / `ensureWorkConversation` / `createChatProjectState`）。`createStudioBatchPort` 加 `onPart` 回传（控制器记入 `partProjects`），**只给 chat 路由**换成带 part 白名单的 `state`，`verifyOfficialProject` 与编辑会话/删除/归档的全局语义未动；`bindChild` 成功后写对话行并把 `last` 指向它。新测试 5 个、相关合计 41 个全绿。
 - **又一处隐形天花板已拧开**：除了 `inspect`，聊天存储自己的 `requireVerifiedProject` 也会拒 part 工程（`OFFICIAL_CHAT_UNVERIFIED`）。已只在 `openOfficialChatStore` 的验证器上开同一份 `partProjects` 白名单，其余全局语义未动。
@@ -87,7 +138,16 @@ rot-if: 源码版本、实装或发布证据变化
 - **设置页新增「性能」分栏**：`settings-section.mjs` 在「外观」后插入 `performance` 页，打开该页才取一次快照（不轮询、读不到就空着）；四行：进入耗时、页面重建（次数+原因）、导出耗时、常驻成本，`slow.*` 只落徽标不弹窗。13 个设置测试 + 3 个 perf 路由测试全绿。
 - **本机已装新版 0.27.0（2026-12-08 22:0x，第二批中间态）**：`remove` + `add` 重装，已核对包含——五模式与五语言文案、输入框 `n/总数` 进度胶囊与面板、公告写死+首次弹出、性能采集内核与 `/api/no996-openfilm/perf` 路由、设置页「性能」分栏、批量/剧本/子会话后端；vendor 壳中可 grep 到「批量制片」，`no996-theme.css` 在位。**需整应用重启**。
 - **仍未完成（重启后会看到缺口）**：设置六栏还差「品牌与 Logo」独立与账号置顶；公告两处手动入口；右侧文件面板；性能页暂无样本（未打点）。`settings-section.mjs` 在「外观」后插入 `performance` 页，打开该页才 `fetch /api/no996-openfilm/perf` 取一次快照（不轮询、读不到就空着不弹错）；四行：进入剪辑台（最近/中位数/最慢+样本）、页面重建（次数+原因分布）、导出耗时、常驻成本，`slow.*` 只落成徽标（偏慢/偏高），不弹窗。13 个设置测试 + 3 个 perf 路由测试全绿，客户端包已重建。
-- **全量检查通过**：`npm run check` 退出码 0（lint 505 文件 0 问题、测试全绿、模板/品牌/包体/文档/补丁 109 个全部一致），日志在 `.dev/check-0270.log`。这是打包安装前必须全绿的那道闸，现在已成立。
+- **0.27.2 全量检查通过**：`npm run check` 退出码 0（lint 505 文件 0 问题、测试全绿、模板/品牌/包体/文档/补丁 109 个一致），日志在 `.dev/check-0270.log`。
+- **0.27.5 进行中（内核 0.5.5）**：0.27.0 已提交推送（`b4593bb`）；三处 pin 已切 0.5.5（`bdc315ad73`）；`.dev/backup-0275` 为回滚集；新内核在 `.dev/upgrade-055`。补丁改用**逐文件三方合并**（base=v0.5.2、ours=我们的树、theirs=v0.5.5）：109 文件 = 53 干净合并 + 27 我们新增（原样复制）+ 29 冲突文件（70 个冲突块，28 保留我方/42 取上游）。合并脚本：`.dev/merge-replay.mjs`、`.dev/resolve-merge.mjs`、`.dev/syntax-scan.mjs`（用 checkout 自带 esbuild 一次性列出全部语法错）、`.dev/fix-merge*.mjs`。
+- **待补（0.5.5 重放遗漏，测试已编码契约）**：编辑交接子系统。0.5.2 的 `requestedForProject / requested / completedRequest / requestError / requestAttempt` 五件套（抑制上次会话与输入框、失败态与重试、`editingRouteProject` 校验，共约 80 行）未随 0.5.5 迁移；当前只有简化的事件监听。`tests/shell-live-refresh.test.mjs` 的「explicit handoff suppresses…」用例即为契约。补它时必须整块移植，不要改测试迁就。
+- **【阻塞】0.5.5 没有发布到 npm**：`npm view openfilm versions` 只到 **0.5.3**（发布于 2026-12-03，dist-tag latest=0.5.3）。0.5.4/0.5.5 只有 GitHub tag，没有 npm 包，所以 `npm install` 装不上 0.5.5，`tests/kernel-shell-match` 因「manifest 0.5.5 vs 本机安装 0.5.2」而失败（`npm run check` 因此 exit 1）。两条出路：**A** 改目标为 0.5.3（可安装，但没有 0.5.4 的 agent 提速与 0.5.5 的会话隔离）；**B** 自己构建并分发 0.5.5 内核（在 monorepo 里 `pnpm --filter openfilm build` + `pnpm pack`，把 tgz 放进我们包内 `vendor/kernel/`，package.json 用 `file:vendor/kernel/openfilm-0.5.5.tgz`）。B 能拿到真正的性能/修复收益，但要额外验证 pnpm 对 file: 依赖的处理与打包体积。
+- **封面模板已修（内核侧）但有一个关键的交付问题**：从 `v0.4.0` 恢复了 9 套内置封面模板（`bold-left/labels/cinema/magazine/news/vlog/versus/knowledge/poster`，`library/covers/**`），并把 `plugins/film/server/covers.mjs` 的 `coverLooks()` 改成把内置 items 并入并按 id 去重；`plugins/film/server/covers.test.mjs` 断言同步为“内置模板必须在、且不重复”，6 个封面测试全绿（含“一帧 + 一个模板”渲染）。**问题**：`vendor/official-shell/source` 只有 `apps/`，内核 server（`plugins/film`）来自 npm 包 `openfilm`，所以这次 server 改动**不会随包发出**。两条交付路径待选：①装机后由插件在 Host 启动时对 `node_modules/openfilm/plugins/film/server/covers.mjs` 做**带版本守卫的幂等补丁**（要写测试与回滚）；②不动内核，改在**我们的 UI**里做兜底：`/api/no996-openfilm/cover-looks` 提供模板列表与文件，`CoverDesigner` 在服务端返回空时用我们的列表（需要 9 套模板随插件包分发，先量体积）。
+- **封面模板为空的根因已查明（不是合并事故）**：0.5.x 的封面模板来自 **社区素材包**。`plugins/film/server/covers.mjs` 的 `coverLooks()` 只收 `libraryIndex().items` 里 `kind==='cover'` 并且 `libraryAdded()` 命中（即用户从社区「添加」过的包）的条目；而内置清单 `packages/openfilm/library/covers/covers.json` 只有 3 个分组名（frame/design/…）、**items 为 0**，`library/index.json` 也 0 个 cover 项。我们的固定版按边界禁用了社区入口，所以列表必然为空——0.4.x 有模板是因为当时模板随包内置，0.5.x 改成了社区供给。**修复方向**：自备一套内置封面模板（`library/covers/<id>/files/*.html` + `covers.json` 的 items），或改 `coverLooks()` 把随包内置目录直接并入 items（不联网、不破边界）。
+- **P4/P5/P6 完成（0.5.5 已就位）**：CLI 改名全仓完成（`openfilm film look|film render|media get`，`src` 内旧名 0 处）；`scripts/build-official-shell.mjs` 的 `COMMIT`/`VERSION` 同步到 0.5.5；`build-official-shell` 生成 `.dev/os-055`（788 文件）→ 换入 `vendor/official-shell` → `shell:bake` 成功（`no996-theme.css` 在位）→ dist 可 grep「批量制片」；重生成 `patch.diff`（990,028 字节）、`patches:split` 写出 109 个补丁、`patches:check` 通过；`upstream:status` = **problems none**（0.5.5 @ bdc315a，109 files）。
+- **下一步 P7/P8**：设置「品牌与 Logo」独立页签 + 账号置顶；封面模板为空定位与修复；然后 `npm run check` → `build` → `shell:bake` → `pack --slim` → remove/add 装 desktop profile。
+- **P3 完成（内核 0.5.5 重建成功）**：`.dev/upgrade-055` 上 `pnpm --filter @openfilm/desktop build:shell` → **✓ built in 42.23s**；`apps/desktop/shell/dist/assets/main-*.js` 中可 grep 到「批量制片」「制片进度」，说明我们的产品功能随新内核一起进了包。补丁重放结论：109 文件 = 53 干净合并 + 27 我们新增（复制）+ 29 冲突（70 块；28 保留我方 / 42 取上游）；语法错从 104 修到 **0**（`.dev/syntax-scan.mjs`）。两个结构性让步：`App.tsx` 取上游后只重贴两个胶囊（`WorkModePill`/`BatchProgressPill`）；`ProjectFrame.tsx` 的七个冲突块全部取上游（其重构了布局块），我们的 `livePreview` 标志随之退场——都记入差异表。
+- **下一步 P4/P5/P6**：全仓把 `openfilm film look|render|get` 改成 `openfilm film look|film render|media get`；`node scripts/build-official-shell.mjs .dev/upgrade-055 --output .dev/os-055` 换入 vendor 并 `npm run shell:bake`；再 `git add -A && git diff --cached > patch.diff`、`patches:split`、`patches:check`（`PATCHED` 表与 `manifest.patch.files` 需同步登记新改文件）。
 - **公告替换后有两处旧断言跟着改**：`tests/shell-source-migrations.test.mjs` 原先断言的是旧公告文案（0.24.0/英文条目），已改为断言「批量制片模式：」等新条目——壳里仍必须打得到公告内容（9 个测试全绿）。
 - **性能路由已注册**：`/api/no996-openfilm/perf`（只读 `snapshot`）与 batch 路由并列，控制器里已 `createPerfMetrics()`；但**尚无打点调用**，快照目前是空序列——下一步决定计时放客户端（需要写入口）还是 Host 计时，再补 `recordEnter/recordRebuild/recordExport`。
 - **导出计时的归属已定**：导出在 OpenFilm 内核里跑，Host 只做代理，**无法可靠测到真实完成时刻**（代理层看到的是分片请求）。所以 `export` 样本应由页面在导出 Promise 收尾处上报，而不是 Host 猜；这需要再加一处上游补丁。**不要**在代理层用“最后一个分片”冒充完成时间。
@@ -113,3 +173,17 @@ rot-if: 源码版本、实装或发布证据变化
 - **0.26.4**：下载带账号令牌、401 提示登录，已 `npm publish`，仍在 npm 审核队列（registry `latest` 仍为 0.25.6）。
 - **生产**：213 套模板全部免费、下载需登录并按账号限次（30/小时、200/天）；213 张封面重做；门户 `/video-templates` 改为瀑布流比例卡片。
 - 验收命令、证据与回滚路径：[NO996-Motion-213-验收与回滚](../NO996-Motion-213-验收与回滚.md)。
+
+## 0.28.0 · 0.5.5 内核上的界面定制逐项还原（2026-12-09）
+
+- **背景**：0.5.5 内核重放 0.27 定制时，34 个文件被拒、若干文件被 0.5.2 副本覆盖；抢救阶段又把 6 个文件回退成上游版，导致界面定制大面积丢失（社区入口、文案、模板面板、语音、工作模式胶囊、恢复层等）。
+- **做法**：以 `.dev/upgrade-055`（0.5.5 原版 + 逐项重放）为唯一源，`vendor/official-shell/patch.diff` 由 `git diff HEAD` 生成（103 个补丁），壳由 `.dev/rebuild-shell.sh` 重建；禁止手改 `vendor/official-shell/ui`。
+- **已还原并带断言**：① 内嵌默认收起项目树（`embedded-sidebar`）；② 社区入口移除；③ 文案 937 处 `OpenFilm→不加班剪辑台`、版本/更新日志/仓库地址整块删除；④ 顶栏单一设置 + 「另存为本地模板」移入项目菜单；⑤ 语音输入全链路（按钮/波形/提示/`appendDictation`，主框架录音 + 回退）+ 三格输入区（工具行 / 编辑区 / 模型与素材行）；⑥ 新建项目模板面板（`TemplateStartDialog`）；⑦ 选模型/档位不发消息即生效（`setPref(scope)` → `applyLiveSessionOption`）；⑧ 品牌页永不为空 + 代理直答 `/api/no996-openfilm/brand`；⑨ 503 海报改 info 并延后重试 3 次、HTTP 诊断带 `detail.path`。
+- **质量**：`shell:typecheck` 0 未定义标识符；`npm run check` 1190 通过 / 0 失败；`App.tsx` 改为从原版确定性重放（2088 行，`tsc` 0 错）。
+- **本机安装**：`pack-tgz --slim` → **0.28.0** 已装入 `desktop` profile。注意两件事：`node_modules/@newbiecheng/dsh-no996-editor` 是真实目录，**同版本重装必须先删目录**（否则 pnpm 秒回 Done 但内容不变）；`dsh-subagent-codex@0.2.2-rc.3` 与 DSH 0.2.2-rc.5 不兼容，`plugin remove` 会被它拦住（未擅自给豁免）。**需整应用重启**。
+
+### 0.28.0 · 启动自检（2026-12-09 晚）
+
+- 新增 `npm run shell:boot`（`.dev/shell-boot-check.mjs`，开发用不进包）：用 playwright 真实浏览器加载**构建后的壳**，注入最小 `openfilmNative` 桩，断言 `#root` 真的挂载且没有 `ReferenceError / is not a function / Cannot read propert` 这类会白屏的崩溃。
+- 当前结果：**壳挂载成功**（首屏为登录门：不加班 AI 剪辑 / 今日考勤 / 登录并继续剪辑），无致命错误。这条补上了「tsc 过了但运行时 undefined 白屏」的缺口——正是 0.5.5 重放期间 `Ee.zoomFactor` 那类问题的检测手段。
+- 另加 `tests/app-structure.test.mjs`：断言 App.tsx 的组件与各处定制**各只出现一次**（防脚本重复插入导致 3496 行那种破坏）。

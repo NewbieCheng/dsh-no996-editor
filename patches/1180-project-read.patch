@@ -1,0 +1,61 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/project-read.ts b/packages/openfilm/studio/ui/src/shell/project-read.ts
+index 94d4117..0933b3b 100644
+--- a/packages/openfilm/studio/ui/src/shell/project-read.ts
++++ b/packages/openfilm/studio/ui/src/shell/project-read.ts
+@@ -40,6 +40,7 @@ export function useProjectRead(projectId: string, navigation: { current: { front
+   const [firstRead, setFirstRead] = React.useState<ProjectRead | null>(null);
+   /* snapshots taken from elsewhere (adoptFilm): a first read answered after one of them is of an older film */
+   const filmReads = React.useRef(0);
++  const filesReady = React.useRef<string | null>(null);
+ 
+   /** List the project's files again. */
+   const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);
+@@ -56,10 +57,17 @@ export function useProjectRead(projectId: string, navigation: { current: { front
+   /** The project read again after it failed: the loading screen until it is. */
+   const readAgain = React.useCallback(() => { setFailure(null); setStuck(false); setSlow(false); setAttempt((n) => n + 1); }, []);
+ 
+-  /* ── the project, its film and its files ── */
++  const [readAttempt, retryProjectRead] = React.useReducer(n => n + 1, 0);
++  /* Only retry the read, never the opening/registration side effect. */
+   React.useEffect(() => {
+     let live = true;
++    const cancelled = new AbortController();
++    const deadline = new AbortController();
++    const timeout = setTimeout(() => deadline.abort(new DOMException('Project read timed out', 'TimeoutError')), 8000);
++    const signal = AbortSignal.any([cancelled.signal, deadline.signal]);
+     const first = filmReads.current;
++    /* a project the list no longer has (deleted meanwhile, a tab of it opened again): gone, so this page leaves it */
++    api.read(projectId, AbortSignal.timeout(8000)).then((l) => {
+     const leaveIfShown = () => {
+       const { front, projectsOpen } = navigation.current;
+       if (front) leaveProject(projectsOpen ? '/projects' : '/');
+@@ -70,6 +78,9 @@ export function useProjectRead(projectId: string, navigation: { current: { front
+       setLoaded(l); setFirstRead(l); setSlow(false);
+     }, (e: Error) => {
+       if (!live || first !== filmReads.current) return;
++      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) leaveProject(); else setFailure(e.message);
++    });
++    void api.opened(projectId).catch(() => {});
+       /* not answered yet: asked again, waiting longer (READ_WAITS); not reached (Studio starting again): after a moment */
+       if (unanswered(e) && i + 1 < READ_WAITS.length) {
+         setSlow(true);
+@@ -85,12 +96,18 @@ export function useProjectRead(projectId: string, navigation: { current: { front
+     void read(0);
+     void api.opened(projectId).catch(() => {});
+     void listFiles();
++    return () => { filesReady.current = null; };
++  }, [loadedProjectId, projectId, listFiles]);
++
++  /* ── opening notification and folder events: one subscription per project ── */
++  React.useEffect(() => {
++    void api.opened(projectId).catch(() => {});
+     const stop = projectEvents(projectId, (event) => {
+       /* deleted (here, in another tab, by an agent), or its folder gone: this page leaves it (with tabs, its tab closes) */
+       if (event.type === 'gone') { leaveIfShown(); return; }
+       /* renamed from another tab, or the projects list */
+       if (event.type === 'project') { setLoaded((l) => (l ? { ...l, project: event.project } : l)); return; }
+-      if (event.type !== 'files') return;
++      if (event.type !== 'files' || filesReady.current !== projectId) return;
+       void listFiles();
+       /* a page's picture depends on the files it loads (its styles, code, pictures): its thumbnails are asked again
+          (the server answers an unchanged one in a word) */

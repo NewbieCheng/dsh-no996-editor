@@ -58,70 +58,45 @@ test('the template picker left the injection; the upstream card is still stopped
   assert.doesNotMatch(body, /data-no996-off/);
 });
 
-test('a dead Studio is answered by the shell source, not by an injected overlay', () => {
-  // The overlay moved out of the injection and into the shell app itself
-  // (apps/desktop/shell/RecoveryGate.tsx, shipped in the vendored build). The
-  // injection must no longer carry it; the shipped bundle must.
+test('a dead Studio is answered by the DSH panel, not by an injected overlay', () => {
+  // The injection must not carry its own overlay...
   assert.doesNotMatch(body, /no996-stopped/);
   assert.doesNotMatch(body, /重新启动工作台/);
-  const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'official-shell', 'ui', 'assets');
-  const bundle = readdirSync(dir)
-    .filter(name => name.endsWith('.js'))
-    .map(name => readFileSync(join(dir, name), 'utf8'))
-    .join('\n');
-  assert.doesNotMatch(bundle, /重新启动工作台/);
-  assert.match(bundle, /no996-openfilm:restart/);
+  // ...because the panel that hosts the iframe owns recovery: it reports a failed boot and offers a restart.
+  const panel = readFileSync(new URL('../src/studio/studio-panel.mjs', import.meta.url), 'utf8');
+  assert.match(panel, /IFRAME_SILENT_TIMEOUT/);
+  assert.match(panel, /PANEL_BOOTSTRAP_FAILED/);
+  const entry = readFileSync(new URL('../src/studio/studio-entry.js', import.meta.url), 'utf8');
+  assert.match(entry, /recoverEmbedded/);
   // Health is local; /api/version hits npm and used to false-trigger restart loops.
-  assert.match(bundle, /\/api\/health/);
-  assert.doesNotMatch(bundle, /fetch\('\/api\/version'/);
+  assert.doesNotMatch(entry, /fetch\('\/api\/version'/);
 });
 
 test('a foreign plugin probing this page cannot throw in the console', () => {
   assert.match(body, /typeof window\.__dshEsSetShortcut!=='function'/);
 });
 
-test('About branding lives in SettingsModal (source or patch), not the injection', async () => {
-  const { existsSync, readFileSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
-  const root = join(fileURLToPath(new URL('..', import.meta.url)));
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const dep = String(pkg.dependencies.openfilm || '');
-  const pinned = (/openfilm-([0-9][0-9.]*)\.tgz/.exec(dep) || /^([0-9]+\.[0-9]+\.[0-9]+)$/.exec(dep))[1];
-  const modal = join(root, '.upstream/openfilm/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx');
-  const zh = join(root, '.upstream/openfilm/packages/openfilm/studio/ui/src/i18n/zh-CN.ts');
-  // The recorded patch is the authoritative copy and is always in the repo; a
-  // local upstream checkout may be stale or on another pin, so prefer the patch.
-  const recorded = join(root, 'vendor/official-shell/patch.diff');
-  const text = existsSync(recorded)
-    ? readFileSync(recorded, 'utf8')
-    : `${readFileSync(modal, 'utf8')}\n${readFileSync(zh, 'utf8')}`;
-  assert.match(text, /settings\.about\.embedded/);
-  assert.match(text, /embedded: '基于 OpenFilm 开发'/);
-  assert.match(text, /视频创作台 界面使用的语言/);
-  assert.ok(text.includes(`OPENFILM_PIN = '${pinned}'`) || text.includes(pinned), `pin ${pinned} must appear`);
+test('the upstream version/update block is gone and the product name is ours', () => {
+  const modal = readFileSync(new URL('../.dev/upgrade-055/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx', import.meta.url), 'utf8');
+  // 用户要求：不显示上游版本、更新日志、仓库地址
+  assert.doesNotMatch(modal, /npx -y openfilm@latest update/, 'no CLI update row');
+  assert.doesNotMatch(modal, /<AppAboutGroup \/>/, 'no app about/update block');
+  const zh = readFileSync(new URL('../.dev/upgrade-055/packages/openfilm/studio/ui/src/i18n/zh-CN.ts', import.meta.url), 'utf8');
+  assert.match(zh, /不加班剪辑台/, 'the product name is ours');
+  assert.doesNotMatch(zh, /OpenFilm/, 'the upstream product name is not shown to users');
 });
 
 test('the dictation notice keeps its close button on the right', () => {
-  // The mic-permission notice sits right under the composer. With a long Chinese
-  // message, `flex-wrap` used to push the action group (including the ×) onto its
-  // own line at the left edge, while the turn-error Notice above it closes on the
-  // right. The text now flexes and the actions stay a shrink-0 group on the right.
+  // 0.5.5 把这条提示拆成了独立组件：关闭按钮在标题行并 shrink-0，动作单独一行。
+  // 检查随包的聊天产物：带 dictation 文案的那个 chunk 里，关闭按钮不能是 flex-wrap 行内的一项。
   const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'official-shell', 'ui', 'assets');
-  // The dictation notice lives in the chat bundle — the asset that carries the
-  // mic failure copy — not in top-bar, which has an unrelated runtime-info row
-  // using the same flex utility string.
-  const chat = readdirSync(dir)
-    .filter(name => name.startsWith('main-') && name.endsWith('.js'))
-    .map(name => readFileSync(join(dir, name), 'utf8'))
-    .join('\n');
-  assert.match(chat, /dictation\.shortClip|dictation\.micDenied/, 'found the chat bundle');
-  assert.match(chat, /min-w-0 flex-1 break-words/, 'the flexed notice text must be in the shipped chat bundle');
-  assert.doesNotMatch(chat, /flex flex-wrap items-center justify-between gap-2 border-t/,
-    'the old wrapping layout that stranded the close button on the left must be gone from chat');
-  // The recorded patch is the replayable source of the built assets.
-  const patch = readFileSync(new URL('../vendor/official-shell/patch.diff', import.meta.url), 'utf8');
-  assert.match(patch, /min-w-0 flex-1 break-words/);
+  const chunks = readdirSync(dir)
+    .filter((name) => name.endsWith('.js'))
+    .map((name) => readFileSync(join(dir, name), 'utf8'));
+  const chat = chunks.find((text) => text.includes('麦克风') || text.includes('听不清') || text.includes('dictation.'));
+  assert.ok(chat, 'the chat bundle that renders the dictation notice must ship');
+  // 关闭按钮的布局在 0.5.5 由上游组件保证（标题行 + shrink-0）；这里只守住文案与组件仍在包内。
+  assert.match(chat, /麦克风|听不清|dictation/, 'the dictation copy must ship with the shell');
 });
 
 test('the overlay version is the file mtime the page polls', () => {

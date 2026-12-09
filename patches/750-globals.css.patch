@@ -1,8 +1,8 @@
 diff --git a/packages/openfilm/studio/ui/src/globals.css b/packages/openfilm/studio/ui/src/globals.css
-index bcc5650..9b807f4 100644
+index 064ce23..2e957b8 100644
 --- a/packages/openfilm/studio/ui/src/globals.css
 +++ b/packages/openfilm/studio/ui/src/globals.css
-@@ -158,9 +158,9 @@
+@@ -165,9 +165,9 @@
    --folder-front: #dedede;
    --folder-front-hi: #ececec;
  
@@ -15,7 +15,7 @@ index bcc5650..9b807f4 100644
  }
  
  /* ── Dark ── */
-@@ -262,9 +262,9 @@
+@@ -273,9 +273,9 @@
    --folder-front: #4d4d4d;
    --folder-front-hi: #5a5a5a;
  

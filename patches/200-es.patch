@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
-index da0ac5e..9bf3b4f 100644
+index 630bd75..ad67edd 100644
 --- a/apps/desktop/chat/src/i18n/locales/es.ts
 +++ b/apps/desktop/chat/src/i18n/locales/es.ts
 @@ -58,6 +58,7 @@ export const es: Words = {
@@ -18,7 +18,7 @@ index da0ac5e..9bf3b4f 100644
      command: {
        run: 'Ejecutó un comando',
      },
-@@ -330,12 +332,39 @@ export const es: Words = {
+@@ -338,12 +340,39 @@ export const es: Words = {
      unarchive: 'Desarchivar',
      unpin: 'Dejar de fijar',
    },

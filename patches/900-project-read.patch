@@ -1,0 +1,12 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/project-read.ts b/packages/openfilm/studio/ui/src/shell/project-read.ts
+index 94d4117..982ee55 100644
+--- a/packages/openfilm/studio/ui/src/shell/project-read.ts
++++ b/packages/openfilm/studio/ui/src/shell/project-read.ts
+@@ -40,6 +40,7 @@ export function useProjectRead(projectId: string, navigation: { current: { front
+   const [firstRead, setFirstRead] = React.useState<ProjectRead | null>(null);
+   /* snapshots taken from elsewhere (adoptFilm): a first read answered after one of them is of an older film */
+   const filmReads = React.useRef(0);
++  const filesReady = React.useRef<string | null>(null);
+ 
+   /** List the project's files again. */
+   const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);

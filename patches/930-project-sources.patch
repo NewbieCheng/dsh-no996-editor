@@ -1,10 +1,10 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/project-sources.ts b/packages/openfilm/studio/ui/src/lib/project-sources.ts
-index fefa2d7..ab73cd3 100644
+index 9646564..8695884 100644
 --- a/packages/openfilm/studio/ui/src/lib/project-sources.ts
 +++ b/packages/openfilm/studio/ui/src/lib/project-sources.ts
-@@ -216,12 +216,24 @@ export interface SkillVersions {
- /** One that updated by itself: to which version, what changed, when. */
- export interface SelfUpdate { uid: string; version: string; notes?: string; at: string }
+@@ -275,12 +275,24 @@ export interface SkillVersions {
+ /** One that updated by itself: to which version, what changed, when; `replaced`: it took the place of this one, retired. */
+ export interface SelfUpdate { uid: string; version: string; notes?: string; at: string; replaced?: { uid: string; version: string | null } }
  
 +function checkedFetchJob(job: FetchJob | undefined, expectedId?: string): FetchJob {
 +  if (typeof job?.id !== 'string' || !job.id || (expectedId && job.id !== expectedId)
@@ -30,4 +30,4 @@ index fefa2d7..ab73cd3 100644
 +  fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`, 'GET', undefined, 5_000).then((r) => checkedFetchJob(r.job, id)),
    cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
    news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
-   examples: () => call<{ examples: Example[] }>('examples').then((r) => (seen.examples = r.examples), () => seen.examples ?? []),
+   /** the films the Community lists, with those read past what its index carries (lib/community-feed) */

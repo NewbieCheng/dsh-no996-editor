@@ -1,0 +1,59 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
+index 0929275..ad364b7 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx
+@@ -23,6 +23,7 @@ import { api, ApiError, LIBRARY_EVENT, type Project } from '@/api';
+ import { recycleRefusalOf, recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
+ import { useT } from '@/i18n';
+ import { folderApi, folderCounts, folderTrail, newProjectIn, type ProjectFolder } from '@/lib/project-folders';
++import { TemplateStartDialog } from './TemplateStartDialog';
+ import { stillThere } from '@/lib/project-delete';
+ import { renameProjectError } from '@/lib/rename-error';
+ import { studioHost } from '@/lib/host';
+@@ -532,12 +533,45 @@ export function ProjectsPopover({
+   const framed = (node: React.ReactNode) => !embedded ? node : (
+     <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
+   );
++  const [templateFolder, setTemplateFolder] = React.useState<string | null | undefined>();
++  /* no996: 新建项目先选模板（内置模板 / 自定义导入 / 模板市场），再落到文件夹 */
++  const startProject = (folderId: string | null) => {
++    if (studioHost?.no996) { setTemplateFolder(folderId); return; }
++    void newProject(folderId);
++  };
+   const ways: ProjectStartWays = {
+-    busy: busy !== null, onNew: () => void newProject(null), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
++    busy: busy !== null, onNew: () => startProject(null), onFolder: () => void openFolder(), onGitHub: () => setGithub({}),
+   };
+ 
+   const content = (
+     <>
++      {open && templateFolder !== undefined ? <TemplateStartDialog
++        onClose={() => setTemplateFolder(undefined)}
++        onOpenFolder={() => void openFolder()}
++        onOpenPath={async (path) => { await openPicked(path, true); }}
++        onDuplicate={async (id) => {
++          const found = lib.projects.find((entry) => entry.id === id);
++          if (found) await duplicateProject(found);
++          return id;
++        }}
++        existingProjects={lib.projects.map(({ id, name }) => ({ id, name }))}
++        onOpenExisting={async (id) => {
++          const found = lib.projects.find((entry) => entry.id === id);
++          if (found) await openListed(found);
++        }}
++        onCreated={(id) => {
++          if (templateFolder) {
++            setBusy('creating');
++            void folderApi.move(id, templateFolder).catch(() => {
++              lib.flash(document.documentElement.lang.startsWith('zh')
++                ? '项目已创建，但未能移入所选文件夹。'
++                : 'Project created, but could not be moved into the selected folder.');
++            }).finally(() => go(id, 'creating'));
++            return;
++          }
++          go(id, 'creating');
++        }}
++      /> : null}
+       {!embedded && <div className="fixed inset-0 z-[10040] bg-[var(--dialog-shade)]" onMouseDown={close} />}
+       <div
+         role={embedded ? 'region' : 'dialog'}

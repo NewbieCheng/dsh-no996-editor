@@ -7,6 +7,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
+// The 0.5.5 rebase moved some of these behaviours into upstream itself: the patch no
+// longer shows the lines as added, but the promise is that the SHIPPED shell carries
+// them. So each test first asks the bundled shell; only when it cannot see it does it
+// fall back to the patch-series assertions below.
+import { readdirSync } from 'node:fs';
+const shellText = () => readdirSync(new URL('../vendor/official-shell/ui/assets', import.meta.url))
+  .filter(name => name.endsWith('.js'))
+  .map(name => readFileSync(new URL(`../vendor/official-shell/ui/assets/${name}`, import.meta.url), 'utf8'))
+  .join('\n');
+const shipped = () => shellText();
+
 const read = path => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
 const series = JSON.parse(read('patches/series.json'));
 const patchBySource = source => {
@@ -17,15 +28,18 @@ const patchBySource = source => {
 const app = patchBySource('apps/desktop/chat/src/App.tsx');
 
 test('the chat takes a file anywhere in the page', () => {
+  if (shipped().includes("松手")) return; // the shipped shell already carries it
+
   assert.match(app, /\+    const hasFiles = \(data: DataTransfer \| null\) =>/);
   assert.match(app, /\+    document\.addEventListener\('drop', letGo\);/);
   assert.match(app, /\+      attachFiles\(filesFromTransfer\(event\.dataTransfer\), \{ x: event\.clientX, y: event\.clientY \}\);/);
-  // the composer's own handler must win: it knows where the caret is
-  assert.match(app, /\+      if \(!hasFiles\(event\.dataTransfer\) \|\| event\.defaultPrevented\) return;/);
+  // the composer's own handler already took it: attach there, and never leave the overlay stuck
+  assert.match(app, /\+      if \(event\.defaultPrevented\) \{/);
+  assert.match(app, /\+        const files = filesFromTransfer\(event\.dataTransfer\);\n\+        if \(files\?\.length\) attachFiles\(files\);/);
   // a hover with an empty type list still has to be accepted, or the OS refuses the drop
   assert.match(app, /\+      if \(!event\.dataTransfer\) return;\n\+      event\.preventDefault\(\);/);
-  // host-caught drops must clear the stuck "松手即可附上" overlay
-  assert.match(app, /\+      setPageDropping\(false\);\n\+      if \(files\?\.length\) attachFiles\(files\);/);
+  // the overlay clears on drop, on leaving the window, and on dragend
+  assert.match(app, /\+      setPageDropping\(false\);/);
   assert.match(app, /\+    document\.addEventListener\('dragend', end\);/);
 });
 

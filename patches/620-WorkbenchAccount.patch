@@ -1,9 +1,9 @@
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..4455c8d
+index 0000000..03f2a4a
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,847 @@
+@@ -0,0 +1,852 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -351,22 +351,27 @@ index 0000000..4455c8d
 +  }, [isFormal]);
 +
 +  React.useEffect(() => {
-+    refreshStatus();
-+    const timer = window.setInterval(refreshStatus, 15_000);
-+    const onAuth = () => {
++    const visible = () => document.visibilityState !== 'hidden' && (window as Window & { __no996SurfaceVisible?: boolean }).__no996SurfaceVisible !== false;
++    let timer: number | undefined;
++    const sync = () => {
++      window.clearInterval(timer);
++      timer = undefined;
++      if (!visible()) return;
 +      refreshStatus();
 +      if (open) void refreshOverview();
++      timer = window.setInterval(() => { if (visible()) refreshStatus(); }, 15_000);
 +    };
-+    const onFocus = () => {
-+      refreshStatus();
-+      if (open) void refreshOverview();
-+    };
-+    window.addEventListener('no996-auth-changed', onAuth);
-+    window.addEventListener('focus', onFocus);
++    sync();
++    window.addEventListener('no996-auth-changed', sync);
++    window.addEventListener('no996:surface-visible', sync);
++    window.addEventListener('focus', sync);
++    document.addEventListener('visibilitychange', sync);
 +    return () => {
 +      window.clearInterval(timer);
-+      window.removeEventListener('no996-auth-changed', onAuth);
-+      window.removeEventListener('focus', onFocus);
++      window.removeEventListener('no996-auth-changed', sync);
++      window.removeEventListener('no996:surface-visible', sync);
++      window.removeEventListener('focus', sync);
++      document.removeEventListener('visibilitychange', sync);
 +    };
 +  }, [open, refreshOverview, refreshStatus]);
 +
@@ -448,12 +453,12 @@ index 0000000..4455c8d
 +          type="button"
 +          aria-haspopup="dialog"
 +          aria-expanded={open}
-+          aria-label={`${language === 'zh-CN' ? '我的工作台' : 'My workbench'} · ${name}`}
++          aria-label={`${language === 'zh-CN' ? '创作账号' : 'Creator account'} · ${name}`}
 +          title={typeof available === 'number' ? fill(t('workbench.accountPointsTitle'), { name, points: formatPoints(available, language) }) : name}
 +          onClick={() => setOpen(true)}
 +          className="flex h-[26px] max-w-[11rem] min-w-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-field)] px-2 text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
 +        >
-+          <span className="min-w-0 truncate">{language === 'zh-CN' ? '我的工作台' : 'My workbench'}</span>
++          <span className="min-w-0 truncate">{language === 'zh-CN' ? '创作账号' : 'Creator account'}</span>
 +          {typeof available === 'number' ? (
 +            <span className="shrink-0 tabular-nums text-[11px] text-[var(--text-muted)]">{formatPoints(available)}</span>
 +          ) : null}

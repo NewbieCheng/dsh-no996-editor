@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index c15006b..6532b70 100644
+index 510ddb8..360d75d 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -226,7 +226,7 @@ index c15006b..6532b70 100644
 +      };
 +      sessions.set(sessionKey, session);
 +      const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
-+      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size > 0) {
++      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
 +        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
 +      }
 +      const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
@@ -283,7 +283,7 @@ index c15006b..6532b70 100644
    );
  }
  
-+export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
++export type WorkMode = 'auto' | 'chat' | 'design' | 'batch' | 'produce';
 +export type WorkPhase = 'chat' | 'design' | 'produce';
 +export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
 +
@@ -401,3 +401,12 @@ index c15006b..6532b70 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
+@@ -713,7 +1017,7 @@ function listen(): void {
+     }
+     if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
+       const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
+-      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
++      if (typeof used === 'number' && typeof size === 'number' && size >= 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
+       /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
+       const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
+       if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);

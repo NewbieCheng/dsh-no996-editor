@@ -1,0 +1,16 @@
+diff --git a/plugins/film/server/covers.test.mjs b/plugins/film/server/covers.test.mjs
+index 6c332e2..5eccb38 100644
+--- a/plugins/film/server/covers.test.mjs
++++ b/plugins/film/server/covers.test.mjs
+@@ -33,7 +33,10 @@ const probe = (/** @type {string} */ file) => execFileSync('ffprobe', ['-v', 'er
+ 
+ test('the looks a cover can take: each a page of the library with its words and colors to change', async () => {
+   const { groups, items, categories } = await coverLooks();
+-  assert.deepEqual(items.map((l) => l.id), ['bold-left', 'labels', 'poster']);
++  const ids = items.map((l) => l.id);
++  // 不加班：随包内置的封面模板（0.4.x 起就有的那批），社区禁用时它们就是全部可选模板。
++  assert.ok(ids.includes('bold-left') && ids.includes('cinema') && ids.includes('knowledge'), 'built-in looks ship with the app');
++  assert.equal(new Set(ids).size, ids.length, 'no look appears twice');
+   assert.ok(groups.length >= 2 && categories.length >= 6);
+   for (const look of items) {
+     assert.ok(look.name.en && look.name['zh-CN'] && look.name.ja && look.name.ko && look.name.es, `${look.id}: five languages`);

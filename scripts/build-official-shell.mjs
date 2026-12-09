@@ -6,8 +6,8 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFil
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const COMMIT = '8ab695b07a836925ce950fb658fde206bcc16388';
-const VERSION = '0.5.2';
+const COMMIT = 'bdc315ad735027393164dd473439387202317dab';
+const VERSION = '0.5.5';
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 const usage = 'Usage: node scripts/build-official-shell.mjs <openfilm-checkout> [--output <new-directory>]';
 
@@ -33,6 +33,30 @@ function main() {
   // Only explicitly reviewed changes are accepted; patch.diff records those
   // inputs alongside the build so the fork remains reviewable and replayable.
   const PATCHED = [
+    "packages/openfilm/studio/ui/src/components/library/FilmReadmeEditor.tsx",
+    "packages/openfilm/studio/ui/src/components/library/MyWorks.tsx",
+    "packages/openfilm/studio/ui/src/components/library/CreatorStudio.tsx",
+    "packages/openfilm/studio/ui/src/components/library/CommunityHome.tsx",
+    "packages/openfilm/studio/ui/src/lib/work-links.ts",
+    "packages/openfilm/studio/ui/src/lib/social-links.ts",
+    "packages/openfilm/studio/ui/src/lib/product-links.ts",
+    "packages/openfilm/studio/ui/src/lib/article-doc.ts",
+    "packages/openfilm/studio/ui/src/lib/film-readme.test.ts",
+    "packages/openfilm/studio/ui/src/lib/article-doc.test.ts",
+    "plugins/cut/src/components/export/RangePicker.tsx",
+    "plugins/cut/src/components/export/ExportTimeInput.tsx",
+    "packages/openfilm/studio/server/plugin-programs.test.mjs",
+    "packages/openfilm/studio/server/plugin-programs.mjs",
+    "packages/openfilm/studio/server/plugin-program-run.mjs",
+    "apps/desktop/src/plugin-switches.test.mjs",
+    "apps/desktop/src/pi-connectors.test.mjs",
+    "apps/desktop/src/pi-connectors.mjs",
+    "apps/desktop/src/pi-connectors-e2e.test.mjs",
+    "apps/desktop/src/chat-kept.test.mjs",
+    "apps/desktop/chat/src/lib/plugin-switches.ts",
+    "apps/desktop/chat/src/lib/chat-kept.ts",
+    "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx",
+    "apps/desktop/chat/src/lib/local-sessions.ts",
     "apps/desktop/chat/src/App.tsx",
     "apps/desktop/chat/src/app-bridge.ts",
     "apps/desktop/chat/src/components/ProjectStarters.tsx",
@@ -142,8 +166,16 @@ function main() {
     "plugins/cut/src/components/cover/CoverDesigner.tsx",
     "plugins/cut/src/components/cover/CoverInspector.tsx",
     "plugins/cut/src/components/cover/No996CoverDraft.tsx",
+  "packages/openfilm/library/covers/",
+  "packages/openfilm/studio/ui/src/components/ProjectCard.tsx",
+  "packages/openfilm/studio/ui/src/components/settings/BrandSection.tsx",
+  "plugins/film/server/covers.mjs",
+  "plugins/film/server/covers.test.mjs",
   "packages/openfilm/studio/ui/src/components/WhatsNew.tsx"
 ];
+  // An entry ending in / allows a whole folder we own (a library of templates, say);
+  // everything else must match a path exactly.
+  const isPatched = (path) => PATCHED.some(entry => entry.endsWith('/') ? path.startsWith(entry) : entry === path);
   // Include staged + unstaged edits, and brand-new files on the PATCHED
   // allowlist (plain --untracked-files=no would omit OnboardingGate-style adds).
   const porcelain = git(checkout, 'status', '--porcelain', '--untracked-files=all').toString('utf8')
@@ -152,7 +184,7 @@ function main() {
   for (const line of porcelain) {
     const path = line.slice(3).trim().replace(/ -> /, ' ').split(/\s+/).pop();
     if (!path) continue;
-    if (!PATCHED.includes(path)) fail(`Upstream has unexpected local changes: ${path}`);
+    if (!isPatched(path)) fail(`Upstream has unexpected local changes: ${path}`);
     dirty.push(path);
   }
   // `git diff HEAD` covers staged new files; plain `git diff` would miss them.

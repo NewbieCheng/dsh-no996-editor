@@ -1,4 +1,4 @@
-// OpenFilm 0.4.0 narrowed the agent-facing `openfilm get` verbs to music, sounds
+// OpenFilm 0.4.0 narrowed the agent-facing `openfilm media get` verbs to music, sounds
 // and stickers, but the library itself (CC0: transitions, effects, filters, texts,
 // templates) is still in the pinned package. The Host searches it in process, so
 // the free-material chain keeps working without a Studio route.

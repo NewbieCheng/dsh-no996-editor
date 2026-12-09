@@ -129,6 +129,60 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
   assert.equal(modeContext, null);
 });
 
+test('a film-preset conversation outside the panel gets the mode line and /film-mode', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-filmmode-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createDshSessionStore({ file: join(root, 'sessions.json') });
+
+  let modeContext;
+  let command;
+  const modes = new Map();
+  const agent = {
+    id: 'film-session-1',
+    session: { id: 'film-session-1', header: { agentPreset: 'openfilm-video-editing' } },
+    ctx: {
+      get: key => {
+        if (key === 'systemPrompt') return { context: entry => { modeContext = entry; return () => { modeContext = undefined; }; } };
+        if (key === 'commands') return { register: definition => { command = definition; return () => { command = undefined; }; } };
+        return undefined;
+      },
+    },
+  };
+  const setFilmMode = (sessionId, patch) => {
+    const next = normalizeWorkModeState({ ...(modes.get(sessionId) ?? {}), ...patch, updatedAt: Date.now() });
+    modes.set(sessionId, next);
+    return next;
+  };
+  const ctx = {
+    agents: { list: () => [agent], get: id => (id === agent.id ? agent : undefined) },
+    sessionController: { async *follow() { /* idle */ }, async prompt() { return { ok: true }; } },
+    on: () => () => {},
+  };
+  createDshNativeAgentService({
+    ctx,
+    verifier: async () => null,
+    store,
+    emit: async () => true,
+    filmModeOf: scoped => modes.get(scoped?.id),
+    setFilmMode,
+  });
+
+  // 非项目会话：面板没有绑定，模式来自会话级那份，而不是空字符串。
+  assert.ok(modeContext, 'the mode context is registered on the agent itself');
+  assert.equal(modeContext.text(), '', 'no mode chosen yet means no line at all');
+  modes.set(agent.id, normalizeWorkModeState({ mode: 'batch', effective: 'chat' }));
+  assert.equal(modeContext.text(), '会话模式：批量制片（batch）｜当前阶段 chat｜自动导出：关闭');
+
+  // /film-mode 注册在同一个 agent 上下文上：先报状态，再切模式。
+  assert.ok(command, 'the command is registered on the agent context');
+  assert.equal(command.name, 'film-mode');
+  assert.match(command.handler({ rawInput: '' }).text, /制片模式：批量制片（batch）/);
+  assert.match(command.handler({ rawInput: 'design' }).text, /导演设计/);
+  assert.equal(modes.get(agent.id).mode, 'design', 'the command writes the same state the prompt reads');
+  assert.match(modeContext.text(), /会话模式：导演设计（design）/);
+  assert.match(command.handler({ rawInput: 'nonsense' }).text, /未知的制片模式/);
+});
+
 test('batch is a mode, not a phase: it always starts by talking and writing scripts', async () => {
   const { WORK_MODES, WORK_MODE_META, normalizeWorkModeState, promptPrefixForWorkMode } = await import('../src/native/work-mode.mjs');
   assert.equal(WORK_MODES.includes('batch'), true);
@@ -146,4 +200,40 @@ test('batch is a mode, not a phase: it always starts by talking and writing scri
   assert.equal(normalizeWorkModeState({ mode: 'design' }).effective, 'design');
   assert.equal(normalizeWorkModeState({ mode: 'produce' }).effective, 'produce');
   assert.equal(normalizeWorkModeState({ mode: 'chat' }).effective, 'chat');
+});
+
+test('no996_mode also serves a film-preset conversation that no panel created', async () => {
+  const { createModeTool } = await import('../src/tools/mode-tool.mjs');
+  const { mergeFilmMode, defaultFilmMode } = await import('../src/native/film-mode.mjs');
+  const memory = new Map();
+  const read = agent => memory.get(agent.id);
+  const modeTool = createModeTool({
+    isProjectAgent: () => false,
+    isFilmSession: agent => agent?.session?.header?.agentPreset === 'openfilm-video-editing',
+    getSessionMode: agent => read(agent) ?? defaultFilmMode(),
+    setSessionMode: (agent, patch) => {
+      const next = mergeFilmMode(read(agent) ?? defaultFilmMode(), patch);
+      memory.set(agent.id, next);
+      return next;
+    },
+  });
+  const film = { id: 'film-1', session: { header: { agentPreset: 'openfilm-video-editing' } } };
+
+  const status = await modeTool.execute({}, { agent: film });
+  assert.match(status.text, /智能自动/);
+  assert.match(status.text, /阶段：chat/);
+
+  const moved = await modeTool.execute({ phase: 'design', reason: '先出设计卡' }, { agent: film });
+  assert.match(moved.text, /design/);
+  assert.match(moved.text, /先出设计卡/);
+  assert.equal(read(film).effective, 'design', 'auto may move its own phase');
+
+  // A manual mode is the person's: the tool reports it and refuses to move it.
+  memory.set(film.id, mergeFilmMode(read(film), { mode: 'batch' }));
+  await assert.rejects(() => modeTool.execute({ phase: 'produce' }, { agent: film }), /手动工作模式/);
+  await assert.rejects(() => modeTool.execute({ mode: 'produce' }, { agent: film }), /请由用户/);
+
+  // Something that is neither a panel conversation nor a film one gets nothing.
+  const plain = { id: 'plain', session: { header: { agentPreset: 'default' } } };
+  await assert.rejects(() => modeTool.execute({}, { agent: plain }), /film conversation/);
 });

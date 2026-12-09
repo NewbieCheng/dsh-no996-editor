@@ -1,25 +1,8 @@
 diff --git a/apps/desktop/chat/src/components/ProjectConversation.tsx b/apps/desktop/chat/src/components/ProjectConversation.tsx
-index 8f36e5e..e020f4c 100644
+index fe82426..7b3b80e 100644
 --- a/apps/desktop/chat/src/components/ProjectConversation.tsx
 +++ b/apps/desktop/chat/src/components/ProjectConversation.tsx
-@@ -272,12 +272,12 @@ const ConversationTurn = React.memo(function ConversationTurn({
-   /* Finished (not live, not still running): the changes card and footer go below */
-   const settled = !live && entry.status !== 'active';
-   const running = entry.status === 'active';
-+  // The saved-transcript fallback still needs to distinguish turns watched live.
-+  // This is independent of whether the activity disclosure is open.
-+  const watched = React.useRef(live || running);
-+  if (live || running) watched.current = true;
-   /* an earlier turn's changes undone from its file list (App: asked on the composer first) */
-   const revert = React.useContext(TurnRevertContext);
--  // Leave the latest reply in place when it finishes. Older turns open with their process folded.
--  const watched = React.useRef(live);
--  if (live || running) watched.current = true;
--  const collapsed = settled && (!isLast || !watched.current);
-   const items = React.useMemo(
-     () => (live ? liveTranscript : preferTranscript(lastLive.current ?? [], storedItems ?? [])),
-     // lastLive only changes while live, and live is in the deps.
-@@ -363,7 +363,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
+@@ -366,7 +366,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
        {/* The agent's side is a block of its own: hovering it (not the whole turn) shows the line below */}
        <div className="group/reply flex min-w-0 flex-col gap-2 empty:hidden">
        {/* What the agent did. Fully open while running; for turns you didn't watch, the process folds to one line and the answer stands out. */}
@@ -28,7 +11,7 @@ index 8f36e5e..e020f4c 100644
          status={running ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'} /> : null} />
        {/* Only for older turns you didn't watch (after a reload, scrolling back). The turn you watched has its
            process in hand, even with no rows (stopped right after sending), and never says "loading": that line
-@@ -507,24 +507,19 @@ function TurnAttachments({ items }: { items: TurnAttachment[] }) {
+@@ -510,24 +510,19 @@ function TurnAttachments({ items }: { items: TurnAttachment[] }) {
  /**
   * The agent's side of a turn.
   *
@@ -56,7 +39,7 @@ index 8f36e5e..e020f4c 100644
    const work = React.useMemo(() => (rows && split >= 0 ? rows.slice(0, split) : null), [rows, split]);
    const answer = React.useMemo(() => (rows && split >= 0 ? rows.slice(split) : null), [rows, split]);
    // Loading/error feedback is separate and never hides an existing reply.
-@@ -545,6 +540,7 @@ function TurnBody({
+@@ -548,6 +543,7 @@ function TurnBody({
      <div className="min-w-0 w-full">
        <WorkSummary items={work} {...(durationMs ? { durationMs } : {})} />
        {answer.length ? <AgentActivityList items={answer} keyPrefix="answer" /> : null}
@@ -64,7 +47,7 @@ index 8f36e5e..e020f4c 100644
      </div>
    );
  }
-@@ -561,9 +557,12 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
+@@ -564,9 +560,12 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
    const anchorTop = React.useRef<number | null>(null);
    const [open, setOpen] = React.useState(false);
    const steps = countedSteps(items);
@@ -77,7 +60,7 @@ index 8f36e5e..e020f4c 100644
    ].filter(Boolean).join(' · ') || t('turnFrame.thoughtShort');
  
    const toggle = () => {
-@@ -597,7 +596,7 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
+@@ -600,7 +599,7 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
        </button>
        {open ? (
          <div className="mt-1 border-l border-[var(--border)] pl-3">

@@ -1,11 +1,41 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx b/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx
-index 5b5f464..b29a7de 100644
+index fd9fe90..7430324 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/StorageGroup.tsx
-@@ -127,9 +127,47 @@ function StorageRow({ icon, name, note, bytes, action, children }: {
+@@ -171,74 +171,47 @@ function AreaHead({ line, action }: { line: string; action?: React.ReactNode })
    );
  }
  
+-const projectOwn = (p: ProjectUsage) => Math.max(0, p.total - p.cache);
+-
+-/**
+- * An area's page (Settings → General → Storage → it): the projects, the linked ones, the cache by project, and what
+- * OpenFilm keeps for itself; each thing shown, cleared, taken off the list or deleted from here.
+- */
+-export function StorageAreaPage({ area }: { area: StorageArea }) {
+-  const t = useT();
+-  const [usage, setUsage] = React.useState<StorageUsage | null>(null);
+-  const [busy, setBusy] = React.useState<string | null>(null);
+-  const [notice, setNotice] = React.useState<string | null>(null);
+-  const [asking, setAsking] = React.useState<{ title: string; description?: string; confirm: string; run: () => Promise<unknown> } | null>(null);
+-  const reload = React.useCallback((fresh = false) => api.storage(fresh).then(setUsage, () => {}), []);
+-  React.useEffect(() => { if (area !== 'app') void reload(); }, [area, reload]);
+-
+-  /* one thing at a time; the list measured again after */
+-  const run = async (key: string, work: () => Promise<unknown>) => {
+-    setBusy(key);
+-    setNotice(null);
+-    try { await work(); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); }
+-    finally { setBusy(null); if (area !== 'app') await reload(true); }
+-  };
+-  const confirm = asking ? (
+-    <ConfirmDialog open title={asking.title} description={asking.description} confirmLabel={asking.confirm} danger
+-      onConfirm={() => { const a = asking; setAsking(null); void run('confirm', a.run); }} onCancel={() => setAsking(null)} />
+-  ) : null;
+-  const notes = notice ? <p className={`pt-3 ${settingsError}`} role="alert">{notice}</p> : null;
+-
+-  if (area === 'app') return <AppArea />;
+-  if (!usage) return <div className="flex justify-center py-10 text-[var(--text-faint)]"><Loader2 size={18} className="animate-spin" aria-hidden /></div>;
 +/* no996-editor: the workbench's own disk usage (local models, downloaded resources, data & logs). */
 +interface AppBreakdown {
 +  localModelsBytes: number;
@@ -15,7 +45,35 @@ index 5b5f464..b29a7de 100644
 +  partialStats?: boolean;
 +  scanWarnings?: Array<{ path: string; code: string }>;
 +}
-+
+ 
+-  if (area === 'cache') {
+-    const list = usage.projects.filter((p) => p.cache >= SHOWN).sort((a, b) => b.cache - a.cache);
+-    const total = list.reduce((n, p) => n + p.cache, 0);
+-    return (
+-      <div data-storage-page="cache">
+-        <AreaHead line={t('settings.storage.count').replace('{count}', String(list.length)).replace('{size}', amount(total))}
+-          action={<SettingsButton disabled={busy !== null || usage.clearable < 1e6} onClick={() => void run('all', async () => {
+-            const done = await api.clearStorage();
+-            setNotice(t('settings.storage.cleared').replace('{size}', amount(done.freed)));
+-          })}>{busy === 'all' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Eraser size={14} aria-hidden />}{t('settings.storage.clearAll')}</SettingsButton>} />
+-        {notice ? <p className="pt-3 text-[13px] text-[var(--text-muted)]" role="status">{notice}</p> : null}
+-        {list.length ? (
+-          <ul className="divide-y divide-[var(--border)]">
+-            {list.map((p) => (
+-              <EntryRow key={p.id} name={p.name} title={p.path} bytes={p.cache} most={list[0].cache} color={colorOf('cache')}
+-                note={t('settings.storage.clearable').replace('{size}', amount(p.clearable))}
+-                actions={(
+-                  <IconAction label={t('settings.storage.clearOne')} disabled={busy !== null || p.clearable < 1e6}
+-                    onClick={() => void run(p.id, () => api.clearProjectCache(p.id))}>
+-                    {busy === p.id ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Eraser size={15} aria-hidden />}
+-                  </IconAction>
+-                )} />
+-            ))}
+-          </ul>
+-        ) : <p className="py-8 text-center text-[14px] text-[var(--text-faint)]">{t('settings.storage.emptyArea')}</p>}
+-      </div>
+-    );
+-  }
 +function AppBreakdownList({ breakdown }: { breakdown: AppBreakdown }) {
 +  const rows = [
 +    { label: '本地模型（视觉 / 语音 / 抠像）', bytes: breakdown.localModelsBytes },
@@ -44,25 +102,35 @@ index 5b5f464..b29a7de 100644
 +    </div>
 +  );
 +}
-+
- /** Projects as a list under their row: each one's name, its size, its cache; where it is, to the pointer. */
--function ProjectList({ projects }: { projects: ProjectUsage[] }) {
--  const t = useT();
+ 
+-  const linked = area === 'linked';
+-  const list = usage.projects.filter((p) => Boolean(p.linked) === linked).sort((a, b) => projectOwn(b) - projectOwn(a));
+-  const total = list.reduce((n, p) => n + projectOwn(p), 0);
+-  const parts = (p: ProjectUsage) => t('settings.storage.parts').replace('{media}', amount(p.media)).replace('{history}', amount(p.history))
+-    .replace('{talk}', amount(p.talk)).replace('{files}', amount(Math.max(0, p.total - p.media - p.cache - p.history - p.talk)))
+-    /* only what it holds: a part that takes nothing is left out */
+-    .split(' · ').filter((part) => !part.endsWith(` ${amount(0)}`)).join(' · ');
+-  const changed = () => window.dispatchEvent(new Event(LIBRARY_EVENT));
++/** Projects as a list under their row: each one's name, its size, its cache; where it is, to the pointer. */
 +function ProjectList({ projects }: { projects: ProjectUsage[] }) {  const t = useT();
    return (
-     <ul data-storage-projects="" className="max-h-[220px] overflow-y-auto">
-       {projects.map((p) => (
-@@ -304,11 +342,12 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
+     <div data-storage-page={area}>
+       <AreaHead line={t('settings.storage.count').replace('{count}', String(list.length)).replace('{size}', amount(total))} />
+@@ -552,10 +525,15 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
+           <div data-storage-list="" className="pt-3">
              {/* measured, an area that takes nothing is left out (the projects and the cache stay) */}
              {KINDS.filter((k) => !kinds || k.key === 'projects' || k.key === 'cache' || kinds[k.key] >= SHOWN).map((k) => {
-               const list = k.key === 'projects' ? of(false) : k.key === 'linked' ? of(true) : null;
+-              const area = k.key;
++              const list = k.key === 'projects' ? of(false) : k.key === 'linked' ? of(true) : null;
 +              const breakdown = k.key === 'app' ? (usage as (StorageUsage & { no996Breakdown?: AppBreakdown }) | null)?.no996Breakdown : undefined;
                return (
                  <StorageRow key={k.key} icon={<Swatch color={k.color} />} name={t(`settings.storage.area.${k.key}`)} note={note(k.key)}
-                   bytes={kinds ? kinds[k.key] : null}
-                   action={k.key === 'cache' ? <SettingsButton disabled={!usage || clearing || usage.clearable < 1e6} onClick={() => void clear()}>{t('settings.storage.clear')}</SettingsButton> : undefined}>
--                  {list?.length ? <ProjectList projects={list} /> : null}
-+                  {list?.length ? <ProjectList projects={list} /> : breakdown ? <AppBreakdownList breakdown={breakdown} /> : null}
-                 </StorageRow>
+-                  bytes={kinds ? kinds[k.key] : null} onOpen={onArea && isStorageArea(area) ? () => onArea(area) : undefined} />
++                  bytes={kinds ? kinds[k.key] : null}
++                  onOpen={onArea && isStorageArea(area) ? () => onArea(area) : undefined}
++                  action={k.key === 'cache' ? <SettingsButton disabled={!usage || clearing || usage.clearable < 1e6} onClick={() => void clear()}>{t('settings.storage.clear')}</SettingsButton> : undefined}>
++                  {list?.length ? <ProjectList projects={list} /> : null}
++                </StorageRow>
                );
              })}
+           </div>

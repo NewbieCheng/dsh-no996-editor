@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index c15006b..7e3a0cf 100644
+index 510ddb8..7a6a34f 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -161,7 +161,13 @@ index c15006b..7e3a0cf 100644
      }
      if (!this.state.thinking) this.state = { ...this.state, thinking: true };
      this.emit();
-@@ -577,13 +669,117 @@ interface LiveSession {
+@@ -573,17 +665,123 @@ interface LiveSession {
+   /** the project and the conversation it is the session of */
+   projectId: string;
+   conversation: string;
++  /** the reload left a turn to carry over, decided when the session was opened */
++  needsHistoryCarryOver?: boolean;
+ }
  
  const sessions = new Map<string, LiveSession>();
  
@@ -279,7 +285,7 @@ index c15006b..7e3a0cf 100644
  /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
     the agent's own chat shows it. By session: each conversation has its own. ── */
  
-@@ -605,6 +801,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+@@ -605,6 +803,103 @@ export function useAgentContext(projectId: string, conversation: string, agent:
    );
  }
  
@@ -293,10 +299,12 @@ index c15006b..7e3a0cf 100644
 +const tellMode = () => { for (const listener of modeListeners) listener(); };
 +
 +function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
-+  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' ? raw.mode : 'auto';
++  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' || raw?.mode === 'batch' ? raw.mode : 'auto';
++  /* batch films are made, so its phase is produce; only 'auto' lets the host's phase stand */
++  const phaseOf = (value: WorkMode): WorkPhase => (value === 'batch' ? 'produce' : value === 'auto' ? 'chat' : value);
 +  const effective: WorkPhase = raw?.effective === 'design' || raw?.effective === 'produce' || raw?.effective === 'chat'
-+    ? (mode === 'auto' ? raw.effective : mode)
-+    : (mode === 'auto' ? 'chat' : mode);
++    ? (mode === 'auto' ? raw.effective : phaseOf(mode))
++    : phaseOf(mode);
 +  const autoExport = raw?.autoExport === true;
 +  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
 +  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
@@ -336,7 +344,7 @@ index c15006b..7e3a0cf 100644
 +  const prev = workModeByKey.get(target.key);
 +  const optimistic = normalizeWorkMode({
 +    mode,
-+    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode,
++    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode === 'batch' ? 'produce' : mode,
 +    autoExport: prev?.autoExport ?? false,
 +    updatedAt: Date.now(),
 +  });
@@ -381,7 +389,7 @@ index c15006b..7e3a0cf 100644
  /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
     command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
     as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
-@@ -678,6 +969,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+@@ -678,6 +973,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
  
  /** One event from the shell into its turn (live, or replayed after a reload). */
  function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
@@ -401,7 +409,7 @@ index c15006b..7e3a0cf 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
-@@ -713,7 +1017,7 @@ function listen(): void {
+@@ -713,7 +1021,7 @@ function listen(): void {
      }
      if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
        const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };

@@ -203,3 +203,42 @@ test('the select control exposes a listbox trigger without a native select', () 
   assert.match(view, /个人/);
   assert.doesNotMatch(view, /<select/);
 });
+
+test('品牌页签不回到设置页，驻留策略留在性能页（本轮需求的回归锁）', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/ui/settings-section.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /label: '品牌与 Logo'/, '品牌调整不再放在插件设置页');
+  assert.match(source, /剪辑台驻留策略/, '性能页要有驻留策略卡片');
+  assert.match(source, /data-perf-resident/, '三个驻留选项必须可点');
+  assert.match(source, /高级设置（阈值与冷却）/, '高级参数放在默认折叠的 details 里');
+  // <details> 不带 open 属性就是默认折叠；这里的断言防止有人顺手加上 open。
+  assert.match(source, /h\(Disclosure, \{ title: '高级设置（阈值与冷却）'/, '高级参数放在默认折叠的 Disclosure 里');
+});
+
+test('设置页不再有两套驻留控件，也不再重复导航（本轮合并的回归锁）', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/ui/settings-section.mjs', import.meta.url), 'utf8');
+  // 同一句"切走以后留不留"曾经问两遍：外观页的「后台保留」和性能页的「驻留策略」，
+  // 连存储都是两份（localStorage 与 studio-prefs.json）。现在只留一个控件。
+  assert.doesNotMatch(source, /label: '后台保留'/, '外观页不再有第二套驻留开关');
+  assert.doesNotMatch(source, /label: '多久后释放'/, '定时释放收进驻留卡，不另起一行');
+  assert.match(source, /backgroundForResident/, '合并后的控件要把选择翻译给页面卸载层');
+  // 账号横条在页签上方常驻，通用页再画一张卡就是同一状态两遍。
+  assert.doesNotMatch(source, /title: '创作账号'/, '通用页不再重复账号卡');
+  // 三个按钮只是 setTab 的另一种写法，顶上已经有页签。
+  assert.doesNotMatch(source, /'管理技能'/, '运行状态不再塞跳转按钮');
+  assert.doesNotMatch(source, /'管理模型组件'/, '运行状态不再塞跳转按钮');
+  assert.match(source, /按制片模式发送/, '工具目录要说明它按模式裁剪');
+});
+
+test('every handler passed to a JSX prop is actually declared in the module', async () => {
+  // 真机事故：性能页把 onClick 指到 savePrefs，而 savePrefs 只存在于生成它的脚本里，
+  // 页面源码中没有 → 真 React 一渲染就 ReferenceError，整页被错误边界接住（用户看到空白）。
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/ui/settings-section.mjs', import.meta.url), 'utf8');
+  const names = [...source.matchAll(/(?:onClick|onChange|onSubmit|onReload|onBlur|onFocus|onKeyDown): ([A-Za-z_$][\w$]*)\s*[,}]/g)].map((match) => match[1]);
+  assert.ok(names.length > 0, 'the page does pass handlers by name');
+  const declared = (name) => new RegExp('(?:const|let|var|function)\\s+(?:\\[|\\{)?[^=\\n]*\\b' + name + '\\b').test(source);
+  const missing = [...new Set(names)].filter((name) => !declared(name));
+  assert.deepEqual(missing, [], 'a handler prop that names an undeclared function blanks the whole settings page');
+});

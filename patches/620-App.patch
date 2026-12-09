@@ -1,0 +1,48 @@
+diff --git a/packages/openfilm/studio/ui/src/App.tsx b/packages/openfilm/studio/ui/src/App.tsx
+index 8c3f1a0..27e99c8 100644
+--- a/packages/openfilm/studio/ui/src/App.tsx
++++ b/packages/openfilm/studio/ui/src/App.tsx
+@@ -18,6 +18,8 @@ import { useT } from './i18n';
+ import { ProjectPage } from './components/ProjectPage';
+ import { BrandLoadingScreen } from './components/BrandLoadingScreen';
+ import { ProjectsPopover } from './components/ProjectsLibrary';
++import { VisionUpgradeNotice } from './components/VisionUpgradeNotice';
++import { No996OnboardingTour } from './components/No996OnboardingTour';
+ import { DesktopHome } from './shell/desktop-home';
+ import { studioHost } from './lib/host';
+ import { go, KEEP_MAX, keepPages, keptPages } from './lib/navigate';
+@@ -35,7 +37,7 @@ export function App() {
+   /* the app's tabs, when Studio is a tab of an app's window */
+   const tabs = studioHost?.tabs ?? null;
+   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
+-  const [path, setPath] = useState(location.pathname);
++  const [path, setPath] = useState(() => location.pathname + location.search);
+ 
+   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
+   useEffect(() => { sourcesApi.preload(); }, []);
+@@ -52,7 +54,7 @@ export function App() {
+   const projectsPage = path === '/projects';
+ 
+   useEffect(() => {
+-    const onPop = () => setPath(location.pathname);
++    const onPop = () => setPath(location.pathname + location.search);
+     window.addEventListener('popstate', onPop);
+     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
+     const stop = listen('events', (event) => {
+@@ -69,6 +71,7 @@ export function App() {
+      tabs, the projects (no tab is open) */
+   const [none, setNone] = useState(false);
+   useEffect(() => {
++    if (id || tabs) return;
+     if (id || tabs || projectsPage) return;
+     let alive = true;
+     /* the list not read (refused, or no answer in time): the Projects window, which says so and tries again */
+@@ -116,7 +119,7 @@ export function App() {
+           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
+         </div>
+       );
+-  return <>{page}<ConnectionNotice /><WhatsNew /></>;
++  return <>{page}<ConnectionNotice /><WhatsNew /><VisionUpgradeNotice /><No996OnboardingTour /></>;
+ }
+ 
+ /**

@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9ee9d8c..adac41e 100644
+index 9bf2e65..4533519 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-@@ -29,6 +29,22 @@ export const zhCN: Words = {
+@@ -29,11 +29,27 @@ export const zhCN: Words = {
      body: '{provider} 的余额不足，请去那边充值或切换服务后再试。',
      manage: '管理',
    },
@@ -24,7 +24,14 @@ index 9ee9d8c..adac41e 100644
 +  },
    banner: {
      studioFailed: 'Studio 没有启动：{error}',
-     ffmpegMissing: 'Studio 需要 ffmpeg 来显示视频画面、声音波形和导出。安装后重新打开 OpenFilm：',
+-    ffmpegMissing: 'Studio 需要 ffmpeg 来显示视频画面、声音波形和导出。安装后重新打开 OpenFilm：',
++    ffmpegMissing: 'Studio 需要 ffmpeg 来显示视频画面、声音波形和导出。安装后重新打开 不加班剪辑台：',
+     ffmpegDownloading: '正在获取 ffmpeg，用于视频画面、声音和导出（约 50 MB，仅一次）… {n}%',
+-    ffmpegFailed: 'ffmpeg 没有下载成功：{error}。重新打开 OpenFilm 再试。',
++    ffmpegFailed: 'ffmpeg 没有下载成功：{error}。重新打开 不加班剪辑台 再试。',
+     browserDownloading: '正在下载 Studio 绘制页面用的浏览器（约 100 MB，仅一次）…',
+     browserFailed: 'Studio 绘制页面用的浏览器没有下载成功：{error}',
+   },
 @@ -58,6 +74,7 @@ export const zhCN: Words = {
      chat: {
        ask: '正在询问你',
@@ -52,7 +59,16 @@ index 9ee9d8c..adac41e 100644
      contextFull: '这段对话已经很长了，开个新对话效果更好。',
      contextFullNew: '新对话',
      agentLoading: '正在加载…',
-@@ -165,6 +187,23 @@ export const zhCN: Words = {
+@@ -156,7 +178,7 @@ export const zhCN: Words = {
+     agentNotFound: '未找到',
+     agentOffline: '连不上，正在重试…',
+     agentOptionsFailed: '无法启动它来读取设置。',
+-    agentOutdated: '它的版本比 OpenFilm 需要的旧。请先更新 Codex，然后',
++    agentOutdated: '它的版本比 不加班剪辑台 需要的旧。请先更新 Codex，然后',
+     agentOwnKey: '自有密钥',
+     agentPermissionDeny: '不允许',
+     agentPermissionTitle: '{name} 想要执行以下操作',
+@@ -166,6 +188,23 @@ export const zhCN: Words = {
      modelUnavailableInfo: "该模型已设为显示，但当前连接的服务尚未提供。服务更新后即可使用，无需重新开启开关。",
      agentWaiting: '正在登录…',
      effort: '思考强度',
@@ -76,7 +92,16 @@ index 9ee9d8c..adac41e 100644
      filesFailed: '{names} 添加失败：{error} 移除后再发送。',
      filesPending: '文件还在添加中。',
      model: '模型',
-@@ -312,6 +351,7 @@ export const zhCN: Words = {
+@@ -186,7 +225,7 @@ export const zhCN: Words = {
+     queuedSend: "发送",
+     queuedTakeBack: "编辑",
+     copyDiagnostics: '复制诊断信息',
+-    copyDiagnosticsHint: 'OpenFilm 在这台电脑上找到的情况和最近的问题，可以贴进 issue',
++    copyDiagnosticsHint: '不加班剪辑台 在这台电脑上找到的情况和最近的问题，可以贴进 issue',
+     diagnosticsCopied: '已复制',
+     switchAccount: '切换账号',
+     signedInAs: '当前登录：{account}。',
+@@ -320,6 +359,7 @@ export const zhCN: Words = {
      archiveBusy: '对话进行中，无法归档',
      cancel: '取消',
      delete: '删除',
@@ -84,7 +109,7 @@ index 9ee9d8c..adac41e 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -330,12 +370,50 @@ export const zhCN: Words = {
+@@ -338,12 +378,53 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -97,14 +122,17 @@ index 9ee9d8c..adac41e 100644
 +    short_auto: '自动',
 +    short_chat: '对话',
 +    short_design: '设计',
++    short_batch: '批量',
 +    short_produce: '制片',
 +    label_auto: '智能自动',
 +    label_chat: '快速对话',
 +    label_design: '导演设计',
++    label_batch: '批量制片',
 +    label_produce: '制片执行',
 +    desc_auto: '按需求复杂度与素材状态自动切换设计或直接执行',
 +    desc_chat: '轻量问答、改单句字幕或微调，不开重分镜流程',
 +    desc_design: '先盘点素材出视觉设计卡与分镜，确认后再执行',
++    desc_batch: '先说清做几条、每条差在哪，先出剧本，确认后逐条成片',
 +    desc_produce: '按分镜全速出片，过连续生长与 100 分自检后交付预览',
 +    shortExport: '导出',
 +    autoExportLabel: '完成后自动导出',
@@ -137,28 +165,21 @@ index 9ee9d8c..adac41e 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -492,4 +570,24 @@ export const zhCN: Words = {
-     revertTitle: '撤销这一轮的改动？',
-     revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',
-   },
-+  dictation: {
-+    start: '语音输入（本地听写）',
-+    stop: '点击结束录音并转写',
-+    listening: '正在听写…',
-+    listeningHint: '再说一遍，点麦克风结束并转写',
-+    recognizing: '本地转写中…',
-+    micPolicy: '嵌入页面的策略禁止访问麦克风。请检查 DSH 客户端版本；如果仍无法使用，请打开诊断日志。',
-+    micDenied: '未获得麦克风权限。请在 Windows「隐私和安全性 → 麦克风」以及浏览器或桌面应用的权限设置中允许后重试。',
-+    micMissing: '未找到麦克风。请连接麦克风后重试。',
-+    micUnavailable: '无法启动麦克风。请检查输入设备，或关闭可能占用麦克风的应用后重试。',
-+    micUnsupported: '当前页面不支持录音。请从 DSH 桌面应用或支持录音的浏览器打开工作台。',
-+    shortClip: '录音过短，请长按或说话超过 0.3 秒后再试。',
-+    noSpeech: '未检测到清晰语音。',
-+    localOnlyRemoteBlocked: '语音听写仅支持本地模型；当前媒体转写已选云端，不会将麦克风录音发送到云端。',
-+    missingModel: '语音听写需要本地 SenseVoice 模型（约 228 MB，不会后台自动下载）。',
-+    turnedOff: '语音转写已关闭，请先开启「本地 · SenseVoice」。',
-+    installNow: '下载并启用 SenseVoice',
-+    openSettings: '打开模型设置',
-+    failed: '听写失败：{reason}',
-+  },
- };
+@@ -381,7 +462,7 @@ export const zhCN: Words = {
+     folderDialog: '从文件夹导入',
+     make: '和 agent 一起做一个',
+     makeHint: '把一种做法写成 skill，存进“我的”。',
+-    makePrompt: '把这次对话里的做法整理成一个 OpenFilm skill：一个带 SKILL.md 的文件夹（名字、什么时候用的说明，然后是步骤），存到 {folder}。先告诉我它会包含什么、打算叫什么名字，我同意后再保存。',
++    makePrompt: '把这次对话里的做法整理成一个 不加班剪辑台 skill：一个带 SKILL.md 的文件夹（名字、什么时候用的说明，然后是步骤），存到 {folder}。先告诉我它会包含什么、打算叫什么名字，我同意后再保存。',
+     fromFolderTitle: '从文件夹',
+     dropHere: '把文件夹拖到这里',
+     orPick: '或点击选择文件夹',
+@@ -391,7 +472,7 @@ export const zhCN: Words = {
+   turnLog: {
+     thoughtNotKept: 'agent 的记录里没有保存思考内容',
+     skills: 'Skills 和 MCP',
+-    skillsOpenfilm: 'OpenFilm 的 skill',
++    skillsOpenfilm: '不加班剪辑台 的 skill',
+     skillsHidden: '你自己的 skill（已关闭）',
+     skillsUnfiltered: '这个 agent 带着你自己的全部 skill，和它自己的应用里一样',
+     mcpHidden: '你自己的 MCP 服务（已关闭）',

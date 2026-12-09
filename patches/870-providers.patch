@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/providers.ts b/packages/openfilm/studio/ui/src/lib/providers.ts
-index 1c8899b..146ce5d 100644
+index ca3972d..10c157a 100644
 --- a/packages/openfilm/studio/ui/src/lib/providers.ts
 +++ b/packages/openfilm/studio/ui/src/lib/providers.ts
 @@ -55,8 +55,13 @@ export interface OwnProvider {
@@ -16,16 +16,7 @@ index 1c8899b..146ce5d 100644
  /** Another account signed in here: `id` names it for switching to or signing out of it; `account`, its email. */
  export interface OtherAccount {
    id: string;
-@@ -235,7 +240,7 @@ const invalidate = () => { revision++; refresh(); };
- const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
- 
- function followSignIn() {
--  if (subscribers.size && snapshot?.signingIn?.provider) {
-+  if (subscribers.size && (snapshot?.signingIn?.provider || snapshot?.providers.some(p => p.id === 'no996' && p.no996VoiceStatus === 'checking'))) {
-     poll ??= window.setInterval(refresh, 2000);
-   } else if (poll !== undefined) {
-     window.clearInterval(poll);
-@@ -267,10 +272,10 @@ function publish(next: ProvidersState) {
+@@ -309,10 +314,10 @@ function publish(next: ProvidersState) {
    if (finished) announce();
  }
  
@@ -38,58 +29,31 @@ index 1c8899b..146ce5d 100644
      // A read started before a successful change must not put its older state back.
      if (started === revision) publish(next);
    }).finally(() => { if (reading?.result === result) reading = null; });
-@@ -283,6 +288,7 @@ function subscribe(notify: () => void) {
-   if (subscribers.size === 1) {
-     window.addEventListener('focus', refresh);
-     document.addEventListener('visibilitychange', refreshVisible);
-+    window.addEventListener('no996-auth-changed', invalidate);
-     try {
-       channel = new BroadcastChannel('openfilm.providers');
-       channel.onmessage = invalidate;
-@@ -304,6 +310,7 @@ function subscribe(notify: () => void) {
-     followSignIn();
-     window.removeEventListener('focus', refresh);
-     document.removeEventListener('visibilitychange', refreshVisible);
-+    window.removeEventListener('no996-auth-changed', invalidate);
-     channel?.close();
-     channel = undefined;
-     stopAgents?.();
-@@ -333,7 +340,7 @@ export interface ProvidersHook {
-   /** sign out of another account and report whether it succeeded */
-   signOutAccount: (id: string, account: string) => Promise<boolean>;
-   /** who makes that kind of media: a provider id with its model, or '' (none) */
--  choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
-+  choose: (verb: ProviderVerb, provider: string, pick?: { model?: string; no996VoiceAuto?: true }) => Promise<void>;
-   /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
-   chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
-   /** the library searched by meaning at OpenFilm's service, or by its words alone */
-@@ -341,7 +348,7 @@ export interface ProvidersHook {
-   /** the agent, model and thinking that translate; null: the agent the chat is on */
-   setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
-   /** the state asked again (what Local services makes changed) */
--  reload: () => Promise<void>;
-+  reload: (options?: { no996VoiceRefresh?: boolean }) => Promise<void>;
-   /** one of the person's own services added (id null) or changed; resolves whether it was kept */
-   saveService: (id: string | null, fields: OwnServiceFields) => Promise<boolean>;
-   removeService: (id: string) => Promise<void>;
-@@ -412,16 +419,17 @@ export function useProviders(): ProvidersHook {
-     switchAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}/use`, { method: 'POST' }),
-     signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
-     cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
--    choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
-+    choose: async (verb, provider, pick) => { await change(verb, verb === 'tts' ? '/no996-voice-choice' : '/use', { method: 'PUT', json: { verb, provider: verb === 'tts' ? provider : provider || null, ...pick } }); },
-     chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
-     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
-     setTranslateWith: async (model) => { await change('translate-with', '/translate-with', { method: 'PUT', json: { model } }); },
-     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
-     removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
-     /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */
--    reload: async () => {
-+    reload: async (options) => {
-       revision++;
--      await readProviders().then(announce, () => {});
-+      if (options?.no996VoiceRefresh) await readProviders(true).then(announce);
-+      else await readProviders().then(announce, () => {});
-     },
-   };
- }
+@@ -408,11 +413,26 @@ export const providerIcon = (id: string): string | undefined => snapshot?.provid
+ /** A service's website as people know it: its plugin's, else Studio's own for OpenFilm. */
+ export const siteOf = (p: Pick<OwnProvider, 'id' | 'site'>): string | undefined => p.site ?? PROVIDER_SITES[p.id];
+ 
++/** No996 model menus use a display projection; saved credentials, choices and upstream ids are untouched. */
++export function workbenchProviders(state: ProvidersState | null): ProvidersState | null {
++  if (!state) return state;
++  const official = 'openfilm';
++  const catalog = Object.fromEntries(Object.entries(state.catalog ?? {}).map(([verb, models]) => [verb, models.flatMap(model => {
++    const ways = model.ways.filter(way => way.via !== official);
++    return ways.length ? [{ ...model, ways }] : [];
++  })]));
++  const defaults = Object.fromEntries(Object.entries(state.defaults ?? {}).map(([verb, model]) => [verb, model && 'via' in model && model.via === official ? null : model]));
++  return { ...state, providers: state.providers.filter(provider => provider.id !== official), catalog, defaults };
++}
++
+ /** The shared providers, with errors and changes in progress local to the control using them. */
+ export function useProviders(): ProvidersHook {
+   const shared = React.useSyncExternalStore(subscribe, current, current);
+   const language = useLanguage();
+-  const state = React.useMemo(() => shared && { ...shared, providers: shared.providers.map((p) => ({ ...p, name: providerName(p, language) })) }, [shared, language]);
++  const state = React.useMemo(() => {
++    const visible = studioHost?.no996 ? workbenchProviders(shared) : shared;
++    return visible && { ...visible, providers: visible.providers.map(p => ({ ...p, name: providerName(p, language) })) };
++  }, [shared, language]);
+   const [problem, setProblem] = React.useState<string | null>(null);
+   const [problemFor, setProblemFor] = React.useState<string | null>(null);
+   const [busy, setBusy] = React.useState<string | null>(null);

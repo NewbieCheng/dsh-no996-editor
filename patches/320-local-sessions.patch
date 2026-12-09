@@ -1,0 +1,40 @@
+diff --git a/apps/desktop/chat/src/lib/local-sessions.ts b/apps/desktop/chat/src/lib/local-sessions.ts
+index 55a8654..9d5459b 100644
+--- a/apps/desktop/chat/src/lib/local-sessions.ts
++++ b/apps/desktop/chat/src/lib/local-sessions.ts
+@@ -1,19 +1,19 @@
+ /**
+  * A project's conversations (the session bar's list), kept with the project (lib/chat-store.ts: its .openfilm/chat), in
+- * the shape of lib/project-sessions.ts; the turns of each are kept beside them. Every one is kept, however many: the
+- * list once kept the 200 talked in last and let the rest go, unsaid.
++ * the shape of lib/project-sessions.ts; the turns of each are kept beside them.
+  */
+ import type { ProjectSessionItem } from '@/lib/project-sessions';
+-import { chatSessions, lastSession, setLastSession, updateChatSessions, useChatSessions } from '@/lib/chat-store';
++import { chatSessions, lastSession, setChatSessions, setLastSession } from '@/lib/chat-store';
++
++const MAX = 200;
+ 
+ export function loadSessions(project: string): ProjectSessionItem[] {
+   return chatSessions(project).filter((s): s is ProjectSessionItem => Boolean(s && typeof s.id === 'string' && typeof s.createdAt === 'string'));
+ }
+ 
+-/** The list changed from what it is now: the one list the chat reads (`change` returning it as it is: no change). */
+-export const updateSessions = updateChatSessions;
+-/** The project's conversations, the chat drawn again as they change. */
+-export const useSessions = useChatSessions;
++export function saveSessions(project: string, sessions: ProjectSessionItem[]): void {
++  setChatSessions(project, sessions.slice(0, MAX));
++}
+ 
+ export function newSession(): ProjectSessionItem {
+   const now = new Date().toISOString();
+@@ -23,3 +23,8 @@ export function newSession(): ProjectSessionItem {
+ /** The one shown last in this project, remembered across launches. */
+ export const loadLastSession = (project: string): string | null => lastSession(project);
+ export const saveLastSession = (project: string, id: string): void => setLastSession(project, id);
++
++/* no996 rebase: re-added from upstream v0.5.5 */
++export const updateSessions = updateChatSessions;
++
++export const useSessions = useChatSessions;

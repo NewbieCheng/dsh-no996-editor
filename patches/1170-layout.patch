@@ -1,0 +1,25 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/layout.tsx b/packages/openfilm/studio/ui/src/shell/layout.tsx
+index 3ba7bb7..c0d70d7 100644
+--- a/packages/openfilm/studio/ui/src/shell/layout.tsx
++++ b/packages/openfilm/studio/ui/src/shell/layout.tsx
+@@ -83,7 +83,10 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
+   const layoutDraft = useWorkspaceDraft();
+   /* the page's fields (the chat's column, the library) are the app's, the same in every arrangement and while one is
+      rearranged (lib/use-workspaces) */
+-  const workspacePrefs = React.useMemo(() => (layoutDraft.draft ? { ...layoutDraft.draft, ...pageOf(storedWorkspace) } : storedWorkspace), [layoutDraft.draft, storedWorkspace]);
++  const workspacePrefs = React.useMemo(() => {
++    const current = layoutDraft.draft ? { ...layoutDraft.draft, ...pageOf(storedWorkspace) } : storedWorkspace;
++    return livePreview ? { ...current, chatSide: 'left' as const, tree: undefined } : current;
++  }, [layoutDraft.draft, storedWorkspace, livePreview]);
+   const amongPrefs = workspaceMode === among ? workspacePrefs : layoutOf(among);
+   /* each kept workbench's arrangement, as shown or as kept */
+   const keptPrefs = React.useMemo(() => Object.fromEntries(kept.map((name) => [name, workspaceMode === name ? workspacePrefs : layoutOf(name)])), [kept, workspaceMode, workspacePrefs, layoutOf]);
+@@ -204,7 +207,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
+       if (!hostPanel || !native) return;
+       /* the chat's side and the library's place, as the chat's … menu set them */
+       updateWorkspace({ chat: native.open, chatWidth: native.preferredWidth ?? hostPanel.preferredWidth,
+-        ...(native.side ? { chatSide: native.side } : {}), ...(native.libraryDock ? { libraryDock: native.libraryDock } : {}),
++        ...(!livePreview && native.side ? { chatSide: native.side } : {}), ...(native.libraryDock ? { libraryDock: native.libraryDock } : {}),
+         ...(hostAssets && native.assets ? { assets: native.assets.open } : {}) }, 'host');
+     };
+     if (!restoringHost.current) { mirror(); return; }

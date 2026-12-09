@@ -71,6 +71,37 @@ test('the choice is local, persistent, and survives a legacy value in storage', 
   } finally { globalThis.window = old; }
 });
 
+test('the same stored value gives back the same object, or React re-renders forever', () => {
+  // React 现场事故：设置页用 useSyncExternalStore 读这份快照，快照每次调用都返回新的
+  // 冻结对象 → Object.is 永远不等 → "Maximum update depth exceeded"（minified #185）。
+  const old = globalThis.window;
+  const storage = new Map([
+    ['no996.studio.background', JSON.stringify({ version: 1, mode: 'auto', minutes: 5 })],
+  ]);
+  globalThis.window = Object.assign(new EventTarget(), {
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+  });
+  try {
+    const first = getStudioBackground();
+    assert.deepEqual(first, { mode: 'auto', minutes: 5 });
+    assert.equal(getStudioBackground(), first, '两次读到的必须是同一个对象');
+    assert.equal(getStudioBackground(), getStudioBackground(), '连续渲染也一样');
+
+    // 存的值变了，才允许换一个新的（并且立刻稳定下来）。
+    storage.set('no996.studio.background', JSON.stringify({ version: 1, mode: 'keep', minutes: 5 }));
+    const changed = getStudioBackground();
+    assert.notEqual(changed, first);
+    assert.equal(getStudioBackground(), changed);
+
+    // 坏数据也要稳定：回落到"这个窗口最后选的"（transient），但不是每次一个新对象。
+    setStudioBackground({ mode: 'keep', minutes: 5 });
+    storage.set('no996.studio.background', '{not json');
+    const broken = getStudioBackground();
+    assert.deepEqual(broken, { mode: 'keep', minutes: DEFAULT_RELEASE_MINUTES });
+    assert.equal(getStudioBackground(), broken, '坏数据同样不能每帧换新对象');
+  } finally { globalThis.window = old; }
+});
+
 test('a broken storage does not break the page', () => {
   const old = globalThis.window;
   globalThis.window = Object.assign(new EventTarget(), { localStorage: { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } } });

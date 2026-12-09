@@ -2,7 +2,7 @@
 id: upgrade-0250-plan
 reader: 维护者、智能体
 fact-source: package.json、patches/series.json、src/auth/workbench-auth.mjs、src/studio/template-recipe-rpc.mjs
-checked: 0.25.0
+checked: 0.28.0
 rot-if: 0.25.0 后端接口契约或 0.5.2 壳补丁结构变化
 -->
 

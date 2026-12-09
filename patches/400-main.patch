@@ -1,27 +1,25 @@
 diff --git a/apps/desktop/shell/main.tsx b/apps/desktop/shell/main.tsx
-index 694fb8e..17f02f5 100644
+index c6ee73f..5998be5 100644
 --- a/apps/desktop/shell/main.tsx
 +++ b/apps/desktop/shell/main.tsx
-@@ -7,14 +7,20 @@ import { StrictMode } from 'react';
- import { createRoot } from 'react-dom/client';
- import { App } from 'openfilm/studio-ui/App.tsx';
- import { FocusNav } from 'openfilm/studio-ui/components/FocusNav.tsx';
--import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
-+
+@@ -10,6 +10,12 @@ import { FocusNav } from 'openfilm/studio-ui/components/FocusNav.tsx';
+ import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
  import { applyStudioHost } from 'openfilm/studio-ui/lib/host.ts';
  import { mountChat } from '../chat/src/mount';
 +import { RecoveryGate } from './RecoveryGate';
-+import './login-city';
 +import { LoginGate } from './LoginGate';
 +import { DiagnosticLogsHost } from 'openfilm/studio-ui/components/DiagnosticLogsDrawer.tsx';
 +import { EnvironmentNotice } from './EnvironmentNotice';
 +import { No996Components } from './No996Components';
++import './login-city';
  import { CanvasModelPicker, canvasWritingModel } from '../chat/src/components/ModelPopover';
+ import { loadWritingMenu, watchWritingMenu, writingMenu } from '../chat/src/lib/writing-menu';
  import './shell.css';
- import '../chat/src/chat.css';
- 
- host.canvasWriting = { Picker: CanvasModelPicker, selection: canvasWritingModel };
+@@ -21,6 +27,6 @@ host.canvasWriting = {
+   menu: { read: writingMenu, subscribe: watchWritingMenu, load: loadWritingMenu },
+ };
  applyStudioHost();
 -createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /><SignInDialog /></StrictMode>);
-+createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /><RecoveryGate /><EnvironmentNotice /><No996Components /><LoginGate /><DiagnosticLogsHost /></StrictMode>);
- void mountChat(document.getElementById('of-chat')!);
++createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /><RecoveryGate /><EnvironmentNotice /><No996Components /><SignInDialog /><LoginGate /><DiagnosticLogsHost /></StrictMode>);
+ /* an editor in a window of its own (src/workbench-windows.mjs) has no chat: the main window's is the project's */
+ if (!ownWindow) void mountChat(document.getElementById('of-chat')!);

@@ -2,7 +2,7 @@
 id: architecture
 reader: 开发者、智能体
 fact-source: index.js、cordis.patch.yml、src/native/dsh-native-agent-service.mjs、src/film/template-reference.mjs、src/tools/export-policy.mjs
-checked: 0.25.6
+checked: 0.28.0
 rot-if: 进程模型、对话边界、预设/模板注入方式变化
 -->
 
@@ -50,6 +50,7 @@ rot-if: 进程模型、对话边界、预设/模板注入方式变化
 
 - **请求链**：OpenFilm 聊天组件 → [iframe facade](../src/official/official-facade.mjs) → [Studio Host RPC](../src/studio/studio-controller.mjs) → [原生 Agent 驱动](../src/native/dsh-native-agent-service.mjs) → DSH `sessionController`。浏览器路径/会话 ID 不是授权依据；Host 验证项目并根据 `(projectId, conversation)` 绑定会话。流式状态经 SSE 返回。
 - **模式与模型**：发送前确保当前剪辑 Agent 已注册一个必需的 `systemPrompt.context`；每次装配/刷新读取本会话的模式、实际阶段和自动导出，不拼到用户正文。当前模型留在菜单和请求元数据，不重复注入。项目指令、运行环境、技能目录仍由 DSH 分别提供，剪辑界面不把它们渲染成用户消息，工作模式继续用一个控件。手动模式优先；切回 Auto 清理旧阶段，模型根据新请求调用 `no996_mode` 更新阶段，Host 发 `mode_update` 刷新界面。这不是输入框层面的自动分类器。与 DSH `/plan` 一样，已发出的模型请求不被倒改；`/plan` 在轮中把选择排到下一个接受的步骤，剪辑模式则即时保存选择并在下一次提示装配/刷新时读取，不调用 `/plan`、不改变沙箱权限。切模型时以会话确认的模型和档位为准，「默认」不提交自造档位。
+- **三个入口，一份状态**：剪辑台面板里的聊天、DSH 原生会话里的输入框控件、模型自己调用的 `no996_mode` 共用同一套模式状态。剪辑台绑定的会话读写 `(projectId, conversation)` 那份；从 DSH 自己的输入框开的剪辑预设会话读写会话级的那份（[film-mode](../src/native/film-mode.mjs)、`~/.dsh/no996-openfilm/film-modes.json`、`/api/no996-openfilm/film-mode`）。`/film-mode` 是注册在 Agent 上下文上的命令，所以只有该预设的会话在斜杠菜单里看得到它。模式决定这一轮发哪些工具（[tool-exposure](../src/studio/tool-exposure.mjs)：快速对话 8、设计/批量 14、执行 23；auto 用实时 `effective`，读不到状态才发全量）。
 - **三种本机来源**：[技能目录](../src/native/film-skill-selection.mjs) 合并剪辑预设内置技能、OpenFilm 已启用的个人/项目技能，以及 DSH 设置中的[创作库](../src/host/creation-library.mjs)。导入 Markdown 不导入脚本和附件；启用后可在 `/` 菜单选用。提示词可独立保存；一个项目最多有一条明确启用的默认提示词。历史会话和 DSH 全局技能目录不受影响。
 - **引用与执行分离**：`skills:list` 不开模型回合，只返回目录和 ID。发送时 Host 按项目、启用状态和引用版本复核内容，才进入本轮上下文；不修改历史用户正文，不授予工具权限。联网 Skill 来源、附带资源和凭据管理未启用。
 - **Host 授权**：[创作能力分组](../src/host/creation-capabilities.mjs)用于工具可见性、分组设置和派发检查；混合用途工具读取参数做检查，DSH 网络工具在剪辑预设内单独限制。这些是产品入口策略，不是操作系统沙箱。[导出策略](../src/tools/export-policy.mjs)要求生产阶段、可编辑交付检查与用户启用自动导出，或使用活跃剪辑回合的单次 UI 确认；同一回合相同参数不重复排队。人工导出保持独立。

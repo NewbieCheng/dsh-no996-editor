@@ -1,0 +1,38 @@
+diff --git a/plugins/cut/src/components/ProjectView.tsx b/plugins/cut/src/components/ProjectView.tsx
+index 645a155..f5521a2 100644
+--- a/plugins/cut/src/components/ProjectView.tsx
++++ b/plugins/cut/src/components/ProjectView.tsx
+@@ -1098,6 +1098,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
+   const motionBlock = selectedBlocks.length === 1 && selectedBlocks[0]!.clipId && selectedBlocks[0]!.loc ? selectedBlocks[0]! : null;
+   /* the film's clips by id: the timeline asks of each of its blocks as it draws, hundreds of them */
+   const filmClipById = React.useMemo(() => new Map((film.film?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const))), [film.film]);
++  const character = filmClipById.get('character-theater');
++  const characterTitle = character?.src === 'character-theater/host.html'
++    ? overrideOf(character.overrides, { at: '#motion-title' })?.text ?? '随便做点什么' : null;
++  const saveCharacterTitle = (text: string) => {
++    const current = filmRef.current?.tracks.flatMap(track => track.clips).find(clip => clip.id === 'character-theater');
++    const loc = blocksRef.current.find(block => block.clipId === 'character-theater')?.loc;
++    if (!loc || current?.src !== 'character-theater/host.html') return Promise.resolve(t('plugin.cut.timeline.editFail'));
++    const next = nextOverrides(current.overrides, { at: '#motion-title' }, { text });
++    return editBlocks([{ loc, prop: 'overrides', value: next as unknown as Record<string, unknown> | null }], true);
++  };
+   const motionOfBlock = React.useCallback((block: TimelineBlock | null): Motion => {
+     const clip = block?.clipId ? filmClipById.get(block.clipId) : null;
+     return clip ? readMotion(clip as { id: string; style?: string }, film.film?.keyframes) : {};
+@@ -5370,7 +5380,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
+   const topBarTools = React.useMemo(() => (<>
+     {exportAway ? null : (<>
+     <Tooltip label={t('plugin.cut.projectMenu.export')} side="bottom" action="export">
+-      <button type="button" aria-label={t('plugin.cut.projectMenu.export')} aria-haspopup="dialog" aria-expanded={exportOpen} className={TOP_BTN}
++      <button type="button" data-tour-export="" aria-label={t('plugin.cut.projectMenu.export')} aria-haspopup="dialog" aria-expanded={exportOpen} className={TOP_BTN}
+         onClick={() => barDoes.askExport()}>
+         <Upload size={16} />
+       </button>
+@@ -5664,6 +5674,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
+                 ) : null}
+                 <div ref={setLibraryPreviewBar} data-library-preview-bar="" className="peer empty:hidden" />
+                 <div data-project-player="" hidden={Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">
++                  {characterTitle !== null ? <MotionTitleEditor key={projectId} value={characterTitle} save={saveCharacterTitle} /> : null}
+                   <ViewerBar
+                     timeMs={timeMs}
+                     clock={clock}

@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/providers.ts b/packages/openfilm/studio/ui/src/lib/providers.ts
-index 1c8899b..65e7f22 100644
+index ca3972d..529dbad 100644
 --- a/packages/openfilm/studio/ui/src/lib/providers.ts
 +++ b/packages/openfilm/studio/ui/src/lib/providers.ts
 @@ -55,8 +55,13 @@ export interface OwnProvider {
@@ -16,7 +16,7 @@ index 1c8899b..65e7f22 100644
  /** Another account signed in here: `id` names it for switching to or signing out of it; `account`, its email. */
  export interface OtherAccount {
    id: string;
-@@ -230,12 +235,13 @@ let stopAgents: (() => void) | undefined;
+@@ -232,15 +237,16 @@ let stopAgents: (() => void) | undefined;
  const subscribers = new Set<() => void>();
  const current = () => snapshot;
  const announce = () => channel?.postMessage('changed');
@@ -24,16 +24,19 @@ index 1c8899b..65e7f22 100644
 +const visibleSurface = () => document.visibilityState !== 'hidden' && (window as Window & { __no996SurfaceVisible?: boolean }).__no996SurfaceVisible !== false;
 +const refresh = () => { if (visibleSurface()) void readProviders().catch(() => {}); };
  const invalidate = () => { revision++; refresh(); };
--const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-+const refreshVisible = () => { followSignIn(); refresh(); };
+ const refreshVisible = () => { if (document.visibilityState === 'visible') refreshNow(); };
+ /* back in the window (from the browser a sign-in opened): read again, and a sign-in waiting asked of at once */
+ const refreshNow = () => { refresh(); if (snapshot?.signingIn?.provider) void checkSignIn(); };
  
  function followSignIn() {
 -  if (subscribers.size && snapshot?.signingIn?.provider) {
+-    poll ??= window.setInterval(() => void checkSignIn(), 1000);
 +  if (subscribers.size && visibleSurface() && (snapshot?.signingIn?.provider || snapshot?.providers.some(p => p.id === 'no996' && p.no996VoiceStatus === 'checking'))) {
-     poll ??= window.setInterval(refresh, 2000);
++    poll ??= window.setInterval(refresh, 2000);
    } else if (poll !== undefined) {
      window.clearInterval(poll);
-@@ -267,10 +273,10 @@ function publish(next: ProvidersState) {
+     poll = undefined;
+@@ -309,10 +315,10 @@ function publish(next: ProvidersState) {
    if (finished) announce();
  }
  
@@ -46,43 +49,47 @@ index 1c8899b..65e7f22 100644
      // A read started before a successful change must not put its older state back.
      if (started === revision) publish(next);
    }).finally(() => { if (reading?.result === result) reading = null; });
-@@ -283,6 +289,8 @@ function subscribe(notify: () => void) {
+@@ -325,6 +331,8 @@ function subscribe(notify: () => void) {
    if (subscribers.size === 1) {
-     window.addEventListener('focus', refresh);
+     window.addEventListener('focus', refreshNow);
      document.addEventListener('visibilitychange', refreshVisible);
 +    window.addEventListener('no996:surface-visible', refreshVisible);
 +    window.addEventListener('no996-auth-changed', invalidate);
      try {
        channel = new BroadcastChannel('openfilm.providers');
        channel.onmessage = invalidate;
-@@ -304,6 +312,8 @@ function subscribe(notify: () => void) {
+@@ -346,6 +354,8 @@ function subscribe(notify: () => void) {
      followSignIn();
-     window.removeEventListener('focus', refresh);
+     window.removeEventListener('focus', refreshNow);
      document.removeEventListener('visibilitychange', refreshVisible);
 +    window.removeEventListener('no996:surface-visible', refreshVisible);
 +    window.removeEventListener('no996-auth-changed', invalidate);
      channel?.close();
      channel = undefined;
      stopAgents?.();
-@@ -333,7 +343,7 @@ export interface ProvidersHook {
+@@ -374,10 +384,8 @@ export interface ProvidersHook {
+   switchAccount: (id: string, account: string) => Promise<boolean>;
    /** sign out of another account and report whether it succeeded */
    signOutAccount: (id: string, account: string) => Promise<boolean>;
-   /** who makes that kind of media: a provider id with its model, or '' (none) */
+-  /** who makes that kind of media: a provider id with its model, or '' (none chosen: what can run) */
 -  choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
+-  /** that kind of media turned off (None): nothing makes it until a model is chosen again */
+-  turnOff: (verb: ProviderVerb) => Promise<void>;
++  /** who makes that kind of media: a provider id with its model, or '' (none) */
 +  choose: (verb: ProviderVerb, provider: string, pick?: { model?: string; no996VoiceAuto?: true }) => Promise<void>;
    /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
    chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
    /** the library searched by meaning at OpenFilm's service, or by its words alone */
-@@ -341,7 +351,7 @@ export interface ProvidersHook {
-   /** the agent, model and thinking that translate; null: the agent the chat is on */
-   setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
+@@ -387,7 +395,7 @@ export interface ProvidersHook {
+   /** translating turned off (None): nothing translates until an agent's model is chosen again */
+   turnTranslateOff: () => Promise<void>;
    /** the state asked again (what Local services makes changed) */
 -  reload: () => Promise<void>;
 +  reload: (options?: { no996VoiceRefresh?: boolean }) => Promise<void>;
    /** one of the person's own services added (id null) or changed; resolves whether it was kept */
    saveService: (id: string | null, fields: OwnServiceFields) => Promise<boolean>;
    removeService: (id: string) => Promise<void>;
-@@ -362,11 +372,26 @@ export const providerIcon = (id: string): string | undefined => snapshot?.provid
+@@ -408,11 +416,26 @@ export const providerIcon = (id: string): string | undefined => snapshot?.provid
  /** A service's website as people know it: its plugin's, else Studio's own for OpenFilm. */
  export const siteOf = (p: Pick<OwnProvider, 'id' | 'site'>): string | undefined => p.site ?? PROVIDER_SITES[p.id];
  
@@ -110,15 +117,17 @@ index 1c8899b..65e7f22 100644
    const [problem, setProblem] = React.useState<string | null>(null);
    const [problemFor, setProblemFor] = React.useState<string | null>(null);
    const [busy, setBusy] = React.useState<string | null>(null);
-@@ -412,16 +437,17 @@ export function useProviders(): ProvidersHook {
+@@ -458,8 +481,7 @@ export function useProviders(): ProvidersHook {
      switchAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}/use`, { method: 'POST' }),
      signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
      cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
 -    choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
+-    turnOff: async (verb) => { await change(verb, '/use', { method: 'PUT', json: { verb, off: true } }); },
 +    choose: async (verb, provider, pick) => { await change(verb, verb === 'tts' ? '/no996-voice-choice' : '/use', { method: 'PUT', json: { verb, provider: verb === 'tts' ? provider : provider || null, ...pick } }); },
      chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
      setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
      setTranslateWith: async (model) => { await change('translate-with', '/translate-with', { method: 'PUT', json: { model } }); },
+@@ -467,9 +489,10 @@ export function useProviders(): ProvidersHook {
      saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
      removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
      /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */

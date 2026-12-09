@@ -23,5 +23,6 @@ test('the declared playwright matches the version OpenFilm asks for', () => {
   const ours = read('package.json');
   const openfilm = read('node_modules/openfilm/package.json');
   assert.equal(ours.dependencies['playwright-core'], openfilm.dependencies['playwright-core']);
-  assert.equal(ours.bundledDependencies.includes('openfilm'), true);
+  // 0.28 起内核来自独立包（alias），不再跟着主包 bundle，主包体积从 66MiB 降到 24MiB。
+  assert.match(String(ours.dependencies.openfilm), /^npm:@newbiecheng\/openfilm-kernel@\d+\.\d+\.\d+$/, 'the kernel is its own package, installed by alias');
 });

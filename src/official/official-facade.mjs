@@ -837,6 +837,10 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
   };
   return {
     platform: ['darwin', 'win32', 'linux'].includes(bridge.platform) ? bridge.platform : 'unknown',
+    // 0.5 桌面壳在模块初始化时就调用 zoomFactor()/zoomed()：缺了会让 #root 永远空着
+    // （表现为 BOOT_RENDER_TIMEOUT → IFRAME_SILENT_TIMEOUT）。嵌入态按页面自身 DPR 作答。
+    zoomFactor: () => (Number.isFinite(globalThis.devicePixelRatio) && globalThis.devicePixelRatio > 0 ? globalThis.devicePixelRatio : 1),
+    zoomed: () => {},
     hello: async () => ({ flavor: 'dsh', version: '0.3.1', ffmpeg: null, update: null, ...layout, chatMin: 340, studioMin: 640, fullScreen: false }),
     // Browsers cannot reveal an OS path for a File. The official composer will
     // use its upload path and report an explicit error until that is connected.

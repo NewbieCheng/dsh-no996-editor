@@ -25,7 +25,8 @@ let cachedLibraryModule;
 /** Use the packaged offline catalog with the unmodified 0.5.2 kernel. The
  * upstream override is Host configuration; never accept it from a request. */
 export function configureOfflineLibrary() {
-  if (require('openfilm/package.json').version !== '0.5.2') return;
+  // 0.28 起内核升到 0.5.5：库里 index 的格式没变，别再用精确版本把离线素材整个关掉。
+  if (!/^0\.5\./.test(String(require('openfilm/package.json').version))) return;
   const bundled = fileURLToPath(new URL('../../vendor/openfilm-offline-library/', import.meta.url));
   // A lightweight build uses the kernel's own library rather than pointing
   // it at a nonexistent bundled catalog.

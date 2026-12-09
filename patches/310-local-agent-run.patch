@@ -1,0 +1,412 @@
+diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
+index 510ddb8..360d75d 100644
+--- a/apps/desktop/chat/src/lib/local-agent-run.ts
++++ b/apps/desktop/chat/src/lib/local-agent-run.ts
+@@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
+  */
+ export function ourToolName(title: string | undefined, rawInput: unknown): string | undefined {
+   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as { server?: unknown; tool?: unknown };
+-  if (input.server === 'openfilm' && typeof input.tool === 'string') return `mcp__openfilm__${input.tool}`;
+-  const ours = /^(?:mcp__|mcp\.)?openfilm(?:__|\.|:|\/)(.+)$/i.exec((title ?? '').trim());
+-  return ours ? `mcp__openfilm__${ours[1]!.trim()}` : undefined;
++  const oursServer = input.server === 'openfilm' || input.server === 'no996-openfilm';
++  if (oursServer && typeof input.tool === 'string') return `mcp__openfilm__${input.tool}`;
++  const trimmed = (title ?? '').trim();
++  const ours = /^(?:mcp__|mcp\.)?(?:no996[-_.])?openfilm(?:__|\.|:|\/)(.+)$/i.exec(trimmed);
++  if (ours) return `mcp__openfilm__${ours[1]!.trim()}`;
++  if (/^(?:no996|openfilm)_[A-Za-z0-9_]+$/.test(trimmed)) return `mcp__openfilm__${trimmed}`;
++  return undefined;
++}
++
++/**
++ * Host MCP tools (`no996_*` and legacy `openfilm_*`) are not in upstream's publicActivity catalog, so they
++ * collapse to `act.working`. That act is ephemeral: only the live status line, never a
++ * tool row — so a turn with dozens of Host tools looks like endless thinking with no work. Map them
++ * onto closed acts that stay in the transcript.
++ */
++export function hostOpenfilmActivity(mcpName: string): LocalActivity {
++  const raw = mcpName.replace(/^mcp__openfilm__/i, '');
++  const short = raw.replace(/^(?:no996|openfilm)_/i, '');
++  switch (short) {
++    case 'transcribe':
++      return { act: 'audio.transcribe' };
++    case 'frame':
++    case 'face_analysis':
++    case 'cutout':
++      return { act: 'film.frames' };
++    case 'film':
++    case 'storyboard':
++    case 'mode':
++      return { act: 'film.review' };
++    case 'clip':
++    case 'sfx':
++    case 'audio':
++      return { act: 'film.arrange' };
++    case 'export':
++      return { act: 'film.check' };
++    case 'guide':
++    case 'library':
++    case 'kit':
++    case 'rhythm':
++    case 'fonts':
++      return { act: 'research.read' };
++    case 'assets':
++    case 'get':
++      return { act: 'files.read', detail: clipDetail(raw) };
++    case 'generate_image':
++      return { act: 'asset.genImage' };
++    case 'draft':
++      return { act: 'scene.write' };
++    case 'cli':
++    default:
++      return { act: 'command.run', detail: clipDetail(raw || 'no996') };
++  }
+ }
+ 
+ /**
+@@ -162,7 +211,20 @@ export function localToolActivity(
+      rawInput.arguments (next to server / tool). Recognize that first. */
+   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown> & { server?: unknown; tool?: unknown; arguments?: unknown };
+   const tool = ourToolName(name, rawInput);
+-  if (tool) return publicActivity(tool, input.arguments ?? (input.server === 'openfilm' ? {} : rawInput)) ?? null;
++  if (tool) {
++    const args = input.arguments ?? ((input.server === 'openfilm' || input.server === 'no996-openfilm') ? {} : rawInput);
++    const activity = publicActivity(tool, args);
++    /* Upstream catalog hit (look / check / …): keep that projection. `working` means "unknown tool" —
++       Host openfilm_* always land there, so promote them to a lasting row. */
++    if (activity && activity.act !== 'working') return activity;
++    if (activity === null) return null;
++    return hostOpenfilmActivity(tool);
++  }
++  /* Our Host MCP under an unrecognized title still belongs on the film row, not the status line. */
++  if (input.server === 'no996-openfilm' || input.server === 'openfilm') {
++    const tip = typeof input.tool === 'string' ? input.tool : name;
++    return hostOpenfilmActivity(`mcp__openfilm__${tip}`);
++  }
+   /* Other MCP tools (Codex's own browser, computer use…): not film work, not drawn */
+   if (typeof input.server === 'string' || /^mcp[._]/.test(name)) return null;
+   const files = touchedFiles(extra, input);
+@@ -231,15 +293,34 @@ export function acpUpdateToEvent(
+       if (content?.type !== 'text' || !content.text) return null;
+       return { type: 'agent-text', turnNo: ctx.turnNo, partId: `${ctx.turnNo}:${ctx.part}`, text: content.text };
+     }
+-    case 'agent_thought_chunk':
+-      return { type: 'agent-thinking' };
++    /* no996-editor: the bridging agent does report its reasoning, so carry the text through instead of
++     * dropping it — the transcript turns it into a "thought for 6s" block the person can open. */
++    case 'agent_thought_chunk': {
++      const content = update.content as { type?: string; text?: string } | undefined;
++      const text = content?.type === 'text' && content.text ? content.text : undefined;
++      return {
++        type: 'agent-thinking', turnNo: ctx.turnNo, partId: `thought:${ctx.turnNo}`,
++        ...(text ? { text } : {}),
++      };
++    }
+     case 'tool_call': {
+-      const activity = localToolActivity(
+-        update.title as string | undefined,
++      /* Prefer ACP's toolName when the title is an opaque MCP label — bare openfilm_*
++         is enough for ourToolName after the no996-openfilm recognition fix. */
++      const titled = typeof update.title === 'string' ? update.title : undefined;
++      const named = typeof (update as { toolName?: unknown }).toolName === 'string'
++        ? String((update as { toolName?: string }).toolName)
++        : undefined;
++      const known = localToolActivity(
++        named || titled,
+         update.kind as string | undefined,
+         update.rawInput,
+         { locations: (update as { locations?: unknown }).locations, content: (update as { content?: unknown }).content },
+       );
++      // The Host explicitly named the real tool. Preserve the invocation even if
++      // OpenFilm has no film-specific label for it; never display arbitrary input.
++      const activity = known?.act === 'working' && named && /^[\w.:-]{1,80}$/.test(named)
++        ? { ...known, act: 'tool.call' as const }
++        : known;
+       if (!activity) return null;
+       return {
+         type: 'agent-act',
+@@ -247,6 +328,9 @@ export function acpUpdateToEvent(
+         turnNo: ctx.turnNo,
+         act: activity.act,
+         ...(activity.query ? { query: activity.query } : {}),
++        /* no996-editor: the real tool name travels beside the act, so the row can say what ran. The
++           bridging agent knows it; the closed act only says what it meant for the film. */
++        ...(named ? { tool: named.slice(0, 80) } : {}),
+       };
+     }
+     case 'tool_call_update': {
+@@ -377,7 +461,11 @@ export class LocalAgentTurn {
+     if (kind === 'tool_call_update') this.refineAct(update);
+     if (!event) { if (closed || kind === 'tool_call_update') this.emit(); return; }
+     if (event.type === 'agent-text') {
+-      const full = (this.partText.get(this.part) ?? '') + event.text;
++      const prev = this.partText.get(this.part) ?? '';
++      /* no996-editor: the Host streams word deltas, then commits the full paragraph;
++         take the commit over instead of appending it behind what streamed. */
++      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
++      const full = committed && prev && event.text.startsWith(prev) ? event.text : prev + event.text;
+       this.partText.set(this.part, full);
+       event = { ...event, text: full };
+     }
+@@ -426,7 +514,11 @@ export class LocalAgentTurn {
+       this.items = [...this.items, { id: this.openThought, kind: 'thought', text, turnNo: this.turnNo, pending: true, startedAt: Date.now() }];
+     } else if (text) {
+       const prev = this.items.find((item) => item.id === this.openThought);
+-      this.patchItem(this.openThought, { text: (prev?.text ?? '') + text });
++      const prevText = prev?.text ?? '';
++      /* no996-editor: word deltas accumulate here; the committed block carries the
++         whole paragraph, so take it over instead of doubling what streamed. */
++      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
++      this.patchItem(this.openThought, { text: committed && prevText && text.startsWith(prevText) ? text : prevText + text });
+     }
+     if (!this.state.thinking) this.state = { ...this.state, thinking: true };
+     this.emit();
+@@ -577,13 +669,117 @@ interface LiveSession {
+ 
+ const sessions = new Map<string, LiveSession>();
+ 
++const attaching = new Map<string, Promise<LiveSession | null>>();
++const lastAttachedSessionKey = new Map<LocalAgentId, string>();
++
+ /**
+  * Forget this agent's sessions here (the shell closes its side): the next turn starts a new one, signed
+  * in as whatever account it is on now — not the one a session opened earlier was holding.
+  */
+ export function forgetLocalAgentSessions(agent: LocalAgentId): void {
+   for (const [k, s] of sessions) if (s.agent === agent) sessions.delete(k);
++  attaching.clear();
++  lastAttachedSessionKey.delete(agent);
+ }
++
++/**
++ * no996-editor: bind the page key and read context usage + configOptions when a
++ * conversation is opened or switched — without waiting for the first prompt.
++ */
++export async function attachLocalAgentSession({
++  projectId,
++  conversation,
++  resume = null,
++  agent,
++  cwd,
++  meta,
++  onOptions,
++}: {
++  projectId: string;
++  conversation: string;
++  resume?: string | null;
++  agent: LocalAgentId;
++  cwd: string;
++  meta?: Record<string, unknown>;
++  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
++}): Promise<LocalAgentSessionInfo | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge) return null;
++  listen();
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  lastAttachedSessionKey.set(agent, sessionKey);
++  const existing = sessions.get(sessionKey);
++  if (existing && existing.cwd === cwd) {
++    if (onOptions && existing.info.configOptions) onOptions(existing.info.configOptions);
++    tellContext();
++    return existing.info;
++  }
++  let pending = attaching.get(sessionKey);
++  if (!pending) {
++    pending = (async () => {
++      const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
++      if (!started.ok) return null;
++      const session: LiveSession = {
++        key: started.key,
++        agent,
++        cwd,
++        info: started.info,
++        projectId,
++        conversation,
++        needsHistoryCarryOver: Boolean(resume && !(started.info as { activeTurn?: unknown }).activeTurn && (!started.info.resumed || started.info.sessionId !== resume)),
++      };
++      sessions.set(sessionKey, session);
++      const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
++      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
++        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
++      }
++      const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
++      if (initialMode && typeof initialMode === 'object') {
++        recordWorkMode(started.key, initialMode as Partial<WorkModeState>);
++      }
++      tellContext();
++      return session;
++    })().finally(() => {
++      if (attaching.get(sessionKey) === pending) attaching.delete(sessionKey);
++    });
++    attaching.set(sessionKey, pending);
++  }
++  const session = await pending;
++  if (!session) return null;
++  onOptions?.(session.info.configOptions);
++  return session.info;
++}
++
++/**
++ * no996-editor: push a model/thinking/permission selection straight to the
++ * currently attached live session so changes apply before a turn is sent.
++ */
++export async function applyLiveSessionOption(
++  agent: LocalAgentId,
++  configId: string,
++  value: unknown,
++  scope: { projectId: string; conversation: string },
++): Promise<LocalAgentSessionInfo['configOptions'] | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption || !scope?.projectId || !scope.conversation) return null;
++  const preferredKey = `${scope.projectId}:${scope.conversation}:${agent}`;
++  if (preferredKey) {
++    const inflight = attaching.get(preferredKey);
++    if (inflight) await inflight.catch(() => null);
++  }
++  const target = sessions.get(preferredKey);
++  if (!target) return null;
++  const option = target.info.configOptions?.find(o => o.id === configId);
++  if (!option?.options?.some(o => o.value === value)) return null;
++  const res = await bridge.setOption(target.key, configId, value).catch(() => null);
++  const updated = res?.ok ? res.result?.configOptions : undefined;
++  if (Array.isArray(updated) && updated.length) {
++    target.info.configOptions = updated;
++    return updated;
++  }
++  return null;
++}
++
+ /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
+    the agent's own chat shows it. By session: each conversation has its own. ── */
+ 
+@@ -605,6 +801,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+   );
+ }
+ 
++export type WorkMode = 'auto' | 'chat' | 'design' | 'batch' | 'produce';
++export type WorkPhase = 'chat' | 'design' | 'produce';
++export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
++
++const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
++const workModeByKey = new Map<string, WorkModeState>();
++const modeListeners = new Set<() => void>();
++const tellMode = () => { for (const listener of modeListeners) listener(); };
++
++function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
++  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' ? raw.mode : 'auto';
++  const effective: WorkPhase = raw?.effective === 'design' || raw?.effective === 'produce' || raw?.effective === 'chat'
++    ? (mode === 'auto' ? raw.effective : mode)
++    : (mode === 'auto' ? 'chat' : mode);
++  const autoExport = raw?.autoExport === true;
++  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
++  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
++  return { mode, effective, autoExport, reason, updatedAt };
++}
++
++function recordWorkMode(key: string, raw: Partial<WorkModeState> | undefined): void {
++  if (!key || !raw) return;
++  workModeByKey.set(key, normalizeWorkMode(raw));
++  tellMode();
++}
++
++export function useAgentWorkMode(projectId: string, conversation: string, agent: LocalAgentId): WorkModeState {
++  return React.useSyncExternalStore(
++    (listener) => { modeListeners.add(listener); return () => { modeListeners.delete(listener); }; },
++    () => {
++      const session = sessions.get(`${projectId}:${conversation}:${agent}`);
++      return (session ? workModeByKey.get(session.key) : undefined) ?? DEFAULT_WORK_MODE;
++    },
++    () => DEFAULT_WORK_MODE,
++  );
++}
++
++export async function setAgentWorkMode(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  mode: WorkMode,
++): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption) return null;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!target) {
++    return null;
++  }
++  const prev = workModeByKey.get(target.key);
++  const optimistic = normalizeWorkMode({
++    mode,
++    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode,
++    autoExport: prev?.autoExport ?? false,
++    updatedAt: Date.now(),
++  });
++  workModeByKey.set(target.key, optimistic);
++  tellMode();
++  const res = await bridge.setOption(target.key, 'work_mode', mode).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (res?.ok && settled) {
++    const normalized = normalizeWorkMode(settled);
++    workModeByKey.set(target.key, normalized);
++    tellMode();
++    return normalized;
++  }
++  return optimistic;
++}
++
++export async function setAgentAutoExport(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  autoExport: boolean,
++): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption) return null;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!target) return null;
++  const prev = workModeByKey.get(target.key) ?? DEFAULT_WORK_MODE;
++  const optimistic = normalizeWorkMode({ ...prev, autoExport, updatedAt: Date.now() });
++  workModeByKey.set(target.key, optimistic);
++  tellMode();
++  const res = await bridge.setOption(target.key, 'work_mode', { autoExport }).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (res?.ok && settled) {
++    const normalized = normalizeWorkMode(settled);
++    workModeByKey.set(target.key, normalized);
++    tellMode();
++    return normalized;
++  }
++  return optimistic;
++}
+ /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
+    command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
+    as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
+@@ -678,6 +969,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+ 
+ /** One event from the shell into its turn (live, or replayed after a reload). */
+ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
++  /* no996-editor: the bridging Host streams word deltas as kind:'stream' (the 0.4.0
++     shell merged them live; 0.5.2 upstream drops them, so thinking never shows and
++     text arrives in whole paragraphs). Feed deltas through apply(); the commit that
++     follows takes the streamed row over (see think/apply), seals need no action:
++     the next event or the turn end closes the row. */
++  if (event.kind === 'stream') {
++    const s = (event as { stream?: { t?: unknown; kind?: unknown; text?: unknown } }).stream;
++    if (s?.t === 'delta' && typeof s.text === 'string' && s.text) {
++      if (s.kind === 'thought') turn.apply({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: s.text } } as never);
++      else turn.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: s.text } } as never);
++    }
++    return;
++  }
+   if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
+   else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
+   else if (event.kind === 'permission') {
+@@ -713,7 +1017,7 @@ function listen(): void {
+     }
+     if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
+       const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
+-      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
++      if (typeof used === 'number' && typeof size === 'number' && size >= 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
+       /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
+       const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
+       if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);

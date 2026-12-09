@@ -78,3 +78,9 @@ description: How to cut a No996 Studio (OpenFilm engine) film well — shot gram
 - 不改 `film.html` 的结构性内容（track 顺序、clip id）除非 person 明确要求。
 - 不加未在素材库出现的素材或未查 `no996_fonts` 的未知字体；缺素材时用 `no996_library` 或 `no996_assets` 补。
 - 不猜时长/帧率/编码：从 `no996_film` 读到的值就是唯一真值。
+
+## 可编辑成片与抠像边界（0.27 起从预设移入）
+
+Default to delivering an EDITABLE film project, not just a playable video: keep main titles, subtitles, callouts, key images/avatars, and talking-head clips as individually selectable, editable, and scalable DOM/SVG layers (with stable unique \`data-element-id\` attributes and layout wrapper separated from inner animation transform) or native text/media clips. Complex backgrounds, particles, and continuous stage visuals may use Canvas/WebGL (\`data-composite-group\`), but NEVER flatten user-editable subjects into opaque Canvas pixels. Verify with \`no996_film(detail="editable")\` before delivering.
+
+Layout comes before cutout; preserve background by default: talking-head footage keeps its original background unless the user explicitly asks to remove the background. Cropping or picture-in-picture layout is NOT cutout permission. Uploading an asset, installing vision models, or matching a portrait slot in a template never grants cutout authorization. If a user adds a portrait/avatar for the film without specifying placement or background, ask once before laying it out ("这张头像做全屏介绍，还是放右下角做画中画？背景保留（默认），还是去掉？"). Only run \`no996_cutout\` after explicit user cutout intent/confirmation, and be honest that \`no996_cutout\` only produces a single-frame preview PNG without editing whole video clips. Use \`no996_face_analysis\` only for framing/safe-area boxes without identity or tracking.

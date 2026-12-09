@@ -1,74 +1,24 @@
 diff --git a/packages/openfilm/studio/ui/src/lib/hover-open.ts b/packages/openfilm/studio/ui/src/lib/hover-open.ts
-index f1e86ab..6833a32 100644
+index bbb8e14..7692f9c 100644
 --- a/packages/openfilm/studio/ui/src/lib/hover-open.ts
 +++ b/packages/openfilm/studio/ui/src/lib/hover-open.ts
-@@ -6,15 +6,30 @@ export const PROJECT_SIDEBAR_WIDTH = 224;
+@@ -6,7 +6,18 @@ export const PROJECT_SIDEBAR_WIDTH = 224;
  const OPEN_MS = 120;
  /* the sidebar docked or put away, for every project's page of the window (each tab is a page of its own) */
  const DOCKED_KEY = 'openfilm.project-sidebar.docked';
 -const readDocked = () => { try { return localStorage.getItem(DOCKED_KEY) === '1'; } catch { return false; } };
-+const readDocked = (fallback = false) => {
-+  try { const value = localStorage.getItem(DOCKED_KEY); return value === null ? fallback : value === '1'; }
-+  catch { return fallback; }
++/* no996: 嵌在 DSH 里时，左边的项目树默认收起（桌面窗口里上次拖开的宽度不带到嵌入页里；
++   仍可随时拖出来，setDocked 之后本页按用户的选择）。底部对话栏不受影响。 */
++const embeddedHost = () => Boolean(
++  (globalThis as { openfilmNative?: { hostPrefs?: { no996?: boolean } } }).openfilmNative?.hostPrefs?.no996
++  || (globalThis as { studioHost?: { no996?: boolean } }).studioHost?.no996,
++);
++const readDocked = () => {
++  try {
++    if (embeddedHost()) return false;
++    return localStorage.getItem(DOCKED_KEY) === '1';
++  } catch { return false; }
 +};
  const keepDocked = (docked: boolean) => { try { localStorage.setItem(DOCKED_KEY, docked ? '1' : '0'); } catch { /* private window */ } };
  const CLOSE_MS = 220;
  
--export function useHoverOpen() {
-+const subscribeExternalNavigation = (listener: () => void) => {
-+  window.addEventListener('no996:sidebar-state', listener);
-+  return () => window.removeEventListener('no996:sidebar-state', listener);
-+};
-+const externalNavigation = () => (window as Window & { __no996ExternalNavigation?: boolean }).__no996ExternalNavigation === true;
-+
-+export function useHoverOpen(opts?: { disabled?: boolean }) {
-+  const hostNavigation = React.useSyncExternalStore(subscribeExternalNavigation, externalNavigation, () => false);
-+  const external = opts?.disabled === true && hostNavigation;
-+  const disabled = opts?.disabled === true;
-   const corner = React.useRef<HTMLDivElement>(null);
-   const trigger = React.useRef<HTMLButtonElement>(null);
-   const drawer = React.useRef<HTMLElement>(null);
--  const [mode, setMode] = React.useState<'preview' | 'docked' | null>(() => (readDocked() ? 'docked' : null));
-+  // No996 uses one project sidebar. On a wide workbench it starts visible;
-+  // an explicit user choice still takes precedence and hover stays disabled.
-+  const [mode, setMode] = React.useState<'preview' | 'docked' | null>(() =>
-+    readDocked(disabled && typeof window !== 'undefined' && window.innerWidth >= 960) ? 'docked' : null);
-   /* docked or put away in another project's page: the same here */
-   React.useEffect(() => {
-     const sync = (event: StorageEvent) => {
-@@ -24,8 +39,10 @@ export function useHoverOpen() {
-     window.addEventListener('storage', sync);
-     return () => window.removeEventListener('storage', sync);
-   }, []);
--  const open = mode !== null;
--  const docked = mode === 'docked';
-+  // Layout consumers see zero sidebar width without modifying the saved dock
-+  // preference. Leaving the embedded surface therefore restores native mode.
-+  const open = !external && mode !== null;
-+  const docked = !external && mode === 'docked';
-   const timer = React.useRef<number | null>(null);
-   const hoverSuppressed = React.useRef(false);
-   const clear = React.useCallback(() => {
-@@ -43,6 +60,7 @@ export function useHoverOpen() {
-     setMode(previous => previous === 'preview' ? null : previous);
-   }, [clear]);
-   const showPreview = () => {
-+    if (disabled) return;
-     clear();
-     setMode(previous => previous ?? 'preview');
-   };
-@@ -55,6 +73,7 @@ export function useHoverOpen() {
-     }
-   };
-   const hover = (event: React.PointerEvent) => {
-+    if (disabled) return;
-     if (event.pointerType !== 'mouse' || event.buttons || open || hoverSuppressed.current || timer.current !== null) return;
-     timer.current = window.setTimeout(() => {
-       timer.current = null;
-@@ -120,5 +139,5 @@ export function useHoverOpen() {
-       window.removeEventListener('blur', dismissPreview);
-     };
-   }, [open, docked, clear, dismiss, dismissPreview]);
--  return { open, docked, corner, trigger, drawer, hover, leaveCorner, showPreview, toggle, dismissPreview, focusFirst };
-+  return { open, docked, external, corner, trigger, drawer, hover, leaveCorner, showPreview, toggle, dismissPreview, focusFirst };
- }

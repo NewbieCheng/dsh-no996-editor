@@ -17,11 +17,9 @@ export function createStudioStatusViews(React) {
     strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, ...props,
   }, ...children);
   const icons = {
-    sadWarn: () => svg(null,
-      h('circle', { cx: 12, cy: 12, r: 10 }),
-      h('path', { d: 'M8 16c1.5-1.5 6.5-1.5 8 0' }),
-      h('path', { d: 'M17 8v2' }),
-      h('path', { d: 'M12 7v6' }),
+    alert: () => svg({ strokeWidth: 1.9 },
+      h('circle', { cx: 12, cy: 12, r: 9 }),
+      h('path', { d: 'M12 7.5v5' }),
       h('path', { d: 'M12 16h.01' })),
     retry: () => svg(null,
       h('path', { d: 'M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }),
@@ -31,15 +29,22 @@ export function createStudioStatusViews(React) {
     copy: () => svg(null, h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })),
     check: () => svg(null, h('polyline', { points: '20 6 9 17 4 12' })),
     send: () => svg(null, h('line', { x1: 22, y1: 2, x2: 11, y2: 13 }), h('polygon', { points: '22 2 15 22 11 13 2 9 22 2' })),
-    bulb: () => svg(null,
-      h('path', { d: 'M9 18h6' }),
-      h('path', { d: 'M10 22h4' }),
-      h('path', { d: 'M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1.02.37 1.95 1.5 3.5.76.76 1.23 1.52 1.41 2.5' })),
-    chevron: () => svg({ width: 14, height: 14 }, h('polyline', { points: '9 18 15 12 9 6' })),
+    log: () => svg(null,
+      h('path', { d: 'M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z' }),
+      h('path', { d: 'M14 3v5h4' }),
+      h('path', { d: 'M9 12h6' }),
+      h('path', { d: 'M9 16h4' })),
+    chevronDown: () => svg({ width: 12, height: 12 }, h('polyline', { points: '6 9 12 15 18 9' })),
     mark: () => svg({ width: 44, height: 44 }, h('rect', { x: 2, y: 4, width: 20, height: 16, rx: 4 }), h('path', { d: 'M10 9l5 3-5 3V9z', fill: 'currentColor', stroke: 'none' })),
   };
+  // Each character gets its own span so the connection line can ripple.
+  const wave = text => Array.from(text).map((character, index) => h('span', {
+    key: index, className: 'n996s-wave-char',
+    style: { animationDelay: `${(index * 0.08).toFixed(2)}s` },
+  }, character === ' ' ? '\u00a0' : character));
 
   function renderLoading({ t, brandIcon, recover, recoverLabel, preset }) {
+    const hint = t('studioLoadingHint');
     return h('div', { className: 'n996s-stage', role: 'status', 'data-no996-status': 'loading' },
       h('div', { className: 'n996s-loading' },
         h('h1', { className: 'n996s-sr-only' }, t('studioLoading')),
@@ -47,7 +52,9 @@ export function createStudioStatusViews(React) {
         h('div', { className: 'n996s-loader-wrap', 'aria-hidden': true },
           h('div', { className: 'n996s-loader-box' }, brandIcon ?? icons.mark())),
         h('div', { className: 'n996s-progress', 'aria-hidden': true }, h('span', null)),
-        h('p', { className: 'n996s-loading-status' }, t('studioLoadingHint')),
+        h('p', { className: 'n996s-loading-status' },
+          h('span', { className: 'n996s-sr-only' }, hint),
+          h('span', { className: 'n996s-wave', 'aria-hidden': true }, wave(hint))),
         typeof recover === 'function' ? h('button', { type: 'button', className: 'n996s-recover', onClick: recover }, recoverLabel) : null,
         preset && !preset.ok
           ? h('p', { className: 'n996s-preset' }, `${t('presetMissing')} ${String(preset.detail || '').slice(0, 120)}`)
@@ -65,47 +72,45 @@ export function createStudioStatusViews(React) {
       : safeCode === 'OFFICIAL_SHELL_UNAVAILABLE' ? 'studioShellMismatch'
         : safeCode === 'RESTART_REQUIRED' ? 'studioRestartHint' : 'studioErrorDesc';
     const copied = copyStatus === 'studioCopied';
-    return h('div', { className: 'n996s-stage', 'data-no996-status': 'failure' },
-      h('section', { className: 'n996s-card', 'aria-labelledby': TITLE_ID },
-        h('div', { className: 'n996s-cute-icon', 'aria-hidden': true }, icons.sadWarn()),
-        h('h2', { id: TITLE_ID, className: 'n996s-title', role: 'alert' }, t('studioErrorTitle')),
-        h('p', { className: 'n996s-sub' }, t(descKey)),
-        h('div', { className: 'n996s-advice' },
-          h('span', { className: 'n996s-advice-icon', 'aria-hidden': true }, icons.bulb()),
-          h('div', { className: 'n996s-advice-text' },
-            h('p', null, t('studioStep1')),
-            h('p', null, h('strong', null, t('studioStep2'))),
-            h('p', null, t('studioStep3')))),
-        h('div', { className: 'n996s-actions' },
-          h('button', { type: 'button', className: 'n996s-btn n996s-btn--primary', onClick: onRetry },
-            icons.retry(), t('studioRetry')),
-          h('div', { className: 'n996s-secondary' },
-            h('button', {
-              type: 'button', className: 'n996s-text-btn',
-              'data-copied': copied ? '' : undefined,
-              onClick: () => onCopySummary?.(summary),
-            },
-            copied ? icons.check() : icons.copy(),
-            copied ? t('studioCopied') : t('studioCopyDiagnostic')),
-            h('a', { className: 'n996s-text-btn', href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer' },
-              icons.send(), t('studioContact')))),
+    const codeLine = `${t('studioErrorCode')}: ${Number.isInteger(httpStatus) ? `HTTP ${httpStatus}` : safeCode}`;
+    const logToggle = h('button', {
+      type: 'button', className: 'n996s-btn n996s-btn--glass',
+      'aria-expanded': showLog, 'aria-controls': LOG_ID, onClick: onToggleLog,
+    }, icons.log(), t(showLog ? 'studioFailureDetailsHide' : 'studioFailureDetails'),
+    h('span', { className: 'n996s-chev', 'data-open': showLog ? '' : undefined, 'aria-hidden': true }, icons.chevronDown()));
+    const logContent = h('div', {
+      id: LOG_ID, className: 'n996s-log',
+      'data-open': showLog ? '' : undefined, 'aria-hidden': !showLog,
+    },
+    h('div', { className: 'n996s-log-clip' },
+      h('div', { className: 'n996s-log-body' },
+        h('p', { className: 'n996s-log-desc' }, t(descKey)),
+        h('pre', { className: 'n996s-pre', role: 'region', 'aria-label': t('studioDiagnosticLog') }, summary),
+        h('div', { className: 'n996s-log-actions' },
+          h('button', {
+            type: 'button', className: 'n996s-text-btn',
+            'data-copied': copied ? '' : undefined,
+            onClick: () => onCopySummary?.(summary),
+          }, copied ? icons.check() : icons.copy(), copied ? t('studioCopied') : t('studioCopyDiagnostic')),
+          h('a', { className: 'n996s-text-btn', href: 'https://github.com/NewbieCheng/dsh-no996-editor/issues', target: '_blank', rel: 'noreferrer' },
+            icons.send(), t('studioContact'))),
         copyStatus === 'studioCopyFallback'
           ? h('p', { className: 'n996s-copied', role: 'status' }, t('studioCopyFallback'))
           : null,
+        h('div', { className: 'n996s-log-meta' },
+          h('span', null, codeLine),
+          h('span', { className: 'n996s-brand' }, t('studioFooter'))))));
+    return h('div', { className: 'n996s-stage', 'data-no996-status': 'failure' },
+      h('section', { className: 'n996s-card', 'aria-labelledby': TITLE_ID },
+        h('div', { className: 'n996s-cute-icon', 'aria-hidden': true }, icons.alert()),
+        h('h2', { id: TITLE_ID, className: 'n996s-title', role: 'alert' }, t('studioFailedTitle')),
+        h('p', { className: 'n996s-restart' }, h('strong', null, t('studioRestartDsh'))),
+        h('div', { className: 'n996s-actions' },
+          h('button', { type: 'button', className: 'n996s-btn n996s-btn--glass n996s-btn--accent', onClick: onRetry },
+            icons.retry(), t('studioRetry')),
+          logToggle),
         typeof recover === 'function' ? h('button', { type: 'button', className: 'n996s-recover', onClick: recover }, recoverLabel) : null,
-        h('div', { className: 'n996s-log-panel' },
-          h('button', {
-            type: 'button', className: 'n996s-log-toggle',
-            'aria-expanded': showLog, 'aria-controls': LOG_ID, onClick: onToggleLog,
-          },
-          icons.chevron(),
-          t(showLog ? 'studioFailureDetailsHide' : 'studioFailureDetails')),
-          h('div', { id: LOG_ID, className: 'n996s-log', 'data-open': showLog ? '' : undefined, 'aria-hidden': !showLog },
-            h('div', { className: 'n996s-log-clip' },
-              h('pre', { className: 'n996s-pre', role: 'region', 'aria-label': t('studioDiagnosticLog') }, summary)))),
-        h('div', { className: 'n996s-footer-code' },
-          h('span', null, `${t('studioErrorCode')}: ${Number.isInteger(httpStatus) ? `HTTP ${httpStatus}` : safeCode}`),
-          h('span', { className: 'n996s-brand' }, t('studioFooter')))));
+        logContent));
   }
 
   return { renderLoading, renderFailure };

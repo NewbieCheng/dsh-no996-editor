@@ -1,0 +1,15 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/navigate.ts b/packages/openfilm/studio/ui/src/lib/navigate.ts
+index 2189b1b..73d02cd 100644
+--- a/packages/openfilm/studio/ui/src/lib/navigate.ts
++++ b/packages/openfilm/studio/ui/src/lib/navigate.ts
+@@ -19,7 +19,9 @@ export const keepKey = (to: string): string => {
+ 
+ /** Go to an address of the app's: kept in the history (or in the place of the one shown), and told to the app. */
+ export function go(to: string, replace = false): void {
+-  if (to !== location.pathname) (replace ? history.replaceState : history.pushState).call(history, null, '', keepKey(to));
++  const next = keepKey(to);
++  const cur = location.pathname + location.search;
++  if (next !== cur) (replace ? history.replaceState : history.pushState).call(history, null, '', next);
+   window.dispatchEvent(new PopStateEvent('popstate'));
+ }
+ 

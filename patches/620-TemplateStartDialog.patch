@@ -1,13 +1,15 @@
 diff --git a/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
 new file mode 100644
-index 0000000..1fc1d5c
+index 0000000..cbd9d01
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/TemplateStartDialog.tsx
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,308 @@
 +import * as React from 'react';
 +import { createPortal } from 'react-dom';
 +import { openProject } from '@/lib/navigate';
 +import { No996TemplateLibrary } from './No996TemplateLibrary';
++import { No996ProjectIntake } from './No996ProjectIntake';
++import { X } from 'lucide-react';
 +
 +type CreationRatio = '9:16' | '16:9';
 +const creationRatios = ['9:16', '16:9'] as const;
@@ -211,14 +213,16 @@ index 0000000..1fc1d5c
 +
 +type Result = { projectId?: string; errorCode?: string; warnings?: string[] };
 +
-+export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenRepository, existingProjects, onOpenExisting }: {
++export function TemplateStartDialog({ onClose, onCreated = openProject, onOpenFolder, onOpenPath, onDuplicate, existingProjects, onOpenExisting }: {
 +  onClose: () => void; onCreated?: (projectId: string) => void;
-+  onOpenFolder: () => void; onOpenRepository: () => void;
++  onOpenFolder: () => void; onOpenPath: (path: string) => Promise<void>; onDuplicate: (id: string) => Promise<string>;
 +  existingProjects: ReadonlyArray<{ id: string; name: string }>;
 +  onOpenExisting: (id: string) => Promise<void>;
 +}) {
 +  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
-+  const [libraryBusy, setLibraryBusy] = React.useState(false);
++  const [templateBusy, setLibraryBusy] = React.useState(false);
++  const [githubBusy, setGitHubBusy] = React.useState(false);
++  const libraryBusy = templateBusy || githubBusy;
 +  const [pendingBlank, setPendingBlank] = React.useState<CreationRatio | null>(null);
 +  const [busy, setBusy] = React.useState(false);
 +  const [notice, setNotice] = React.useState('');
@@ -232,7 +236,6 @@ index 0000000..1fc1d5c
 +    return () => el?.close();
 +  }, []);
 +
-+  const [allowCharacterRenderer, setAllowCharacterRenderer] = React.useState(false);
 +  async function create(channel: string, payload: unknown) {
 +    if (submitting.current) throw new Error('SPOKEN_CREATION_BUSY');
 +    submitting.current = true;
@@ -240,14 +243,14 @@ index 0000000..1fc1d5c
 +    setNotice('');
 +    try {
 +      const response = await fetch('/__dsh/official-rpc', {
-+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': payload instanceof File ? 'application/vnd.no996.motion-runtime' : 'application/json' },
-+        body: payload instanceof File ? payload : JSON.stringify({ channel, payload }),
++        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
++        body: JSON.stringify({ channel, payload }),
 +      });
 +      if (!response.ok) throw new Error(/^([A-Z_]+)/.exec((await response.text()).slice(0, 80))?.[1] ?? 'uncertain');
 +      const result: Result = await response.json();
 +      if (result.errorCode) throw new Error(result.errorCode);
 +      if (!result.projectId || !/^[A-Za-z0-9_-]{6,40}$/.test(result.projectId)) throw new Error('uncertain');
-+      if (result.warnings?.length) window.alert(zh ? '项目已创建，但未能保存模板说明或最近偏好。' : 'Project created; template guidance or recent preferences could not be saved.');
++      if (result.warnings?.length) (window as Window & { __no996ShowError?: (message: string, meta: { code: string }) => void }).__no996ShowError?.('Template preferences were not saved', { code: 'PROJECT_CREATED_WITH_WARNING' });
 +      finish(result.projectId);
 +    } finally {
 +      submitting.current = false;
@@ -261,16 +264,15 @@ index 0000000..1fc1d5c
 +    next();
 +  };
 +  const finish = (id: string) => leave(() => onCreated(id));
-+  async function openRegistered(id: string) {
++  async function existingAction(task: () => Promise<void>, failure: string) {
 +    if (submitting.current) return;
 +    submitting.current = true;
 +    setBusy(true);
 +    setNotice('');
 +    try {
-+      await onOpenExisting(id);
-+      leave(() => {});
++      await task();
 +    } catch {
-+      setNotice(zh ? '无法打开该项目。请确认原项目文件夹仍在，再重试。' : 'Could not open this project. Check that its original folder still exists.');
++      setNotice(failure);
 +    } finally {
 +      submitting.current = false;
 +      setBusy(false);
@@ -287,52 +289,23 @@ index 0000000..1fc1d5c
 +  return createPortal(
 +    <dialog ref={dialog} role="dialog" data-no996-template-start="" aria-label={label}
 +      onCancel={event => { event.preventDefault(); if (!submitting.current && !libraryBusy) onClose(); }}
-+      style={{ width: 'min(1160px, calc(100vw - 32px))', height: 'min(640px, calc(100dvh - 32px))' }}
-+      className="m-auto max-h-none max-w-none overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-xl backdrop:bg-black/55">
++      style={{ width: 'min(900px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)' }}
++      className="m-auto h-[570px] max-w-none overflow-hidden has-[[data-no996-project-intake]]:h-[420px] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-xl backdrop:bg-black/55">
 +      <div className="flex h-full min-h-0 flex-col">
 +        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-5 py-3">
 +          <div className="min-w-0 flex-1"><h2 className="font-semibold">{label}</h2><p className="mt-0.5 text-xs text-[var(--text-muted)]">{help}</p></div>
-+          <button type="button" className={nav} data-no996-runtime-create="" disabled={busy || libraryBusy} onClick={() => {
-+            if (!submitting.current) void create('runtime:demo-create', 'timeline').catch(() => setNotice(zh ? '无法确认演示项目创建结果，请先检查项目列表。' : 'Could not confirm demo creation. Check the project list before retrying.'));
-+          }}>{zh ? '实时动效剪辑演示' : 'Live motion timeline demo'}</button>
-+          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}>×</button>
++          <button type="button" aria-label={zh ? '关闭' : 'Close'} disabled={busy || libraryBusy} className={nav} onClick={onClose}><X size={15} aria-hidden="true" /></button>
 +        </header>
 +        <div className="flex min-h-0 flex-1 flex-col">
 +          {notice ? <p role="alert" className="px-6 pt-2 text-sm text-[var(--err)]">{notice}</p> : null}
 +          <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col">
-+            <No996TemplateLibrary onCreate={finish} onBusy={setLibraryBusy}
++            <No996TemplateLibrary onCreate={finish} onBusy={setLibraryBusy} navigationLocked={githubBusy}
 +              builtin={<No996Templates busy={busy} pendingBlank={pendingBlank} onCreate={start} onBlank={ratio => start(undefined, ratio)} onSpoken={input => create('template:create-spoken', input)} />}
-+              importProject={<div className="space-y-3">
-+                <p className="text-sm text-[var(--text-muted)]">{zh ? '打开已有项目继续剪辑，不会用模板覆盖原项目。' : 'Open an existing project without applying a template to it.'}</p>
-+                {existingProjects.length > 0 && <ul className="grid max-h-56 gap-1 overflow-y-auto" aria-label={zh ? '已登记项目' : 'Registered projects'}>
-+                  {existingProjects.map(project => <li key={project.id}>
-+                    <button type="button" className={`${nav} w-full truncate text-left`} title={project.name} onClick={() => void openRegistered(project.id)}>{project.name}</button>
-+                  </li>)}
-+                </ul>}
-+                <div className="flex flex-wrap gap-2">
-+                  <button type="button" className={nav} onClick={() => leave(onOpenFolder)}>{zh ? '打开本地项目文件夹' : 'Open local project folder'}</button>
-+                  <button type="button" className={nav} onClick={() => leave(onOpenRepository)}>{zh ? '从 GitHub 导入项目副本' : 'Import a project copy from GitHub'}</button>
-+                </div>
-+                <p className="text-xs text-[var(--text-muted)]">{zh ? 'GitHub 需要含 OpenFilm 项目的仓库或子目录链接，不是模板目录。普通 .motion 模板请到「我的模板」导入。' : 'GitHub requires a repository or subfolder with an OpenFilm project. Import ordinary .motion templates via My Templates.'}</p>
-+                <div className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-sm">
-+                  <strong>{zh ? '字符剧场 · 本机验证' : 'Character Theater · local preview'}</strong>
-+                  <p>{zh ? '仅支持经核验样本的开头 3 秒；原头像缺失，使用 TEST 占位。导入会新建项目。' : 'Only the opening 3 seconds of the reviewed sample are supported. The missing avatar uses a TEST placeholder. Creates a new project.'}</p>
-+                  <label className="flex items-start gap-2"><input type="checkbox" checked={allowCharacterRenderer} onChange={event => setAllowCharacterRenderer(event.target.checked)} />{zh ? '同意在本机播放经核验的样本渲染器' : 'Allow the reviewed sample renderer to run locally'}</label>
-+                  <label className="flex flex-wrap items-center gap-2">{zh ? '选择字符剧场 .motion' : 'Choose Character Theater .motion'}
-+                    <input type="file" accept=".motion" disabled={!allowCharacterRenderer || libraryBusy} onChange={event => {
-+                      const file = event.target.files?.[0];
-+                      event.target.value = '';
-+                      if (!file || !allowCharacterRenderer || submitting.current) return;
-+                      if (!/\.motion$/i.test(file.name) || file.size > 4 * 1024 * 1024) {
-+                        setNotice(zh ? '请选择不超过 4 MiB 的 .motion 文件。' : 'Choose a .motion file of at most 4 MiB.'); return;
-+                      }
-+                      void create('runtime:character-create', file).catch(error => setNotice(error.message === 'MOTION_RUNTIME_UNREVIEWED'
-+                        ? (zh ? '该文件不是经核验的字符剧场样本。' : 'This is not the reviewed Character Theater sample.')
-+                        : (zh ? '无法导入。请先检查项目列表，再决定是否重试。' : 'Could not confirm import. Check the project list before retrying.')));
-+                    }} />
-+                  </label>
-+                </div>
-+              </div>} />
++              importProject={<No996ProjectIntake zh={zh} busy={busy} projects={existingProjects}
++                onOpen={id => void existingAction(async () => { await onOpenExisting(id); leave(() => {}); }, zh ? '无法打开该项目，请确认原项目文件夹仍在。' : 'Could not open the project. Check its original folder.')}
++                onDuplicate={id => void existingAction(async () => finish(await onDuplicate(id)), zh ? '无法确认副本创建结果，请先检查项目列表。' : 'Could not confirm the copy. Check the project list.')}
++                onFolder={path => void existingAction(async () => { await onOpenPath(path); leave(() => {}); }, zh ? '无法打开这个文件夹。请确认路径有效且目录中已有剪辑项目。' : 'Could not open this folder. Check the path and ensure it contains a project.')}
++                onBrowse={() => leave(onOpenFolder)} onGitHubDone={finish} onGitHubBusy={setGitHubBusy} />} />
 +          </fieldset>
 +        </div>
 +      </div>

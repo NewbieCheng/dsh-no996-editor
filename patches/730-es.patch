@@ -1,0 +1,70 @@
+diff --git a/packages/openfilm/studio/ui/src/i18n/es.ts b/packages/openfilm/studio/ui/src/i18n/es.ts
+index 0fea83f..3a02550 100644
+--- a/packages/openfilm/studio/ui/src/i18n/es.ts
++++ b/packages/openfilm/studio/ui/src/i18n/es.ts
+@@ -110,7 +110,7 @@ export const es: Words = {
+     removeCover: "Quitar portada",
+     coverSaving: "Guardando…",
+     coverInvalid: "Elige una imagen PNG, JPEG o WebP válida de hasta 5 MB.",
+-    discoverNote: 'Películas hechas con OpenFilm, para empezar con ellas o aprender de cómo están hechas.',
++    discoverNote: 'Películas hechas con No996 Studio, para empezar con ellas o aprender de cómo están hechas.',
+     workflow: 'Flujos de trabajo',
+     style: 'Estilos',
+     fromFolder: 'Carpeta',
+@@ -214,6 +214,11 @@ export const es: Words = {
+     webMaking: 'Se está generando contenido. Actualiza cuando termine.',
+     webFailed: 'No se pudo actualizar: {error}',
+   },
++  templateStart: {
++    title: 'Elige una plantilla', note: 'Empieza con una forma de película, o describe la que quieres y el agente la hace.',
++    builtIn: 'Formas sugeridas', mine: 'Este equipo', empty: 'Aún no hay plantillas. Crea un proyecto y guárdalo como plantilla.',
++    start: 'Empezar con esta', creating: 'Creando…', cancel: 'Cancelar', close: 'Cerrar',
++  },
+   whatsNew: {
+     eyebrow: 'Actualizado',
+     title: 'Novedades de OpenFilm {version}',
+@@ -288,7 +293,7 @@ export const es: Words = {
+ 
+     all: "Todos los recursos",
+     recent: "Añadidos recientemente",
+-    managed: "Recursos de OpenFilm",
++    managed: "Recursos de No996 Studio",
+     quickAccess: "Acceso rápido",
+     locations: "Ubicaciones",
+     connectFolder: "Conectar carpeta…",
+@@ -577,7 +582,7 @@ export const es: Words = {
+     compareOriginal: 'Original',
+     pickWhiteHint: 'Haz clic en algo que debería ser blanco o gris',
+     untitled: 'Sin título',
+-    appMenu: 'Menú de OpenFilm',
++    appMenu: 'Menú de Studio',
+     close: 'Cerrar',
+     deleteFailed: 'No se pudo eliminar. Inténtalo de nuevo.',
+     renameFailed: 'No se pudo cambiar el nombre. Inténtalo de nuevo.',
+@@ -704,7 +709,7 @@ export const es: Words = {
+     kindRestoreOlder: 'Restaurada una versión anterior',
+     kindUpgrade: 'Se guardan todos los archivos del proyecto',
+     kindParked: 'Cambios dejados en «{name}»',
+-    loadFailed: 'No se pudo leer el historial de versiones. Inténtalo de nuevo; si sigue fallando, reinicia OpenFilm.',
++    loadFailed: 'No se pudo leer el historial de versiones. Inténtalo de nuevo; si sigue fallando, reinicia No996 Studio.',
+     retry: 'Reintentar',
+     errorNotInVersion: 'Esta versión no tiene los archivos que faltan para recuperarlos. Elige una anterior.',
+     errorLost: 'Falta un archivo que el proyecto necesita, así que no hay nada que guardar como versión. Restáuralo primero: desde una versión de aquí, o desde antes del turno del agente.',
+@@ -1694,7 +1699,7 @@ export const es: Words = {
+     undoDelete: "Deshacer eliminación",
+     import: "Importar",
+     export: "Exportar",
+-    importFailed: "El archivo no contiene diseños válidos de OpenFilm o es demasiado grande.",
++    importFailed: "El archivo no contiene diseños válidos de No996 Studio o es demasiado grande.",
+     imported: "Se importaron {n} diseños.",
+     importLimit: "No se importaron diseños nuevos. Puedes guardar hasta 24.",
+     dock_left: "Acoplar a la izquierda",
+@@ -1993,7 +1998,7 @@ export const es: Words = {
+       language: 'Idioma',
+       languageSystem: 'Igual que el sistema',
+       themeHint: 'Claro, oscuro o igual que el sistema.',
+-      languageHint: 'El idioma en que se muestra OpenFilm.',
++      languageHint: 'El idioma en que se muestra 不加班工作台.',
+     },
+     storage: {
+       savedFolder: "Carpeta de la biblioteca de recursos",

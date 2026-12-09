@@ -1,0 +1,147 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/BrandSection.tsx b/packages/openfilm/studio/ui/src/components/settings/BrandSection.tsx
+new file mode 100644
+index 0000000..b17cc32
+--- /dev/null
++++ b/packages/openfilm/studio/ui/src/components/settings/BrandSection.tsx
+@@ -0,0 +1,141 @@
++import * as React from 'react';
++
++/**
++ * no996: 品牌与 Logo（上游设置页里的一个分区）
++ *
++ * 数据来自 Host 的 `/api/no996-openfilm/brand`：读是快照，写只改用户目录下的覆盖文件
++ * （`~/.dsh/no996-openfilm/brand-override.json`），包内 brand.json 永远不动。
++ * 端点不可用时仍然渲染表单（用默认值）并说明原因——上一版直接 return null，用户只看到空白。
++ */
++type Brand = {
++  name: string;
++  nameEn: string;
++  tagline: string;
++  vendor: string;
++  colors: Record<string, string>;
++};
++
++type Snapshot = { brand: Brand; overridden: boolean; overriddenAt?: string };
++
++const ENDPOINT = '/api/no996-openfilm/brand';
++const COLOR_KEYS = ['accent', 'paper', 'ink'] as const;
++
++const FALLBACK: Brand = {
++  name: '不加班剪辑台',
++  nameEn: 'No996 Editor',
++  tagline: '把一句话剪成一支片',
++  vendor: '不加班',
++  colors: { accent: '#ff6400', paper: '#fbfbfc', ink: '#0a0b0d' },
++};
++
++async function call(action: string, edit?: Partial<Brand>): Promise<Snapshot | null> {
++  try {
++    const response = await fetch(ENDPOINT, {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json', accept: 'application/json' },
++      body: JSON.stringify(edit ? { action, edit } : { action }),
++    });
++    if (!response.ok) return null;
++    const payload = await response.json();
++    return payload?.brand ? payload : null;
++  } catch {
++    return null;
++  }
++}
++
++export function BrandSection() {
++  const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
++  const [draft, setDraft] = React.useState<Brand>(FALLBACK);
++  const [available, setAvailable] = React.useState<boolean | null>(null);
++  const [busy, setBusy] = React.useState(false);
++  const [note, setNote] = React.useState('');
++
++  React.useEffect(() => {
++    let live = true;
++    void call('snapshot').then((value) => {
++      if (!live) return;
++      if (!value) { setAvailable(false); return; }
++      setAvailable(true);
++      setSnapshot(value);
++      setDraft(value.brand);
++    });
++    return () => { live = false; };
++  }, []);
++
++  const save = async () => {
++    if (busy) return;
++    setBusy(true);
++    setNote('');
++    const next = await call('save', draft);
++    setBusy(false);
++    if (!next) { setNote('保存失败：Host 未连接或该端点不可用。'); return; }
++    setSnapshot(next);
++    setDraft(next.brand);
++    setNote('已保存（本机）。重启应用后全站生效。');
++  };
++
++  const reset = async () => {
++    if (busy) return;
++    setBusy(true);
++    setNote('');
++    const next = await call('reset');
++    setBusy(false);
++    if (!next) { setNote('恢复失败：Host 未连接或该端点不可用。'); return; }
++    setSnapshot(next);
++    setDraft(next.brand);
++    setNote('已恢复默认品牌。');
++  };
++
++  const field = (label: string, key: 'name' | 'nameEn' | 'tagline' | 'vendor') => (
++    <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">
++      <span>{label}</span>
++      <input
++        value={draft[key] ?? ''}
++        onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))}
++        className="rounded-md bg-[var(--bg-field)] px-2 py-1.5 text-[13px] text-[var(--text)] outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--border-strong)]"
++      />
++    </label>
++  );
++
++  return (
++    <div className="flex flex-col gap-4" data-no996-brand-section="">
++      <p className="text-[12px] text-[var(--text-muted)]">
++        只影响本机：包内的 brand.json 不会被改写，升级插件也不会丢。
++        {snapshot?.overridden ? ' 当前使用本机覆盖。' : ''}
++        {available === false ? ' Host 端点不可用，下面显示的是默认值，保存会失败。' : ''}
++      </p>
++      <div className="grid grid-cols-2 gap-3">
++        {field('名称', 'name')}
++        {field('英文名', 'nameEn')}
++        {field('厂牌', 'vendor')}
++        {field('一句话口号', 'tagline')}
++      </div>
++      <div className="flex flex-wrap items-center gap-4">
++        {COLOR_KEYS.map((key) => (
++          <label key={key} className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
++            <span>{key}</span>
++            <input
++              type="color"
++              value={draft.colors?.[key] ?? '#000000'}
++              onChange={(event) => setDraft((current) => ({ ...current, colors: { ...current.colors, [key]: event.target.value } }))}
++              className="h-7 w-10 rounded border border-[var(--border)] bg-transparent"
++            />
++            <code className="text-[11px] text-[var(--text)]">{draft.colors?.[key] ?? ''}</code>
++          </label>
++        ))}
++      </div>
++      <div className="flex items-center gap-2">
++        <button type="button" onClick={save} disabled={busy}
++          className="rounded-md bg-[var(--bg-hover)] px-3 py-1.5 text-[13px] text-[var(--text)] disabled:opacity-50">
++          {busy ? '保存中…' : '保存'}
++        </button>
++        <button type="button" onClick={reset} disabled={busy}
++          className="rounded-md px-3 py-1.5 text-[13px] text-[var(--text-muted)] disabled:opacity-50">
++          恢复默认
++        </button>
++        {note ? <span className="text-[12px] text-[var(--text-muted)]" role="status">{note}</span> : null}
++      </div>
++    </div>
++  );
++}

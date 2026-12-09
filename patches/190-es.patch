@@ -1,7 +1,19 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/es.ts b/apps/desktop/chat/src/i18n/locales/es.ts
-index da0ac5e..d264cab 100644
+index 630bd75..f91e73c 100644
 --- a/apps/desktop/chat/src/i18n/locales/es.ts
 +++ b/apps/desktop/chat/src/i18n/locales/es.ts
+@@ -31,9 +31,9 @@ export const es: Words = {
+   },
+   banner: {
+     studioFailed: 'Studio no se inició: {error}',
+-    ffmpegMissing: 'Studio necesita ffmpeg para las imágenes de video, las ondas de sonido y las exportaciones. Instálalo y vuelve a abrir OpenFilm:',
++    ffmpegMissing: 'Studio necesita ffmpeg para las imágenes de video, las ondas de sonido y las exportaciones. Instálalo y vuelve a abrir 不加班剪辑台:',
+     ffmpegDownloading: 'Obteniendo ffmpeg para imágenes de video, sonido y exportaciones (unos 50 MB, una sola vez)… {n} %',
+-    ffmpegFailed: 'ffmpeg no se descargó: {error}. Vuelve a abrir OpenFilm para intentarlo de nuevo.',
++    ffmpegFailed: 'ffmpeg no se descargó: {error}. Vuelve a abrir 不加班剪辑台 para intentarlo de nuevo.',
+     browserDownloading: 'Descargando el navegador en el que Studio dibuja las páginas (unos 100 MB, una sola vez)…',
+     browserFailed: 'El navegador en el que Studio dibuja las páginas no se descargó: {error}',
+   },
 @@ -58,6 +58,7 @@ export const es: Words = {
      chat: {
        ask: 'Preguntándote',
@@ -18,7 +30,25 @@ index da0ac5e..d264cab 100644
      command: {
        run: 'Ejecutó un comando',
      },
-@@ -330,12 +332,36 @@ export const es: Words = {
+@@ -156,7 +158,7 @@ export const es: Words = {
+     agentNotFound: 'No encontrado',
+     agentOffline: 'Sin conexión, reintentando…',
+     agentOptionsFailed: 'No se pudo iniciar para leer su configuración.',
+-    agentOutdated: 'Es más antigua de lo que OpenFilm necesita. Actualiza Codex y luego',
++    agentOutdated: 'Es más antigua de lo que 不加班剪辑台 necesita. Actualiza Codex y luego',
+     agentOwnKey: 'Tu propia clave',
+     agentPermissionDeny: 'No permitir',
+     agentPermissionTitle: '{name} quiere hacer esto',
+@@ -186,7 +188,7 @@ export const es: Words = {
+     queuedSend: "Enviar",
+     queuedTakeBack: "Editar",
+     copyDiagnostics: 'Copiar informe de diagnóstico',
+-    copyDiagnosticsHint: 'Lo que OpenFilm encuentra en este equipo y sus problemas recientes, para pegar en un issue',
++    copyDiagnosticsHint: 'Lo que 不加班剪辑台 encuentra en este equipo y sus problemas recientes, para pegar en un issue',
+     diagnosticsCopied: 'Copiado',
+     switchAccount: 'Cambiar de cuenta',
+     signedInAs: 'Sesión iniciada como {account}.',
+@@ -338,12 +340,39 @@ export const es: Words = {
      unarchive: 'Desarchivar',
      unpin: 'Dejar de fijar',
    },
@@ -31,14 +61,17 @@ index da0ac5e..d264cab 100644
 +    short_auto: 'Auto',
 +    short_chat: 'Chat',
 +    short_design: 'Diseño',
++    short_batch: 'Lote',
 +    short_produce: 'Prod',
 +    label_auto: 'Automático',
 +    label_chat: 'Chat rápido',
 +    label_design: 'Diseño de director',
++    label_batch: 'Producción por lotes',
 +    label_produce: 'Producción completa',
 +    desc_auto: 'Alterna automáticamente entre diseño y producción según la complejidad',
 +    desc_chat: 'Consultas breves y ajustes pequeños sin flujo completo',
 +    desc_design: 'Revisa recursos y diseña el guion visual antes de producir',
++    desc_batch: 'Primero define cuántas películas y en qué se diferencian, escribe los guiones y produce tras tu confirmación',
 +    desc_produce: 'Ejecuta el guion con crecimiento continuo y control de calidad hasta vista previa',
 +    shortExport: 'Exp',
 +    autoExportLabel: 'Autoexportar al terminar',
@@ -57,3 +90,21 @@ index da0ac5e..d264cab 100644
    },
    turnAsk: {
      collapse: 'Contraer',
+@@ -381,7 +410,7 @@ export const es: Words = {
+     folderDialog: 'Importar desde una carpeta',
+     make: 'Hacer una con el agente',
+     makeHint: 'Pone por escrito cómo se hizo algo, en Tuyas.',
+-    makePrompt: 'Convierte lo que hicimos en esta conversación en una skill de OpenFilm: una carpeta con un SKILL.md (su nombre, una descripción de cuándo usarla y luego los pasos), guardada en {folder}. Primero dime qué cubrirá y cómo se llamará; guárdala cuando yo esté de acuerdo.',
++    makePrompt: 'Convierte lo que hicimos en esta conversación en una skill de 不加班剪辑台: una carpeta con un SKILL.md (su nombre, una descripción de cuándo usarla y luego los pasos), guardada en {folder}. Primero dime qué cubrirá y cómo se llamará; guárdala cuando yo esté de acuerdo.',
+     fromFolderTitle: 'Desde una carpeta',
+     dropHere: 'Suelta una carpeta aquí',
+     orPick: 'o haz clic para elegirla',
+@@ -391,7 +420,7 @@ export const es: Words = {
+   turnLog: {
+     thoughtNotKept: 'no se guarda en el registro del agente',
+     skills: 'Skills y MCP',
+-    skillsOpenfilm: 'Skills de OpenFilm',
++    skillsOpenfilm: 'Skills de 不加班剪辑台',
+     skillsHidden: 'Tus skills, desactivadas',
+     skillsUnfiltered: 'Este agente usa todas tus skills, como en su propia app',
+     mcpHidden: 'Tus servidores MCP, desactivados',

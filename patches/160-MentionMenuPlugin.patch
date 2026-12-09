@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/components/prompt-editor/MentionMenuPlugin.tsx b/apps/desktop/chat/src/components/prompt-editor/MentionMenuPlugin.tsx
-index 482a7f8..034d7bf 100644
+index a92e482..06034d7 100644
 --- a/apps/desktop/chat/src/components/prompt-editor/MentionMenuPlugin.tsx
 +++ b/apps/desktop/chat/src/components/prompt-editor/MentionMenuPlugin.tsx
 @@ -64,9 +64,16 @@ class MentionMenuOption extends MenuOption {
@@ -39,7 +39,7 @@ index 482a7f8..034d7bf 100644
  
    const onSelectOption = React.useCallback(
      (option: MentionMenuOption, nodeToReplace: TextNode | null, closeMenu: () => void) => {
-@@ -127,6 +136,7 @@ export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfi
+@@ -133,6 +142,7 @@ export function MentionMenuPlugin({ providers, label, onOpen }: MentionMenuConfi
            for (const node of nodes.slice(1)) { last.insertAfter(node); last = node; }
          } else $insertNodes(nodes);
          (nodes.at(-1) as TextNode).select();

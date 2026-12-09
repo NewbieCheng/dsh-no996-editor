@@ -1,4 +1,5 @@
 import { readJsonBody } from '../http-body.mjs';
+import { needsReload, readStudioPrefs, saveStudioPrefs } from '../../studio-prefs.mjs';
 
 /**
  * The performance page's read-only door.
@@ -9,6 +10,9 @@ import { readJsonBody } from '../http-body.mjs';
  * without that is not a person using the workbench.
  */
 export function createPerfRoutes({ ctx, register, track, metrics }) {
+  // 自适应模式的记忆：最近一次驻留采样与上次重建时间。只在本进程内，重启即重置。
+  let lastSample = null;
+  let lastReloadAt = 0;
   return track(register({
     kind: 'exact',
     path: '/api/no996-openfilm/perf',
@@ -35,9 +39,35 @@ export function createPerfRoutes({ ctx, register, track, metrics }) {
         else if (kind === 'export') ok = metrics.recordExport(ms);
         else if (kind === 'resident') {
           metrics.recordResident({ memoryMb: body.memoryMb, callbacksPerSecond: body.callbacksPerSecond });
+          lastSample = {
+            memoryMb: Number(body.memoryMb),
+            jankMs: Number(body.jankMs),
+            callbacksPerSecond: Number(body.callbacksPerSecond),
+            at: Date.now(),
+          };
           ok = true;
         }
         if (!ok) { refusal(400, 'PERF_SAMPLE'); return; }
+        res.writeHead(204).end();
+        return;
+      }
+      if (action === 'preferences') {
+        const prefs = readStudioPrefs();
+        res.writeHead(200).end(JSON.stringify({
+          prefs,
+          decide: { reload: needsReload(prefs, lastSample, lastReloadAt) },
+        }));
+        return;
+      }
+      if (action === 'preferences-save') {
+        if (!body.prefs || typeof body.prefs !== 'object') { refusal(400, 'PERF_PREFS'); return; }
+        const prefs = saveStudioPrefs(body.prefs);
+        res.writeHead(200).end(JSON.stringify({ prefs, decide: { reload: needsReload(prefs, lastSample, lastReloadAt) } }));
+        return;
+      }
+      if (action === 'consumed') {
+        // 页面已经按建议重建过一次：进入冷却，避免来回切页反复重载。
+        lastReloadAt = Date.now();
         res.writeHead(204).end();
         return;
       }

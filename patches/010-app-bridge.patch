@@ -1,0 +1,12 @@
+diff --git a/apps/desktop/chat/src/app-bridge.ts b/apps/desktop/chat/src/app-bridge.ts
+index 0234ebd..373bdd7 100644
+--- a/apps/desktop/chat/src/app-bridge.ts
++++ b/apps/desktop/chat/src/app-bridge.ts
+@@ -125,6 +125,7 @@ interface AppBridge {
+   setMenuOpen(open: boolean): void;
+   /** the project's chat record, in its folder: conversations and finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
+   chat: {
++    authorizeCoverDraft?(project: string, conversation: string, requestId: string): Promise<{ ok: true; requestId: string }>;
+     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
+     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+     /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */

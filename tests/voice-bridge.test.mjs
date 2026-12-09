@@ -13,7 +13,7 @@ describe('no996 voice bridge', () => {
     for (const dir of temps) await rm(dir, { recursive: true, force: true });
   });
 
-  it('maps workbench clones + platform voices into openfilm get voice receipt', async () => {
+  it('maps workbench clones + platform voices into openfilm media get voice receipt', async () => {
     const bridge = createVoiceBridge({
       auth: {
         baseUrl: 'https://worker.example.test',

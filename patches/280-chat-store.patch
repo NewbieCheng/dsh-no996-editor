@@ -1,0 +1,286 @@
+diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
+index a167a47..d5c6ca3 100644
+--- a/apps/desktop/chat/src/lib/chat-store.ts
++++ b/apps/desktop/chat/src/lib/chat-store.ts
+@@ -1,19 +1,14 @@
+ /**
+  * A project's chat record, kept by the app in the project's own folder (`.openfilm/chat`, src/chat-store.mjs): its
+  * conversations, the one shown last, and each finished turn with what the chat shows of it. Read once when the
+- * project opens (openProjectChat), held here as the one list the chat reads and changes (useChatSessions,
+- * updateChatSessions), and written back as it changes.
+- *
+- * A record that could not be read is never shown as an empty one (River, 2026-12-05, on a person's chat history going
+- * missing now and then): the chat says so, with a way to read it again, and nothing is written for it, as a list
+- * written then would hold none of the conversations it could not read. The app joins what is written with the list
+- * on disk (keepSessions), so a list here that is behind takes none off it.
++ * project opens (openProjectChat), held here so the chat reads it as it always has, and written back as it changes.
+  */
+ import React from 'react';
+ import type { Turn } from '@openfilm/shared';
+ import type { TranscriptItem } from '@/lib/agent-transcript';
+ import type { ProjectSessionItem } from '@/lib/project-sessions';
+ import { app } from '../app-bridge';
++import { joinKept } from '@/lib/chat-kept';
+ 
+ export interface SavedTurn { turn: Turn; items: TranscriptItem[] }
+ export interface ProjectChat { sessions: ProjectSessionItem[]; last: string | null; turns: SavedTurn[] }
+@@ -23,63 +18,38 @@ const loading = new Map<string, Promise<void>>();
+ /** which project each folder's record was read for: a project deleted and another made in its folder (a new
+  * "Untitled" where the last one was) is not the same project, and does not get its chat */
+ const readFor = new Map<string, string>();
+-/** the folders whose record was read from disk this launch: only those are written */
+-const loaded = new Set<string>();
+-/** the folders whose record could not be read, with why (shown until it is read) */
+-const failed = new Map<string, string>();
+ const EMPTY: ProjectChat = { sessions: [], last: null, turns: [] };
+-const NO_SESSIONS: ProjectSessionItem[] = [];
+-/** a record that could not be read is asked again once, after this, before the chat says so */
+-const READ_AGAIN_MS = 1000;
+-
+-const listeners = new Set<() => void>();
+-const changed = () => { for (const listener of [...listeners]) listener(); };
+-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+-
+-const valid = (list: unknown): ProjectSessionItem[] => (Array.isArray(list) ? list : [])
+-  .filter((s): s is ProjectSessionItem => Boolean(s && typeof s.id === 'string' && typeof s.createdAt === 'string'));
++/** the folders whose record could not be read (Studio still starting, say): it is read again before it is written, and
++ * what it holds kept, so a reading that failed once never writes an empty list over the conversations */
++const unread = new Set<string>();
+ 
+ /**
+- * Read the project's record from its folder (once a launch, and again when another project takes the folder, or after
+- * it could not be read); the chat waits for it before it shows the project. `project`: its folder; `id`: Studio's id
+- * for it. One that cannot be read is asked again once a moment later, then said (`failed`) until read again.
++ * Read the project's record from its folder (once a launch, and again when another project takes the folder); the
++ * chat waits for it before it shows the project. `project`: its folder; `id`: Studio's id for it.
+  */
+ export function openProjectChat(project: string, id: string): Promise<void> {
+   if (readFor.get(project) !== id) {
+     readFor.set(project, id);
+-    /* a change of the project before, still to be written, is that project's: not written over this one's */
+-    clearTimeout(sessionWrites.get(project));
+-    sessionWrites.delete(project);
+     projects.delete(project);
+-    loaded.delete(project);
+-    failed.delete(project);
+   }
+-  if (loaded.has(project)) return Promise.resolve();
++  if (projects.has(project)) return Promise.resolve();
+   const key = `${id}\0${project}`;
+   const inFlight = loading.get(key);
+   if (inFlight) return inFlight;
+   const mine = () => readFor.get(project) === id;
+-  const read = () => app.chat.load(project);
+-  const pending: Promise<void> = read()
+-    .catch(() => new Promise((done) => setTimeout(done, READ_AGAIN_MS)).then(read))
++  const pending: Promise<void> = app.chat.load(project)
+     .then((chat) => {
+       if (!mine()) return;
+-      /* turns kept here meanwhile (one ending as the record was read) stay beside the ones read */
+-      const held = projects.get(project)?.turns ?? [];
+-      const turns = Array.isArray(chat?.turns) ? chat.turns as SavedTurn[] : [];
+-      const ids = new Set(turns.map((t) => t.turn?.id));
++      unread.delete(project);
+       projects.set(project, {
+-        sessions: valid(chat?.sessions),
++        sessions: Array.isArray(chat?.sessions) ? chat.sessions as ProjectSessionItem[] : [],
+         last: typeof chat?.last === 'string' ? chat.last : null,
+-        turns: [...turns, ...held.filter((t) => !ids.has(t.turn.id))],
++        turns: Array.isArray(chat?.turns) ? chat.turns as SavedTurn[] : [],
+       });
+-      loaded.add(project);
+-      failed.delete(project);
+-    }, (error: unknown) => {
+-      if (!mine()) return;
+-      failed.set(project, error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error));
+     })
+-    .finally(() => { loading.delete(key); changed(); });
++    /* not readable (not one of Studio's projects yet, a folder gone): an empty record, written once it changes */
++    .catch(() => { if (mine()) { unread.add(project); projects.set(project, { ...EMPTY, sessions: [], turns: [] }); } })
++    .finally(() => { loading.delete(key); });
+   loading.set(key, pending);
+   return pending;
+ }
+@@ -95,10 +65,11 @@ const sessionWrites = new Map<string, ReturnType<typeof setTimeout>>();
+ function flushSessions(project: string) {
+   clearTimeout(sessionWrites.get(project));
+   sessionWrites.delete(project);
+-  /* a record not read from disk is never written: what it holds is not the project's list */
+-  if (!loaded.has(project)) return;
+-  const chat = record(project);
+-  void app.chat.saveSessions(project, chat.sessions, chat.last).catch(() => { /* written next time */ });
++  const write = () => {
++    const chat = record(project);
++    return app.chat.saveSessions(project, chat.sessions, chat.last);
++  };
++  void (unread.has(project) ? readAgain(project).then(write) : write()).catch(() => { /* written next time */ });
+ }
+ 
+ // Switching workbenches and closing a tab can happen just before a reload.
+@@ -111,24 +82,89 @@ function writeSessions(project: string) {
+   sessionWrites.set(project, setTimeout(() => flushSessions(project), 150));
+ }
+ 
+-export const chatSessions = (project: string): ProjectSessionItem[] => projects.get(project)?.sessions ?? NO_SESSIONS;
+-export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
++/** a record that could not be read, read now: what it holds joins what this launch added (failing: nothing written) */
++async function readAgain(project: string): Promise<void> {
++  if (!unread.has(project)) return;
++  const kept = await app.chat.load(project);
++  if (!unread.has(project)) return;
++  unread.delete(project);
++  joinKept(record(project), kept);
++}
++
++/**
++ * no996-editor: re-read this project's conversations from the Host and replace what
++ * the page holds.
++ *
++ * The sidebar outside this page can delete or add a conversation, and Studio can
++ * lose a project folder while the chat is open. This page keeps its list in state
++ * from when the project opened, so without a re-read the session bar keeps drawing
++ * a conversation that no longer exists. Returns whether anything changed, so a
++ * poll can skip the re-render.
++ */
++export async function refreshChatSessions(project: string): Promise<boolean> {
++  // The bridge's load result is only loosely typed (`sessions: unknown[]`), so narrow it
++  // here instead of declaring the precise list and failing the typecheck.
++  let kept: { sessions?: unknown[]; last?: unknown } | null = null;
++  try { kept = await app.chat.load(project); } catch { return false; }
++  const next = (Array.isArray(kept?.sessions) ? kept.sessions : [])
++    .filter((entry: unknown): entry is ProjectSessionItem => {
++      if (!entry || typeof entry !== 'object') return false;
++      const row = entry as { id?: unknown; createdAt?: unknown };
++      return typeof row.id === 'string' && typeof row.createdAt === 'string';
++    });
++  const current = record(project).sessions;
++  const stamp = (list: ProjectSessionItem[]) => list.map(entry => `${entry.id}\u0000${entry.updatedAt ?? ''}\u0000${entry.title ?? ''}`).join('\u0001');
++  if (stamp(next) === stamp(current)) return false;
+   const chat = record(project);
+-  if (chat.sessions === sessions) return;
+-  chat.sessions = sessions;
+-  writeSessions(project);
+-  changed();
++  const live = new Set(next.map(item => item.id));
++  const removed = new Set(current.filter(item => !live.has(item.id)).map(item => item.id));
++  chat.sessions = next;
++  chat.last = typeof kept?.last === 'string' && live.has(kept.last) ? kept.last : null;
++  chat.turns = chat.turns.filter(entry => !removed.has(entry.turn.sessionId ?? ''));
++  return true;
+ }
+-/** The list changed from what it is now (`change` given the list as it is, the same list back: nothing changed). */
+-export function updateChatSessions(project: string, change: (list: ProjectSessionItem[]) => ProjectSessionItem[]) {
+-  setChatSessions(project, change(chatSessions(project)));
++
++/** An explicit handoff must verify the exact target, even after the ordinary
++ * opening load timed out and created an empty cache. Never select `last` here. */
++export async function readRequestedConversation(project: string, id: string, sessionId: string, stillCurrent: () => boolean) {
++  const kept = await app.chat.load(project);
++  if (!stillCurrent() || readFor.get(project) !== id) return 'superseded';
++  const matches = (Array.isArray(kept?.sessions) ? kept.sessions : []).filter(entry =>
++    entry && typeof entry === 'object' && (entry as { id?: string }).id === sessionId) as ProjectSessionItem[];
++  if (matches.length !== 1) return 'missing';
++  const [selected] = matches;
++  if (!selected || selected.archived === true) return 'archived';
++  const chat = record(project);
++  const turns = (Array.isArray(kept?.turns) ? kept.turns : []) as SavedTurn[];
++  joinKept(chat, { sessions: [selected], turns: turns.filter(entry => entry?.turn?.sessionId === sessionId) });
++  chat.sessions = chat.sessions.map(row => row.id === sessionId ? selected : row);
++  // If the initial read failed, leave its read-before-write guard in place:
++  // only the target was merged here, not the complete project history.
++  return 'ready';
+ }
+-/** The project's conversations as held here, the chat drawn again as they change. */
+-export function useChatSessions(project: string): ProjectSessionItem[] {
+-  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
++
++/**
++ * Delete one conversation for good: its record, and every turn it still held.
++ *
++ * Turns are dropped here as well as on the Host: the Host prunes them when the
++ * saved list no longer names their session, and the page must not keep drawing a
++ * conversation nobody can reach any more.
++ */
++export function deleteChatSession(project: string, id: string) {
++  const chat = record(project);
++  chat.sessions = chat.sessions.filter((s) => s.id !== id);
++  chat.turns = chat.turns.filter((entry) => entry.turn.sessionId !== id);
++  if (chat.last === id) chat.last = null;
++  writeSessions(project);
++}
++
++export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
++export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
++  record(project).sessions = sessions;
++  writeSessions(project);
+ }
+ 
+-export const lastSession = (project: string): string | null => projects.get(project)?.last ?? null;
++export const lastSession = (project: string): string | null => record(project).last;
+ export function setLastSession(project: string, id: string) {
+   const chat = record(project);
+   if (chat.last === id) return;
+@@ -136,7 +172,7 @@ export function setLastSession(project: string, id: string) {
+   writeSessions(project);
+ }
+ 
+-export const chatTurns = (project: string): SavedTurn[] => projects.get(project)?.turns ?? [];
++export const chatTurns = (project: string): SavedTurn[] => record(project).turns;
+ /** A conversation deleted: its turns out of the record held here (the app takes their files, src/chat-store.mjs
+  * deleteConversation; the list without it is written as any change to it is). */
+ export function dropChatTurns(project: string, sessionId: string) {
+@@ -149,32 +185,29 @@ export function putChatTurn(project: string, entry: SavedTurn) {
+   void app.chat.saveTurn(project, entry.turn, entry.items).catch(() => { /* kept for this launch */ });
+ }
+ 
++/** Whether `project`'s record has been read (reading it if not): the chat shows the project once it has. */
++export function useProjectChat(project: { id: string; path: string } | null): boolean {
++  const key = project ? `${project.id}\0${project.path}` : null;
++  const [loaded, setLoaded] = React.useState<string | null>(() => (project && readFor.get(project.path) === project.id && projects.has(project.path) ? key : null));
++  React.useEffect(() => {
++    if (!project || !key) return undefined;
++    let alive = true;
++    void openProjectChat(project.path, project.id).then(() => { if (alive) setLoaded(key); });
++    return () => { alive = false; };
++  }, [key]);
++  return key != null && loaded === key;
++}
++
++/* no996 rebase: re-added from upstream v0.5.5 */
++export function updateChatSessions(project: string, change: (list: ProjectSessionItem[]) => ProjectSessionItem[]) {
++  setChatSessions(project, change(chatSessions(project)));
++}
++
++export function useChatSessions(project: string): ProjectSessionItem[] {
++  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
++}
++
+ export type ProjectChatState =
+   | { state: 'loading' }
+   | { state: 'ready' }
+   | { state: 'failed'; error: string; retry: () => void };
+-
+-/**
+- * Whether `project`'s record has been read (reading it if not): the chat shows the project once it has, and, when it
+- * could not be read, says so with a way to read it again (never an empty conversation a message would write over).
+- */
+-export function useProjectChat(project: { id: string; path: string } | null): ProjectChatState {
+-  const key = project ? `${project.id}\0${project.path}` : null;
+-  const now = React.useSyncExternalStore(subscribe, () => (
+-    !project || readFor.get(project.path) !== project.id ? 'loading'
+-      : loaded.has(project.path) ? 'ready'
+-        : failed.has(project.path) && !loading.has(key!) ? 'failed' : 'loading'
+-  ), () => 'loading' as const);
+-  React.useEffect(() => {
+-    if (!project) return;
+-    void openProjectChat(project.path, project.id);
+-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+-  const retry = React.useCallback(() => {
+-    if (!project) return;
+-    failed.delete(project.path);
+-    changed();
+-    void openProjectChat(project.path, project.id);
+-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+-  if (now === 'failed') return { state: 'failed', error: (project && failed.get(project.path)) ?? '', retry };
+-  return { state: now };
+-}

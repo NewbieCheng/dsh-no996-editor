@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import { brandOverridden, brandEditPatch, clearBrandOverride, getBrand, saveBrandOverride } from '../ui/brand.mjs';
 import { VISION_WEIGHTS } from '../vision/vision-pack.mjs';
 import { isReleasePackage } from '../host/distribution.mjs';
 import { officialFacadeSource } from '../official/official-facade.mjs';
@@ -397,9 +398,9 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
       'try{if((s.indexOf("/__dsh/")===0||s.indexOf("/api/")===0)){var nextO=o?Object.assign({},o):{};var h=new Headers(nextO.headers||{});if(!h.has("x-no996-trace-id"))h.set("x-no996-trace-id",tid);else tid=h.get("x-no996-trace-id")||tid;nextO.headers=h;arguments[1]=nextO;o=nextO;}}catch(e){}' +
       'function rpcChannel(o){try{var ch=JSON.parse(o?.body||"{}").channel;return typeof ch==="string"&&/^[a-z][a-z0-9:._-]{1,48}$/.test(ch)?ch:"";}catch(e){return "";}}' +
       'var scoped=/^[/](?:__dsh|api)[/]/.test(s),ch=rpcChannel(o),optional=/^(agent:(thinking|models|permission|trace)|chat:(archive-state|log))$/.test(ch);' +
-      'return f.apply(this,arguments).then(function(r){try{if(!scoped)return r;var rt=r.headers.get("x-no996-trace-id")||tid;if(projectRead&&!r.ok){reportProjectRead(projectRead[1],rt,started,"PROJECT_READ_FAILED",r.status);return r;}if(noteMissingMedia(s,r,o,rt))return r;var media=/[/]media[?]/.test(s)&&/^(probe|wave)$/.test(new URLSearchParams(s.split("?")[1]).get("what")||"");if(r.status>=400){var code=r.headers.get("x-no996-error-code");show("HTTP 请求未成功",{code:code&&/^[A-Z][A-Z0-9_]{2,63}$/.test(code)?code:"HTTP_"+r.status,layer:media?"media":ch?"rpc":"studio-upstream",traceId:rt,channel:ch||(media?"project:media":""),httpStatus:r.status,durationMs:Date.now()-started,quiet:optional||media||!(r.status>=500||r.status===429||(r.status===404&&s.startsWith("/api/projects")))});}}catch(e){}return r;},function(e){if(!scoped)throw e;if(projectRead){if(o?.signal?.reason?.name==="TimeoutError"||e?.name==="TimeoutError")reportProjectRead(projectRead[1],tid,started,"PROJECT_READ_TIMEOUT",null);else if(!o?.signal?.aborted)reportProjectRead(projectRead[1],tid,started,"PROJECT_READ_TRANSPORT",null);throw e;}if(o?.signal?.aborted&&o.signal.reason?.name!=="TimeoutError")throw e;show("请求未连通或超时",{layer:"ui",traceId:tid,code:"NETWORK_ERROR",channel:ch,durationMs:Date.now()-started,quiet:optional||/[/]media[?]/.test(s)});throw e;});};' +
+      'return f.apply(this,arguments).then(function(r){try{if(!scoped)return r;var rt=r.headers.get("x-no996-trace-id")||tid;if(projectRead&&!r.ok){reportProjectRead(projectRead[1],rt,started,"PROJECT_READ_FAILED",r.status);return r;}if(noteMissingMedia(s,r,o,rt))return r;var media=/[/]media[?]/.test(s)&&/^(probe|wave)$/.test(new URLSearchParams(s.split("?")[1]).get("what")||"");if(r.status>=400){var code=r.headers.get("x-no996-error-code");show("HTTP 请求未成功",{code:code&&/^[A-Z][A-Z0-9_]{2,63}$/.test(code)?code:"HTTP_"+r.status,layer:media?"media":ch?"rpc":"studio-upstream",traceId:rt,channel:ch||(media?"project:media":""),httpStatus:r.status,durationMs:Date.now()-started,detail:{path:s},level:(r.status===503&&/[\/]poster$/.test(s)?(function(){var posterRetry=function(n){setTimeout(function(){fetch(s,{cache:"reload"}).then(function(x){if(!x.ok&&n<2)posterRetry(n+1)}).catch(function(){if(n<2)posterRetry(n+1)})},4000)};posterRetry(0);return "info";})():undefined),quiet:optional||media||(r.status===503&&/[\/]poster$/.test(s))||!(r.status>=500||r.status===429||(r.status===404&&s.startsWith("/api/projects")))});}}catch(e){}return r;},function(e){if(!scoped)throw e;if(projectRead){if(o?.signal?.reason?.name==="TimeoutError"||e?.name==="TimeoutError")reportProjectRead(projectRead[1],tid,started,"PROJECT_READ_TIMEOUT",null);else if(!o?.signal?.aborted)reportProjectRead(projectRead[1],tid,started,"PROJECT_READ_TRANSPORT",null);throw e;}if(o?.signal?.aborted&&o.signal.reason?.name!=="TimeoutError")throw e;show("请求未连通或超时",{layer:"ui",traceId:tid,code:"NETWORK_ERROR",channel:ch,durationMs:Date.now()-started,quiet:optional||/[/]media[?]/.test(s)});throw e;});};' +
       'setTimeout(function(){try{parent.postMessage({type:"no996-openfilm:boot",version:1,hasNative:!!globalThis.openfilmNative,rendered:!!(document.getElementById("root")||{}).firstElementChild},' + "'*'" + ')}catch(e){}},1500);' +
-      'setTimeout(function(){var r=document.getElementById("root");if(r&&!r.firstElementChild)show("界面 10 秒后仍未渲染（#root 为空）",{layer:"ui",code:"BOOT_RENDER_TIMEOUT",location:"studio-proxy:#root"});},10000);' +
+      'setTimeout(function(){var r=document.getElementById("root");if(r&&!r.firstElementChild)show("界面 30 秒后仍未渲染（#root 为空）",{layer:"ui",code:"BOOT_RENDER_TIMEOUT",location:"studio-proxy:#root"});},30000);' +
       '})()</script>' : '';
     const styleLab = await getStyleLabHtml();
     // A cross-origin frame can be refused HTML fullscreen by permissions policy even
@@ -1343,7 +1344,53 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
     })();
     return true;
   }
+
+/** no996: the brand endpoint the shell's settings page calls; served here, not forwarded upstream. */
+function brandPayload() {
+  const { brand, ...rest } = getBrand();
+  return { ...rest, brand, overridden: brandOverridden() };
+}
+
+function readBrandBody(req, limit = 4096) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) { reject(new Error('BRAND_TOO_LARGE')); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(new Error('BRAND_JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+/** true when it answered; false lets the normal forward run. */
+async function serveBrand(req, res) {
+  if ((req.url || '').split('?')[0] !== '/api/no996-openfilm/brand' || req.method !== 'POST') return false;
+  res.setHeader('cache-control', 'no-store');
+  let body;
+  try { body = await readBrandBody(req); } catch (error) {
+    res.writeHead(error.message === 'BRAND_TOO_LARGE' ? 413 : 400).end(JSON.stringify({ code: error.message }));
+    return true;
+  }
+  const action = typeof body?.action === 'string' ? body.action : '';
+  try {
+    if (action === 'save') saveBrandOverride(body.edit ?? {});
+    else if (action === 'reset') clearBrandOverride();
+    else if (action !== 'snapshot') { res.writeHead(400).end(JSON.stringify({ code: 'BRAND_ACTION' })); return true; }
+  } catch (error) {
+    res.writeHead(400).end(JSON.stringify({ code: String(error?.code || 'BRAND_INVALID'), message: String(error?.message || error) }));
+    return true;
+  }
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(brandPayload()));
+  return true;
+}
+
   const editor = createServer((req, res) => {
+    void serveBrand(req, res).catch(() => { try { res.writeHead(500).end(); } catch { /* already sent */ } });
     // A project folder is often also a DSH workspace (the project's own
     // conversation). Its watcher keeps Windows from moving the folder to the
     // Recycle Bin, so stop that conversation before Studio tries. Only an

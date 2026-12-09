@@ -1,8 +1,8 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx b/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
-index ed557e9..e558435 100644
+index f303b6d..fc15a52 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/ModelsSection.tsx
-@@ -52,6 +52,14 @@ export function ModelsSection() {
+@@ -55,6 +55,14 @@ export function ModelsSection() {
    const state = hook.state;
    /* the card open over the page: a provider's id, or 'local' (this computer's models) */
    const [card, setCard] = React.useState<string | null>(null);

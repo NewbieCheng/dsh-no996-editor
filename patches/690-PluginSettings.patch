@@ -1,8 +1,8 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx b/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
-index f012acc..58a9455 100644
+index 6828d91..bf8e873 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
-@@ -27,6 +27,17 @@ export function useHasSettings(plugin: Plugin | null | undefined): boolean {
+@@ -29,6 +29,17 @@ export function useHasSettings(plugin: Plugin | null | undefined): boolean {
    return sourcesOf(plugin).some((id) => parts.has(id) || devParts.has(id)) || table.actions.some((a) => a.owner === plugin.id) || table.fixed.some((f) => f.owner === plugin.id);
  }
  

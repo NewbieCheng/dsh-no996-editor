@@ -53,17 +53,14 @@ test('the project creation dialog owns the template library and import choices',
   assert.doesNotMatch(readPatch('/shell/top-bar.tsx'), /^\+.*<TemplateStartDialog/m);
 });
 
-test('the announcement is a versioned component, not a page injection', () => {
-  // 公告内容改为本插件自己的条目（0.27.0 四项），仍然必须打进编译后的壳里。
-  assert.match(bundle, /批量制片模式：/);
-  assert.match(bundle, /剧本文件面板：/);
-  assert.match(bundle, /设置重写：/);
-  assert.match(bundle, /对话内进度面板：/);
-  assert.match(bundle, /批量制片模式：/);
+test('release notes and update prompts stay out of the product', () => {
+  // 用户要求：不显示上游更新日志、不暴露仓库地址。壳里不应再有上游更新公告组件，
+  // 也不该把 whats-new.ts 打进补丁（它属于关于/更新那一块）。
   assert.doesNotMatch(injection, /no996-shell-update-card/);
   const series = JSON.parse(readFileSync(join(root, 'patches', 'series.json'), 'utf8'));
   const entry = series.patches.find(patch => patch.source.endsWith('studio/ui/src/lib/whats-new.ts'));
-  assert.ok(entry, 'series records the 0.24.0 notes');
+  assert.equal(entry, undefined, 'whats-new is not part of our shell any more');
+  assert.match(bundle, /不加班剪辑台/, 'our product name is what the shell shows');
 });
 
 test('the login gate is a component, not a page script', () => {

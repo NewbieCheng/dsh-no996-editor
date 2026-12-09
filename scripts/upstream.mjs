@@ -17,7 +17,10 @@ const DEFAULT_REPO = 'https://github.com/openfilm/openfilm.git';
 
 export function versionFromTarball(url) {
   const str = String(url ?? '').trim();
-  const match = /openfilm-(\d+\.\d+\.\d+)\.tgz/.exec(str) || /^(\d+\.\d+\.\d+)$/.exec(str);
+  // 0.28 起内核来自独立包，依赖写成 alias：npm:@newbiecheng/openfilm-kernel@0.5.5
+  const match = /openfilm-(\d+\.\d+\.\d+)\.tgz/.exec(str)
+    || /^npm:@[^/]+\/[^@]+@(\d+\.\d+\.\d+)$/.exec(str)
+    || /^(\d+\.\d+\.\d+)$/.exec(str);
   return match ? match[1] : '';
 }
 

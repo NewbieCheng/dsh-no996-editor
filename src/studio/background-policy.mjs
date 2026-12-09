@@ -21,6 +21,9 @@ export const RELEASE_MINUTES = Object.freeze([1, 5, 15]);
 export const DEFAULT_RELEASE_MINUTES = 5;
 
 let transient = Object.freeze({ mode: 'keep', minutes: DEFAULT_RELEASE_MINUTES });
+/** Last stored string we parsed, and what it parsed to — see getStudioBackground. */
+let cachedRaw = null;
+let cached = transient;
 
 /** Anything stored, written by hand, or passed by an older caller, as one shape. */
 export function normalizeBackground(raw) {
@@ -34,16 +37,27 @@ export function normalizeBackground(raw) {
   return Object.freeze({ mode, minutes });
 }
 
-/** The stored choice; never throws, never returns something a caller must re-check. */
+/** The stored choice; never throws, never returns something a caller must re-check.
+ *
+ * The same stored string must give back the **same object**, not an equal one.
+ * `useSyncExternalStore` compares snapshots with `Object.is`, so returning a fresh
+ * (even frozen) object on every call makes React believe the store changed on
+ * every render — an infinite update loop, "Maximum update depth exceeded".
+ */
 export function getStudioBackground() {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null || raw === '') return transient;
-    if (raw === 'keep' || raw === 'release') return normalizeBackground(raw);
-    return normalizeBackground(JSON.parse(raw));
-  } catch {
-    return transient;
+  let raw;
+  try { raw = window.localStorage.getItem(key); }
+  catch { return transient; }
+  if (raw === null || raw === '') return transient;
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    try {
+      cached = raw === 'keep' || raw === 'release' ? normalizeBackground(raw) : normalizeBackground(JSON.parse(raw));
+    } catch {
+      cached = transient;
+    }
   }
+  return cached;
 }
 
 export function setStudioBackground(value) {

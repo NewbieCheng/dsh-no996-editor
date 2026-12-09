@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/chat/src/components/ContextUsage.tsx b/apps/desktop/chat/src/components/ContextUsage.tsx
 new file mode 100644
-index 0000000..d5de29c
+index 0000000..c2d39f4
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/ContextUsage.tsx
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +/**
 + * Composer footer: how full this conversation's context window is (ACP usage_update).
 + * Always shown (empty ring before the first usage report). Click opens used/size.
@@ -42,15 +42,16 @@ index 0000000..d5de29c
 +  const dash = `${(visualShare * C).toFixed(2)} ${C.toFixed(2)}`;
 +  const stroke = nearlyFull ? 'var(--accent)' : 'var(--text-muted)';
 +  const pctLabel = hasUsage && pct === 0 ? '<1' : String(pct);
-+  const label = t('composer.contextUsed').replace('{pct}', pctLabel);
++  const label = known ? t('composer.contextUsed').replace('{pct}', pctLabel) : t('composer.contextUnknown');
 +
 +  return (
 +    <Popover
 +      open={popup.open}
 +      onOpenChange={popup.setOpen}
-+      placement="top"
++      placement="auto"
 +      align="end"
 +      bare
++      fitViewport
 +      trigger={(
 +        <button
 +          type="button"
@@ -85,14 +86,14 @@ index 0000000..d5de29c
 +        role="dialog"
 +        aria-label={label}
 +        className="w-[240px] rounded-[10px] border border-[var(--border)] bg-[var(--bg-topbar-popover)] p-3 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)]"
-+        style={POPOVER_CHROME}
++        style={{ ...POPOVER_CHROME, maxWidth: 'var(--popover-max-w)', maxHeight: 'var(--popover-max-h)', overflowY: 'auto', overscrollBehavior: 'contain' }}
 +      >
 +        <div className="flex items-baseline justify-between gap-3">
 +          <span className="text-[12.5px] font-medium text-[var(--text)]">
 +            {label}
 +          </span>
 +          <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--text-faint)]">
-+            {known ? `${formatTokens(used)} / ${formatTokens(size)}` : '—'}
++            {known ? `${formatTokens(used)} / ${formatTokens(size)}` : used > 0 ? `${formatTokens(used)} tokens` : '—'}
 +          </span>
 +        </div>
 +        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--bg-field)]" aria-hidden>
@@ -102,7 +103,7 @@ index 0000000..d5de29c
 +          />
 +        </div>
 +        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-faint)]">
-+          {known ? t('composer.contextHint') : t('composer.contextEmpty')}
++          {known || used > 0 ? t('composer.contextHint') : t('composer.contextEmpty')}
 +        </p>
 +      </div>
 +    </Popover>

@@ -9,12 +9,21 @@ import { adaptStudioInstance, matchesStudioHealth, studioContract } from './stud
 
 const require = createRequire(import.meta.url);
 const dependency = require('../../package.json').dependencies?.openfilm;
-const match = typeof dependency === 'string'
-  ? /^(?:https:\/\/registry\.npmjs\.org\/openfilm\/-\/openfilm-(\d+\.\d+\.\d+)\.tgz|(\d+\.\d+\.\d+))$/.exec(dependency)
+/**
+ * The kernel's version comes from the package that is actually installed: an alias
+ * (npm:@newbiecheng/openfilm-kernel@0.5.5), a local file: path and an exact npm
+ * version all have to work, and the installed manifest is the one truth they share.
+ * The declared dependency stays the fallback for a checkout where the package is absent.
+ */
+function installedOpenfilmVersion() {
+  try { return String(require('openfilm/package.json').version ?? ''); } catch { return ''; }
+}
+const declared = typeof dependency === 'string'
+  ? /(\d+\.\d+\.\d+)$/.exec(dependency.trim())
   : null;
-if (!match) throw new Error('OpenFilm dependency must be an exact official npm release version or URL');
-/** The pinned release is declared once in package.json. */
-export const OPENFILM_VERSION = match[1] || match[2];
+const version = installedOpenfilmVersion() || declared?.[1] || '';
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('OpenFilm dependency must be an exact official npm release version or URL');
+export const OPENFILM_VERSION = version;
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
 /**

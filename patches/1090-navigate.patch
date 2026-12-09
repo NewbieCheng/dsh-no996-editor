@@ -1,0 +1,18 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/navigate.ts b/packages/openfilm/studio/ui/src/lib/navigate.ts
+index 2189b1b..3d4e61b 100644
+--- a/packages/openfilm/studio/ui/src/lib/navigate.ts
++++ b/packages/openfilm/studio/ui/src/lib/navigate.ts
+@@ -150,3 +150,13 @@ export function leaveProject(to: '/' | '/projects' = '/'): void {
+   const tabs = studioHost?.tabs ?? null;
+   if (tabs) tabs.report({ gone: true, toProjects: to === '/projects' }); else go(to, true);
+ }
++
++/** no996: the Workspace library as its own address (the homepage reopens the last project). */
++export function openProjectsHome(replace = false): void {
++  go('/?library=1', replace);
++}
++
++/** no996: force the login gate in DEV (`auth:status` stays logged-in). */
++export function openLoginPreview(replace = false): void {
++  go('/?loginPreview=1', replace);
++}

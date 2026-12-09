@@ -162,10 +162,10 @@ export function createStudioPanel(React) {
         clearTimeout(timer);
         timer = setTimeout(() => {
           if (!heardRef.current) {
-            reportPanelDiag({ level: 'error', layer: 'ui', code: 'IFRAME_SILENT_TIMEOUT', location: 'src/studio/studio-panel.mjs:watchNavigation', summary: '工作台 iframe 20 秒未收到 boot 信号' });
+            reportPanelDiag({ level: 'error', layer: 'ui', code: 'IFRAME_SILENT_TIMEOUT', location: 'src/studio/studio-panel.mjs:watchNavigation', summary: '工作台 iframe 90 秒未收到 boot 信号' });
             setSilent(true);
           }
-        }, 20000);
+        }, 90000); // 慢机器兜底：真正卡死时也要等足够久，不再 20 秒就判死
       };
       watchNavigationRef.current = watchNavigation;
       watchNavigation();

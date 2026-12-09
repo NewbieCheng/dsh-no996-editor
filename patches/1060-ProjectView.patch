@@ -1,36 +1,8 @@
 diff --git a/plugins/cut/src/components/ProjectView.tsx b/plugins/cut/src/components/ProjectView.tsx
-index 741c49b..d1d8b4e 100644
+index 645a155..f5521a2 100644
 --- a/plugins/cut/src/components/ProjectView.tsx
 +++ b/plugins/cut/src/components/ProjectView.tsx
-@@ -205,6 +205,27 @@ function clipIdAt(film: Film | null, loc: string): string | null {
- const AUDIO_METERS_KEY = 'openfilm.viewer.audioMeters';
- const AUDIO_METERS_POSITION_KEY = 'openfilm.viewer.audioMetersPosition';
- 
-+function MotionTitleEditor({ value, save }: { value: string; save: (text: string) => Promise<string | null> }) {
-+  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
-+  const [draft, setDraft] = React.useState(value);
-+  const [busy, setBusy] = React.useState(false);
-+  const [error, setError] = React.useState('');
-+  React.useEffect(() => { setDraft(value); setError(''); }, [value]);
-+  const invalid = !draft.trim() || [...draft].length > 6 || /[\x00-\x1f\x7f]/.test(draft);
-+  return <form className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs" onSubmit={event => {
-+    event.preventDefault();
-+    if (invalid || busy || draft === value) return;
-+    setError(''); setBusy(true);
-+    void save(draft).then(message => setError(message ?? ''), () => setError(zh ? '保存失败' : 'Save failed')).finally(() => setBusy(false));
-+  }}>
-+    <label className="flex items-center gap-2">{zh ? '动效主标题' : 'Motion title'}
-+      <input className="rounded border border-[var(--border)] bg-transparent px-2 py-1" value={draft} onChange={event => setDraft(event.target.value)} disabled={busy} />
-+    </label>
-+    <button type="submit" className="rounded border border-[var(--border)] px-2 py-1 disabled:opacity-50" disabled={invalid || busy || draft === value}>{zh ? '保存标题' : 'Save title'}</button>
-+    {invalid || error ? <span role="alert">{invalid ? (zh ? '请输入 1–6 个字符' : 'Enter 1–6 characters') : error}</span> : null}
-+  </form>;
-+}
-+
- export function ProjectView({ projectId, onProject }: {
-   projectId: string;
-   /** go to another project */
-@@ -1034,6 +1055,16 @@ export function ProjectView({ projectId, onProject }: {
+@@ -1098,6 +1098,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    const motionBlock = selectedBlocks.length === 1 && selectedBlocks[0]!.clipId && selectedBlocks[0]!.loc ? selectedBlocks[0]! : null;
    /* the film's clips by id: the timeline asks of each of its blocks as it draws, hundreds of them */
    const filmClipById = React.useMemo(() => new Map((film.film?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const))), [film.film]);
@@ -47,7 +19,7 @@ index 741c49b..d1d8b4e 100644
    const motionOfBlock = React.useCallback((block: TimelineBlock | null): Motion => {
      const clip = block?.clipId ? filmClipById.get(block.clipId) : null;
      return clip ? readMotion(clip as { id: string; style?: string }, film.film?.keyframes) : {};
-@@ -5066,7 +5097,7 @@ export function ProjectView({ projectId, onProject }: {
+@@ -5370,7 +5380,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    const topBarTools = React.useMemo(() => (<>
      {exportAway ? null : (<>
      <Tooltip label={t('plugin.cut.projectMenu.export')} side="bottom" action="export">
@@ -56,7 +28,7 @@ index 741c49b..d1d8b4e 100644
          onClick={() => barDoes.askExport()}>
          <Upload size={16} />
        </button>
-@@ -5360,6 +5391,7 @@ export function ProjectView({ projectId, onProject }: {
+@@ -5664,6 +5674,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                  ) : null}
                  <div ref={setLibraryPreviewBar} data-library-preview-bar="" className="peer empty:hidden" />
                  <div data-project-player="" hidden={Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">

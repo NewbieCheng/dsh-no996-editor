@@ -11,7 +11,8 @@ import { createLibraryTool } from '../src/tools/library-tool.mjs';
 
 test('new-film policy starts without a template and respects requested canvas', () => {
   let text;
-  apply({ systemPrompt: { section: section => { text = section.text; } } });
+  // 预设分成两个 section：静态规则在前，制作态手艺是动态函数；这里只取静态的那段。
+  apply({ tools: { get: () => ({}) }, systemPrompt: { section: (section) => { if (typeof section.text === 'string') text = section.text; } } });
   assert.match(text, /create from scratch by default/);
   assert.match(text, /keep its canvas/);
   assert.match(text, /requested dimensions\/aspect ratio first/);

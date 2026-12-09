@@ -1,0 +1,14 @@
+diff --git a/apps/desktop/shell/bridge.ts b/apps/desktop/shell/bridge.ts
+index ad18526..72c6c96 100644
+--- a/apps/desktop/shell/bridge.ts
++++ b/apps/desktop/shell/bridge.ts
+@@ -520,7 +520,8 @@ const macRoom = () => (fullScreen.get() ? 0 : macInset(zoom.get()));
+ 
+ export const host: StudioHost = {
+   version: 1,
+-  name: 'OpenFilm',
++  name: 'No996 Studio',
++  no996: true,
+   projectChanged,
+   conversations: {
+     get: conversationList.get,

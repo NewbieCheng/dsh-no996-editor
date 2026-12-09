@@ -1,6 +1,6 @@
 // The built-in library search the Host does itself.
 //
-// OpenFilm 0.4.0 narrowed the agent-facing `openfilm get` verbs to music, sounds
+// OpenFilm 0.4.0 narrowed the agent-facing `openfilm media get` verbs to music, sounds
 // and stickers: transitions, effects, filters, wordart, textmotion, motions,
 // layers and templates are searched by the Host directly from the pinned package's
 // offline index (`libraryIndex` + `findInLibrary`), plus `inspect` reads their full

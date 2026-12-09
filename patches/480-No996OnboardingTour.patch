@@ -1,17 +1,19 @@
 diff --git a/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
 new file mode 100644
-index 0000000..fce274f
+index 0000000..96e8149
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/No996OnboardingTour.tsx
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,271 @@
 +import React from 'react';
-+import { Sparkles, X, ChevronLeft, ChevronRight, Check } from 'lucide-react';
++import { createPortal } from 'react-dom';
++import { Sparkles, X, ChevronLeft, ChevronRight, Check, MousePointer2 } from 'lucide-react';
 +import { useLanguage } from '@/i18n';
 +
 +const REOPEN_EVENT = 'no996-openfilm:reopen-onboarding';
++const SEEN_KEY = 'no996.openfilm.onboardingCompleted';
 +
 +type HostPrefsApi = {
-+  get?: () => Promise<{ onboardingCompleted?: boolean }>;
++  get?: () => Promise<{ prefs?: { onboardingCompleted?: boolean }; onboardingCompleted?: boolean }>;
 +  set?: (patch: { onboardingCompleted: boolean }) => Promise<unknown>;
 +};
 +
@@ -21,34 +23,31 @@ index 0000000..fce274f
 +}
 +
 +const STEPS_ZH = [
-+  {
-+    title: '第 1 步 · 新建项目',
-+    body: '点「项目 → 新建项目」，可选空白、内置模板、我的模板或离线示例。用模板会创建一个新项目，不会覆盖手上的影片。已有工程则选「打开已有项目」。',
-+  },
-+  {
-+    title: '第 2 步 · 在项目内开始对话',
-+    body: '「新建对话」只在当前项目开一个讨论，不会新建影片。可以先放入素材，再说：「帮我把这段口播剪成 30 秒，保留三个重点。」',
-+  },
-+  {
-+    title: '第 3 步 · 保存工程与导出成片',
-+    body: '编辑完成后可随时保存工程、设计封面并导出横竖屏成片。后续可随时在「设置 → 常规 → 新手引导」重新查看本指引。',
-+  },
++  { title: '先给你的影片建个家', where: '左侧「项目」→「新建项目」', body: '一支影片，一个项目。先点「新建项目」，再选空白或模板。要继续剪旧片，点左侧的项目名称。' },
++  { title: '把你要剪的东西放进来', where: '剪辑页下方的时间轴，或剪辑助理里的「素材」', body: '把电脑里的视频、图片或音乐拖进来。拖到时间轴上的片段会出现在影片里；只加到素材里，还没有放进影片。' },
++  { title: '告诉你的剪辑助理要做什么', where: '找到助理下方的输入框', body: '像跟人说话一样，告诉它要剪哪段、剪多长。例如：「把这段口播剪成 30 秒，去掉开头停顿。」发出前先确认选的是你要剪的素材。' },
++  { title: '新建项目和新建对话不一样', where: '项目用左侧「新建项目」，聊天用「新建对话」', body: '要做另一支片，才新建项目。还在剪同一支片，只是想从头跟助理聊，就新建对话。它不会清空剪辑，也不会另做一份影片。' },
++  { title: '先看一遍，再导出', where: '预览区点播放；满意后点右上方「导出」', body: '下方时间轴决定片段先后，预览区让你看剪出来的样子。导出会另存一个可播放的视频，不会替换你的工程。' },
 +];
 +
 +const STEPS_EN = [
-+  {
-+    title: 'Step 1 · Pick a Template or Start Blank',
-+    body: 'Go to Projects → New project to start blank, choose a template, or open an existing project. A template makes a new project and never replaces the current film.',
-+  },
-+  {
-+    title: 'Step 2 · Edit via Chat & Live Preview',
-+    body: 'New conversation starts a discussion in the current project, not another film. Add material and try: “Cut this talking-head clip to 30 seconds and keep the three key points.”',
-+  },
-+  {
-+    title: 'Step 3 · Save & Export Final Cut',
-+    body: 'Save your project, design a cover, and export your final video anytime. You can replay this guide anytime under Settings → General → Onboarding Guide.',
-+  },
++  { title: 'Give your video a home', where: 'Left sidebar → Projects → New project', body: 'A project holds the footage and edits for one video. Start blank, use a template, or pick an existing project to keep editing it.' },
++  { title: 'Bring in your material', where: 'The timeline below the preview, or Assets in the assistant', body: 'Drag in video, images, or music. Clips on the timeline appear in your video. Material in Assets is available but is not on the timeline yet.' },
++  { title: 'Tell your editing assistant what you want', where: 'The message box under the assistant', body: 'Try: “Cut this talking-head clip to 30 seconds and remove the pause at the start.” Check that you picked the right material before sending.' },
++  { title: 'A new project is not a new chat', where: 'New project in the sidebar; New conversation in the assistant', body: 'Make a new project for a different video. Start a new conversation for a fresh chat about the same video. It will not clear your edits or make a copy.' },
++  { title: 'Watch it, then export', where: 'Play in the preview; then choose Export at the top right', body: 'The timeline sets the order of your clips. Play the preview to check the result. Export saves a playable video without replacing your project.' },
 +];
++
++const PROJECT_DIALOG = 'dialog[data-no996-template-start][open]';
++const TARGETS = [
++  '[data-navigation-new-project], button[data-start="new"]',
++  '[data-workspace-timeline]',
++  '[data-prompt-editor][contenteditable="true"]',
++  '[data-conversation-new]',
++  '[data-tour-export], button[aria-haspopup="dialog"][aria-label="导出"], button[aria-haspopup="dialog"][aria-label="Export"]',
++];
++
++type Spotlight = { x: number; y: number; w: number; h: number; chooser: HTMLDialogElement | null; returning?: boolean };
 +
 +export function No996OnboardingTour() {
 +  const language = useLanguage();
@@ -64,7 +63,9 @@ index 0000000..fce274f
 +    if (hostPrefs?.get) {
 +      void hostPrefs.get().then((prefs) => {
 +        if (!alive) return;
-+        if (prefs && prefs.onboardingCompleted === false) {
++        let seen = false;
++        try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch { /* Host remains authoritative */ }
++        if (!seen && prefs && (prefs.prefs ?? prefs).onboardingCompleted !== true) {
 +          setStep(0);
 +          setOpen(true);
 +        }
@@ -83,28 +84,98 @@ index 0000000..fce274f
 +
 +  const finish = React.useCallback(() => {
 +    setOpen(false);
++    try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* persist through Host below */ }
 +    const hostPrefs = getHostPrefs();
 +    if (hostPrefs?.set) {
 +      void hostPrefs.set({ onboardingCompleted: true }).catch(() => {});
 +    }
 +  }, []);
 +
++  const [spot, setSpot] = React.useState<Spotlight | null>(null);
++  const [typed, setTyped] = React.useState(false);
++  React.useEffect(() => {
++    if (!open) return;
++    let picked: HTMLElement | undefined;
++    let choosing = false;
++    let pickedProject = false;
++    const measure = () => {
++      const chooser = step === 0 ? document.querySelector<HTMLDialogElement>(PROJECT_DIALOG) : null;
++      choosing = Boolean(chooser);
++      if (!choosing && pickedProject) { setStep(1); return; }
++      const returning = step > 0 && Boolean(document.querySelector('[data-side-page-host="projects"] [data-tour-return-to-editor]'));
++      const selector = chooser ? '[data-tour-project-choices]' : returning ? '[data-tour-return-to-editor]' : TARGETS[step];
++      picked = [...(chooser ?? document).querySelectorAll<HTMLElement>(selector)].find(node => {
++        const r = node.getBoundingClientRect();
++        return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight
++          && getComputedStyle(node).visibility === 'visible' && !node.closest('[inert], [aria-hidden="true"]');
++      });
++      if (step === 2) setTyped(!returning && Boolean(picked?.textContent?.trim()));
++      const r = picked?.getBoundingClientRect();
++      const next = r ? { x: r.left, y: r.top, w: r.width, h: r.height, chooser, returning } : chooser ? { x: 0, y: 0, w: 0, h: 0, chooser } : null;
++      setSpot(old => old?.x === next?.x && old?.y === next?.y && old?.w === next?.w && old?.h === next?.h && old?.chooser === next?.chooser && old?.returning === next?.returning ? old : next);
++    };
++    const clicked = (event: MouseEvent) => {
++      const hit = event.target;
++      if (!(hit instanceof Element)) return;
++      if (step === 0 && choosing && hit.closest(`${PROJECT_DIALOG} [data-no996-create-ratio]`)) pickedProject = true;
++      if (!picked?.contains(hit)) return;
++      if (step === 3 && picked?.matches(TARGETS[3])) setStep(4);
++    };
++    const input = (event: Event) => {
++      if (step !== 2 || !(event.target instanceof Element)) return;
++      const composer = event.target.closest(TARGETS[2]);
++      if (composer) setTyped(Boolean((event as InputEvent).data?.trim() || composer.textContent?.trim()));
++    };
++    measure();
++    const timer = window.setInterval(measure, 140);
++    window.addEventListener('resize', measure);
++    document.addEventListener('click', clicked, true);
++    document.addEventListener('input', input, true);
++    return () => {
++      clearInterval(timer);
++      window.removeEventListener('resize', measure);
++      document.removeEventListener('click', clicked, true);
++      document.removeEventListener('input', input, true);
++    };
++  }, [open, step]);
++
 +  if (!open) return null;
 +
 +  const current = steps[step] ?? steps[0];
 +  const isLast = step >= steps.length - 1;
 +
-+  return (
++  const chooser = spot?.chooser?.open ? spot.chooser : null;
++  const outlined = spot && spot.w > 0 ? spot : null;
++  const width = Math.min(324, window.innerWidth - 32);
++  const position: React.CSSProperties = !outlined ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }
++    : outlined.x + outlined.w + width + 36 <= window.innerWidth
++      ? { left: outlined.x + outlined.w + 20, top: `clamp(16px, ${outlined.y - 36}px, calc(100% - 280px))` }
++      : outlined.x >= width + 36
++        ? { left: outlined.x - width - 20, top: `clamp(16px, ${outlined.y - 36}px, calc(100% - 280px))` }
++        : { left: '50%', transform: 'translateX(-50%)', ...(outlined.y > window.innerHeight * 0.48 ? { top: 16 } : { bottom: 16 }) };
++  const instruction = chooser ? (zh ? '选一种方式开始' : 'Choose how to start')
++    : spot?.returning ? (zh ? '点项目页的 ×，回到剪辑台' : 'Close the Projects page to return to editing') : current.where;
++  const choices = zh ? [
++    ['从零开始', '点「空白竖屏」或「空白横屏」卡片上的创建。'],
++    ['套用模板', '挑一张模板卡，点卡片里的创建按钮。'],
++    ['继续旧项目', '选上方「打开已有项目」。'],
++  ] : [
++    ['Start from scratch', 'Choose a blank portrait or landscape project.'],
++    ['Use a template', 'Pick a template card and click its Create button.'],
++    ['Continue a project', 'Choose Open existing project above.'],
++  ];
++  const card = (
 +    <aside
 +      role="dialog"
 +      aria-label={zh ? '不加班剪辑新手引导' : 'No996 Studio Onboarding Guide'}
 +      data-no996-onboarding-tour=""
-+      className="fixed bottom-5 right-5 z-[9980] w-[348px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-4 shadow-[var(--shadow-lg)]"
++      className="fixed z-[10511] max-h-[calc(100dvh-2rem)] overflow-auto rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] p-4 shadow-[var(--shadow-lg)]"
++      style={{ width, ...position }}
 +    >
 +      <div className="flex items-center justify-between gap-2">
 +        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
 +          <Sparkles size={14} aria-hidden />
-+          <span>{zh ? `新手引导 (${step + 1}/${steps.length})` : `Quick Guide (${step + 1}/${steps.length})`}</span>
++          <span>{zh ? '新手引导' : 'Quick Guide'}</span>
 +        </div>
 +        <button
 +          type="button"
@@ -116,16 +187,35 @@ index 0000000..fce274f
 +        </button>
 +      </div>
 +
-+      <h3 className="mt-2.5 text-[14.5px] font-semibold text-[var(--text)]">{current.title}</h3>
-+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-muted)]">{current.body}</p>
++      <div aria-live="polite" className="mt-2.5">
++        <div className="flex items-center gap-2">
++          <span aria-label={zh ? `第 ${step + 1} 步，共 ${steps.length} 步` : `Step ${step + 1} of ${steps.length}`} className="shrink-0 text-lg font-bold tabular-nums text-[var(--accent)]">{String(step + 1).padStart(2, '0')}</span>
++          <h3 className="text-base font-semibold text-[var(--text)]">{current.title}</h3>
++        </div>
++        <p className="mt-2 flex items-start gap-2 rounded-lg bg-[var(--bg-field)] px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--text)]">
++          {outlined && <span className="shrink-0 font-semibold text-[var(--accent)]">{chooser ? (zh ? '你来选' : 'Your choice') : spot?.returning ? (zh ? '点这里' : 'Click here') : step === 1 ? (zh ? '拖到这里' : 'Drop here') : step === 2 ? (zh ? '点这里输入' : 'Click to type') : (zh ? '点这里' : 'Click here')}</span>}
++          <span>{instruction}</span>
++        </p>
++        {chooser ? <ol className="mt-2 space-y-2 text-[12.5px] leading-snug">
++          {choices.map(([name, detail], i) => <li key={name} className="flex gap-2">
++            <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded bg-[var(--bg-field)] font-semibold text-[var(--accent)]">{i + 1}</span>
++            <span><strong className="font-semibold text-[var(--text)]">{name}</strong><br /><span className="text-[var(--text-muted)]">{detail}</span></span>
++          </li>)}
++        </ol> : <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-muted)]">{current.body}</p>}
++        {step === 2 && <p className="mt-2 text-[12px] text-[var(--text-muted)]">{typed ? (zh ? '已经输入。可以点「下一步」，不需要发送。' : 'Text entered. Click Next; no need to send.') : (zh ? '点高亮的输入框，照着上面的例句打几个字，不用按回车。' : 'Click the outlined box and type some of the example. No need to press Enter.')}</p>}
++        {!outlined && !chooser && <p className="mt-2 text-[12px] text-[var(--text-muted)]">{step === 0
++          ? (zh ? '没看到「新建项目」？先展开左侧栏，或打开「项目」页。' : 'Can’t see New project? Open the left sidebar or the Projects page.')
++          : (zh ? '看不到这个位置？先打开一个项目并切到「剪辑」，也可以点「下一步」。' : 'Not visible? Open a project and switch to Cut, or click Next.')}</p>}
++      </div>
++      {isLast ? <p className="mt-2 text-[12px] text-[var(--text-muted)]">{zh ? '想再看？齿轮 → 通用 → 新手教程。' : 'To replay: Settings → General → Quick Guide.'}</p> : null}
 +
 +      <div className="mt-4 flex items-center justify-between gap-2">
 +        <div className="flex items-center gap-1.5" aria-hidden="true">
 +          {steps.map((_, idx) => (
 +            <span
 +              key={idx}
-+              className={`h-1.5 rounded-full transition-all ${idx === step ? 'w-5 bg-[var(--accent)]' : 'w-1.5 bg-[var(--border)]'}`}
-+            />
++              className={`grid h-5 w-5 place-items-center rounded-md text-[10px] font-semibold tabular-nums ${idx === step ? 'bg-[var(--accent)] text-white' : 'bg-[var(--bg-field)] text-[var(--text-muted)]'}`}
++            >{idx + 1}</span>
 +          ))}
 +        </div>
 +
@@ -158,7 +248,7 @@ index 0000000..fce274f
 +              <Check size={13} />
 +              {zh ? '开始创作' : 'Done'}
 +            </button>
-+          ) : (
++          ) : !chooser ? (
 +            <button
 +              type="button"
 +              onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
@@ -167,9 +257,21 @@ index 0000000..fce274f
 +              {zh ? '下一步' : 'Next'}
 +              <ChevronRight size={13} />
 +            </button>
-+          )}
++          ) : null}
 +        </div>
 +      </div>
 +    </aside>
 +  );
++  return createPortal(<>
++    {outlined && <div aria-hidden="true" data-no996-guide-spotlight={step} className="pointer-events-none fixed z-[10510] rounded-md border-2 border-[var(--accent)]"
++      style={{ left: outlined.x - 3, top: outlined.y - 3, width: outlined.w + 6, height: outlined.h + 6, boxShadow: chooser ? undefined : '0 0 0 100vmax rgb(0 0 0 / .38)' }}>
++      <span data-no996-guide-pointer="" className="absolute motion-safe:animate-pulse"
++        style={{ left: Math.max(0, Math.min(outlined.w * 0.45, window.innerWidth - outlined.x - 30)),
++          ...(outlined.y + outlined.h + 34 < window.innerHeight ? { top: 'calc(100% + 1px)' } : { bottom: 'calc(100% + 1px)' }) }}>
++        <MousePointer2 size={26} aria-hidden fill="white" stroke="#101418" strokeWidth={1.8} className="drop-shadow-md"
++          style={outlined.y + outlined.h + 34 < window.innerHeight ? undefined : { transform: 'rotate(180deg)' }} />
++      </span>
++    </div>}
++    {card}
++  </>, chooser ?? document.body);
 +}

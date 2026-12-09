@@ -9,6 +9,7 @@ import { createEditingFooter, installEditingFooterStyle } from '../ui/editing-fo
 import { createBatchPanel, installBatchPanelStyle } from '../ui/batch-panel.mjs';
 import { getStudioBackground, keepStudioMounted, subscribeStudioBackground, backgroundIdleMs } from './background-policy.mjs';
 import { createWorkspaceEditingAction } from '../ui/workspace-editing-action.mjs';
+import { createFilmModeControl, installFilmModeStyle } from '../ui/film-mode-control.mjs';
 import { areaBus } from '../host/area-bus.mjs';
 import { installHostPathBridge } from '../host/host-paths.mjs';
 import { installDragProbe } from './drag-probe.mjs';
@@ -37,6 +38,8 @@ window.__ModuleLoader__.load({
       studioStep2: 'Fully quit the app (including the tray icon).',
       studioStep3: 'Open it again; if it still fails, copy the diagnostic and contact the developer.',
       studioStatusFailed: 'Startup failed',
+      studioFailedTitle: 'Oops, the connection failed',
+      studioRestartDsh: 'Fully quit DSH (including the tray icon), then open it again.',
       studioFooter: 'NO996 STUDIO',
       studioFailed: 'No996 Studio could not start',
       studioFailureHint: 'The editing workspace did not start or could not be reached. Try again; if it still fails, fully quit and restart DeepSeek Harness, then contact the developer.',
@@ -44,7 +47,7 @@ window.__ModuleLoader__.load({
       studioShellMismatch: 'The installed studio interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.',
       studioSilentHint: 'The studio did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.',
       studioUpdateHint: 'The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.',
-      studioRestartHint: 'The workbench files were replaced while DSH was running. Save your work, then completely quit DSH (including the tray) and open it again.',
+      studioRestartHint: 'The workbench files were updated, but DSH is still running the previous version;\nfully quit DSH (including the tray) and open it again.',
       studioCopyDiagnostic: 'Copy diagnostic log', studioDiagnosticLog: 'Diagnostic log', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'View diagnostic log', studioFailureDetailsHide: 'Hide diagnostic log', studioErrorCode: 'Error code', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
       studioRetry: 'Reconnect', studioStopped: 'Video workspace stopped', studioStoppedHint: 'The editing service is not running. Restart it to continue; projects and media are untouched.', studioRestart: 'Restart workspace',
       studioTitle: 'No996 Studio',
@@ -67,6 +70,8 @@ window.__ModuleLoader__.load({
       studioStep2: '完全退出应用（包括系统托盘图标）。',
       studioStep3: '重新打开；仍然失败就复制诊断信息联系开发者。',
       studioStatusFailed: '启动失败',
+      studioFailedTitle: '哎呀，连接失败了',
+      studioRestartDsh: '完全退出 DSH（含托盘图标），然后重新打开。',
       studioFooter: 'NO996 STUDIO',
       studioFailed: '视频创作台暂时没能启动',
       studioFailureHint: '剪辑工作台未能启动或连接。请先重试；仍然失败时完全退出并重启 DeepSeek Harness，再联系开发者。',
@@ -74,7 +79,7 @@ window.__ModuleLoader__.load({
       studioShellMismatch: '安装的剪辑台界面与运行组件不匹配，请检查插件安装，或复制诊断发给开发者。',
       studioSilentHint: '剪辑台在 20 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。',
       studioUpdateHint: '工作台在 DSH 运行期间被更新，当前进程里的组件与新文件已经不一致，无法从这里启动。',
-      studioRestartHint: '工作台文件已更新，但 DSH 还在用更新前的版本。请保存工作，完全退出 DSH（含托盘）后重新打开。',
+      studioRestartHint: '工作台文件已更新，但 DSH 还在用更新前的版本；\n完全退出 DSH（含托盘）后重新打开即可。',
       studioCopyDiagnostic: '复制诊断日志', studioDiagnosticLog: '诊断信息', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看诊断日志', studioFailureDetailsHide: '收起诊断日志', studioErrorCode: '错误码', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',
       studioRetry: '重新连接', studioStopped: '工作台已停止运行', studioStoppedHint: '视频编辑服务已断开。重新启动即可继续，项目和素材不受影响。', studioRestart: '重新启动工作台',
       studioTitle: '视频创作台',
@@ -141,23 +146,63 @@ window.__ModuleLoader__.load({
           } catch { /* 打点失败不影响面板 */ }
         }
       };
-      React.useEffect(() => activation.subscribe(active => { setShown(active); if (active) setMounted(true); }), []);
+      // 驻留策略（设置 → 性能）：on 常驻、off 每次切回重新加载、auto 超阈值时重建一次。
+      const reloadPanel = () => {
+        noteReason('resident-prefs');
+        setMounted(false);
+        setTimeout(() => setMounted(true), 0);
+      };
+      React.useEffect(() => activation.subscribe(active => {
+        setShown(active);
+        if (!active) return;
+        setMounted(true);
+        try {
+          void fetch('/api/no996-openfilm/perf', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'preferences' }),
+          })
+            .then(response => (response.ok ? response.json() : null))
+            .then(payload => {
+              if (!payload?.prefs) return;
+              if (payload.prefs.resident === 'off') { reloadPanel(); return; }
+              if (payload.prefs.resident === 'auto' && payload.decide?.reload) {
+                reloadPanel();
+                void fetch('/api/no996-openfilm/perf', {
+                  method: 'POST', credentials: 'same-origin',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ action: 'consumed' }),
+                });
+              }
+            })
+            .catch(() => { /* 读不到策略就按常驻处理 */ });
+        } catch { /* 同上 */ }
+      }), []);
+      /* resident-prefs */
       // 常驻成本：可见期间每 30 秒报一次「每秒动画回调数」——这是能真实测到的刷新压力。
       // 内存无法可靠取得，就宁可不报，不用估算值充数。
       React.useEffect(() => {
         if (!shown || typeof requestAnimationFrame !== 'function') return undefined;
         let frames = 0;
         let handle = 0;
-        const tick = () => { frames += 1; handle = requestAnimationFrame(tick); };
+        const tick = (now) => { frames += 1; tickWithGap(now); handle = requestAnimationFrame(tick); };
         handle = requestAnimationFrame(tick);
+        let last = 0;
+        let worstGap = 0;
+        const gap = (now) => { if (last) worstGap = Math.max(worstGap, now - last); last = now; };
+        const tickWithGap = (now) => { gap(now); };
         const timer = setInterval(() => {
           const perSecond = Math.round(frames / 30);
           frames = 0;
+          const heap = globalThis.performance?.memory;
+          const memoryMb = heap && Number.isFinite(heap.usedJSHeapSize) ? Math.round(heap.usedJSHeapSize / 1048576) : undefined;
+          const jankMs = worstGap ? Math.round(worstGap) : undefined;
+          worstGap = 0;
           try {
             void fetch('/api/no996-openfilm/perf', {
               method: 'POST', credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'sample', kind: 'resident', callbacksPerSecond: perSecond }),
+              body: JSON.stringify({ action: 'sample', kind: 'resident', callbacksPerSecond: perSecond, memoryMb, jankMs }),
             });
           } catch { /* 打点失败不影响面板 */ }
         }, 30000);
@@ -303,6 +348,16 @@ window.__ModuleLoader__.load({
     if (typeof document !== 'undefined') ctx.effect(() => installBatchPanelStyle(document), 'openfilm: batch styles');
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS }, PanelSeat));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 21, locale: NS, label: () => t('panel') }, PanelIcon));
+        // 制片模式：输入框工具行里的一块紧凑控件，紧贴权限位右侧，只在该预设的
+        // 会话出现（判定在 Host，页面自己不做预设判断）。追加列表槽，不替换任何
+        // 官方控件；没有这个槽的宿主什么都不渲染。
+        if (typeof document !== 'undefined') ctx.effect(() => installFilmModeStyle(document), 'openfilm: film mode styles');
+        const FilmModeControl = createFilmModeControl(React);
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left', id: 'no996-film-mode', order: 40, locale: NS,
+          label: () => '制片模式',
+          inject: sessionId => ({ sessionId }),
+        }, FilmModeControl));
         const layout = ctx.get('layout');
         if (layout) {
           const WorkspaceEditingAction = createWorkspaceEditingAction(React, { t, layout, navigate: areaBus.navigate });

@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index c15006b..40894cb 100644
+index 510ddb8..360d75d 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -283,7 +283,7 @@ index c15006b..40894cb 100644
    );
  }
  
-+export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
++export type WorkMode = 'auto' | 'chat' | 'design' | 'batch' | 'produce';
 +export type WorkPhase = 'chat' | 'design' | 'produce';
 +export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
 +

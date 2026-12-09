@@ -1,7 +1,19 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ja.ts b/apps/desktop/chat/src/i18n/locales/ja.ts
-index 68d41a3..2736399 100644
+index e6bcf8d..c7ae1fc 100644
 --- a/apps/desktop/chat/src/i18n/locales/ja.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ja.ts
+@@ -31,9 +31,9 @@ export const ja: Words = {
+   },
+   banner: {
+     studioFailed: 'Studio を起動できませんでした：{error}',
+-    ffmpegMissing: '動画の表示、波形、書き出しには ffmpeg が必要です。インストールしてから OpenFilm を開き直してください：',
++    ffmpegMissing: '動画の表示、波形、書き出しには ffmpeg が必要です。インストールしてから 不加班剪辑台 を開き直してください：',
+     ffmpegDownloading: '動画の表示、音声、書き出し用の ffmpeg を取得中（約 50 MB、初回のみ）… {n}%',
+-    ffmpegFailed: 'ffmpeg をダウンロードできませんでした：{error}。OpenFilm を開き直すともう一度試します。',
++    ffmpegFailed: 'ffmpeg をダウンロードできませんでした：{error}。不加班剪辑台 を開き直すともう一度試します。',
+     browserDownloading: 'Studio がページを描画するブラウザーをダウンロード中（約 100 MB、初回のみ）…',
+     browserFailed: 'Studio がページを描画するブラウザーをダウンロードできませんでした：{error}',
+   },
 @@ -58,6 +58,7 @@ export const ja: Words = {
      chat: {
        ask: 'あなたに質問中',
@@ -18,7 +30,25 @@ index 68d41a3..2736399 100644
      command: {
        run: 'コマンドを実行しました',
      },
-@@ -330,12 +332,36 @@ export const ja: Words = {
+@@ -156,7 +158,7 @@ export const ja: Words = {
+     agentNotFound: '見つかりません',
+     agentOffline: '接続できません。再試行しています…',
+     agentOptionsFailed: '設定を読み込むために起動できませんでした。',
+-    agentOutdated: 'OpenFilm に必要なバージョンより古いです。Codex を更新してから',
++    agentOutdated: '不加班剪辑台 に必要なバージョンより古いです。Codex を更新してから',
+     agentOwnKey: '自分のキー',
+     agentPermissionDeny: '許可しない',
+     agentPermissionTitle: '{name} が次の操作を求めています',
+@@ -186,7 +188,7 @@ export const ja: Words = {
+     queuedSend: "送信",
+     queuedTakeBack: "編集",
+     copyDiagnostics: '診断レポートをコピー',
+-    copyDiagnosticsHint: 'このコンピュータで OpenFilm が見つけた状況と最近の問題。issue に貼り付けられます',
++    copyDiagnosticsHint: 'このコンピュータで 不加班剪辑台 が見つけた状況と最近の問題。issue に貼り付けられます',
+     diagnosticsCopied: 'コピーしました',
+     switchAccount: 'アカウントを切り替え',
+     signedInAs: '{account} でサインイン中です。',
+@@ -338,12 +340,39 @@ export const ja: Words = {
      unarchive: 'アーカイブを解除',
      unpin: 'ピン留めを外す',
    },
@@ -31,14 +61,17 @@ index 68d41a3..2736399 100644
 +    short_auto: '自動',
 +    short_chat: '会話',
 +    short_design: '設計',
++    short_batch: 'バッチ',
 +    short_produce: '制作',
 +    label_auto: 'スマート自動',
 +    label_chat: 'クイック会話',
 +    label_design: 'ディレクター設計',
++    label_batch: 'バッチ制作',
 +    label_produce: 'フル制作',
 +    desc_auto: 'タスクの複雑さに応じて設計・制作フェーズを自動切替',
 +    desc_chat: '簡単な質問や微調整のみ（絵コンテ工程は開かない）',
 +    desc_design: '素材確認と演出設計カード・絵コンテ作成後に確認して実行',
++    desc_batch: '本数を確認し、各本の違いを決めてから台本を先に作り、確認後に順次制作します',
 +    desc_produce: '連続成長モーションと100点検査でプレビューまで仕上げます',
 +    shortExport: '書出',
 +    autoExportLabel: '完了後に自動書き出し',
@@ -57,3 +90,21 @@ index 68d41a3..2736399 100644
    },
    turnAsk: {
      collapse: '折りたたむ',
+@@ -381,7 +410,7 @@ export const ja: Words = {
+     folderDialog: 'フォルダから読み込む',
+     make: 'エージェントと一緒に作る',
+     makeHint: '作り方をスキルにまとめて「自分の」に保存します。',
+-    makePrompt: 'この会話でやったことを OpenFilm のスキルにまとめてください。SKILL.md を含むフォルダ（名前、いつ使うかの説明、その後に手順）として {folder} に保存します。まず内容と名前を教えてください。私が同意してから保存してください。',
++    makePrompt: 'この会話でやったことを 不加班剪辑台 のスキルにまとめてください。SKILL.md を含むフォルダ（名前、いつ使うかの説明、その後に手順）として {folder} に保存します。まず内容と名前を教えてください。私が同意してから保存してください。',
+     fromFolderTitle: 'フォルダから',
+     dropHere: 'ここにフォルダをドロップ',
+     orPick: 'またはクリックして選択',
+@@ -391,7 +420,7 @@ export const ja: Words = {
+   turnLog: {
+     thoughtNotKept: 'エージェントの記録には思考内容が保存されていません',
+     skills: 'スキルと MCP',
+-    skillsOpenfilm: 'OpenFilm のスキル',
++    skillsOpenfilm: '不加班剪辑台 のスキル',
+     skillsHidden: '自分のスキル（オフ）',
+     skillsUnfiltered: 'このエージェントは本来のアプリと同じく、自分のスキルをすべて使います',
+     mcpHidden: '自分の MCP サーバー（オフ）',

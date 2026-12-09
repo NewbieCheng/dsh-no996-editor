@@ -1,8 +1,8 @@
 diff --git a/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx b/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx
-index daaeabc..5a47c18 100644
+index 3ffdd92..c5b33bd 100644
 --- a/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx
 +++ b/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx
-@@ -1023,10 +1023,10 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
+@@ -1191,10 +1191,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened,
              <GroupList items={packRows} />
            </Shelf>
          ) : null}

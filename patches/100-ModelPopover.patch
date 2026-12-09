@@ -1,12 +1,13 @@
 diff --git a/apps/desktop/chat/src/components/ModelPopover.tsx b/apps/desktop/chat/src/components/ModelPopover.tsx
-index ccaa218..5067fa9 100644
+index 05444db..5067fa9 100644
 --- a/apps/desktop/chat/src/components/ModelPopover.tsx
 +++ b/apps/desktop/chat/src/components/ModelPopover.tsx
-@@ -23,7 +23,32 @@ import { BrandLogo } from '@/components/BrandLogo';
+@@ -23,8 +23,32 @@ import { BrandLogo } from '@/components/BrandLogo';
  import { desktopBridge, type LocalAgentId, type RosterAgent } from '@/lib/desktop-bridge';
  import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredChoices, offeredOption, optionLabel, optionValue, shownAgents, useLocalAgents } from '@/state/local-agent-store';
  import { chatLayer } from '@/lib/chat-layer';
 -import { isSpeed, menuOptions, type MenuOption } from '@/lib/agent-menu-rows';
+-import { writingModel } from '@/lib/writing-menu';
 +import { isSpeed, menuOptions, localizeEffortLabel, localizePermissionLabel, type MenuOption } from '@/lib/agent-menu-rows';
 +
 +/**
@@ -36,7 +37,15 @@ index ccaa218..5067fa9 100644
  
  /** the card, wider when it lists the agents; the side menu's least width; the gap between them; the window's margin */
  const CARD_W = 236;
-@@ -63,7 +88,8 @@ function failureReason(error: { text: string } | undefined): string | null {
+@@ -47,7 +71,6 @@ const MODEL_PROVIDER_ICONS = new Map<string, React.ReactNode>([
+   ['google', <AgentIcon id="gemini" size={14} />],
+   ['tencent', <AgentIcon id="hunyuan" size={14} />],
+   ['deepseek', <AgentIcon id="deepseek" size={14} />],
+-  ['minimax', <AgentIcon id="minimax" size={14} />],
+ ]);
+ 
+ type Option = MenuOption;
+@@ -65,7 +88,8 @@ function failureReason(error: { text: string } | undefined): string | null {
  }
  
  export function ChatAgentIcon({ id, size = 14 }: { id: LocalAgentId; size?: number }) {
@@ -46,7 +55,26 @@ index ccaa218..5067fa9 100644
    if (id === 'byok') return <KeyRound size={size} />;
    return <AgentIcon id={id} size={size} />;
  }
-@@ -120,7 +146,7 @@ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
+@@ -88,6 +112,18 @@ export function canvasWritingModel() {
+   return writingModel(state, currentAgent(state), state.prefs);
+ }
+ 
++function writingModel(state: ReturnType<typeof useLocalAgents.getState>, agent: LocalAgentId, chosen: Parameters<typeof effectivePrefs>[0]) {
++  if (!shownAgents(state.roster).some((entry) => entry.id === agent && entry.status === 'ready')) return null;
++  const options = agentOptions({ ...state, prefs: chosen }, agent);
++  const prefs = effectivePrefs(chosen, agent, state.roster, options);
++  const picked: Record<string, string | number | boolean> = {};
++  for (const option of menuOptions(options, '').filter((row) => offeredOption(agent, state.roster, row))) {
++    const value = optionValue(options, prefs, option.id);
++    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') picked[option.id] = value;
++  }
++  return { agent, options: picked };
++}
++
+ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
+   triggerClassName?: string;
+   onSelection?: (model: ReturnType<typeof canvasWritingModel>) => void;
+@@ -110,7 +146,7 @@ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
   * The composer's agent menu. In a conversation, `agent` and `prefs` are the ones it goes on with (lib/conversation-agent),
   * and `onPick` and `onPref` keep a change on it too; without them, the agent and options picked last.
   */
@@ -55,7 +83,7 @@ index ccaa218..5067fa9 100644
    placement?: 'top' | 'bottom';
    align?: 'start' | 'end';
    triggerClassName?: string;
-@@ -128,12 +154,15 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+@@ -118,12 +154,15 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
    prefs?: Partial<Record<LocalAgentId, Record<string, unknown>>>;
    onPick?: (agent: LocalAgentId) => void;
    onPref?: (agent: LocalAgentId, configId: string, value: unknown) => void;
@@ -71,7 +99,7 @@ index ccaa218..5067fa9 100644
    /** how far the card has slid left to make room for a side menu; kept within the window on resize */
    const [cardShift, setCardShift] = React.useState(0);
    const [sideStyle, setSideStyle] = React.useState<React.CSSProperties | null>(null);
-@@ -185,9 +214,39 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+@@ -175,9 +214,39 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
    const summary = agentModelSummary(options, prefs);
    const triggerModel = summary.model;
    const triggerEffort = rows.some((o) => o.category === 'thought_level' && !o.fixed) ? summary.effort : null;
@@ -114,7 +142,16 @@ index ccaa218..5067fa9 100644
    const nameOf = (a: RosterAgent) => (a.id === 'byok' ? t('composer.agentOwnKey') : a.name);
  
    /* an agent that is not ready: what it needs, said here; setting it up is Settings → Agents */
-@@ -211,7 +270,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+@@ -186,8 +255,6 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+     if (a.status === 'checking') return t('composer.agentLoading');
+     if (a.status === 'missing') return t('composer.agentNotFound');
+     if (a.status === 'waiting') return t('composer.agentWaiting');
+-    /* OpenFilm's service not reached a moment: asked again by itself, the chat staying with it meanwhile */
+-    if (a.status === 'offline') return t('composer.agentOffline');
+     return t('composer.agentSetUp');
+   };
+   const chooseAgent = (a: RosterAgent) => {
+@@ -203,7 +270,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
    const choosing = side ? rows.find((o) => o.id === side) : undefined;
    const chosenValue = (o: Option) => (o.fixed ? o.options![0]!.value : optionValue(options, prefs, o.id));
    /* a fixed row's one value is already the one in use */
@@ -123,7 +160,7 @@ index ccaa218..5067fa9 100644
  
    /* Keep the side menu beside its row and inside the window, including when an agent adds choices while it is open
       or the window's height changes. Measure again after width/height constraints change the rendered menu. */
-@@ -268,27 +327,50 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+@@ -260,27 +327,50 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
      // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the open row
    }, [open, choosing?.id, cardShift, sidePainted, room]);
  
@@ -190,7 +227,7 @@ index ccaa218..5067fa9 100644
          );
        })}
      </div>,
-@@ -311,7 +393,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
+@@ -303,7 +393,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
              <span className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 truncate whitespace-nowrap">
                <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
                <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>

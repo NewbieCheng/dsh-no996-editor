@@ -49,6 +49,10 @@ import { isReleasePackage } from '../host/distribution.mjs';
 import { createDshAskAgent } from '../host/dsh-ai.mjs';
 import { reportPresetStatus } from '../host/preset-report.mjs';
 import { createGuideTool } from '../tools/guide-tool.mjs';
+import { toolVisibleForWorkMode } from './tool-exposure.mjs';
+import { FILM_PRESET, isFilmAgent, mergeFilmMode } from '../native/film-mode.mjs';
+import { phaseOfWorkMode } from '../native/work-mode.mjs';
+import { createFilmModeStore } from '../host/film-mode-store.mjs';
 import { createStoryboardTool } from '../tools/storyboard-tool.mjs';
 import { createTemplateTool } from '../tools/template-tool.mjs';
 import { createBrandTool } from '../tools/brand-tool.mjs';
@@ -126,6 +130,8 @@ import { createDiagnosticsRoutes } from './studio-controller/routes/diagnostics.
 import { createEditingRoutes } from './studio-controller/routes/editing.mjs';
 import { createBatchRoutes } from './studio-controller/routes/batch.mjs';
 import { createPerfRoutes } from './studio-controller/routes/perf.mjs';
+import { createFilmModeRoutes } from './studio-controller/routes/film-mode.mjs';
+import { createBrandRoutes } from './studio-controller/routes/brand.mjs';
 import { createPerfMetrics } from '../host/perf-metrics.mjs';
 import { openBatchStore } from '../batch/batch-store.mjs';
 import { createBatchService } from '../batch/service.mjs';
@@ -1303,6 +1309,18 @@ export function createStudioController(ctx, createProxy, {
     }
   };
 
+  /**
+   * 制片模式 for conversations that run the film preset outside the panel.
+   * The panel keeps its own `(projectId, conversation)` state; this store is the
+   * same four tiers keyed by the DSH session the composer belongs to, so a
+   * conversation started in DSH's own composer has a mode instead of none.
+   */
+  const filmModeStore = createFilmModeStore();
+  const filmModeOf = agent => {
+    const sid = agent?.session?.id;
+    return typeof sid === 'string' ? filmModeStore.get(sid) : undefined;
+  };
+  const isFilmPresetAgent = agent => isFilmAgent(agent);
   nativeAgentService = createDshNativeAgentService({
     ctx,
     verifier: verifyOfficialProject,
@@ -1332,11 +1350,34 @@ export function createStudioController(ctx, createProxy, {
     },
     log: (event, fields) => void log.info(event, fields),
     diag: diagLog,
+    filmModeOf,
+    setFilmMode: (sessionId, patch) => filmModeStore.set(sessionId, mergeFilmMode(filmModeStore.get(sessionId), patch)),
   });
   const agentService = officialShell ? nativeAgentService : null;  const disposeSearchRouter = searchRouter.mount();
   void capabilitySettings.get().then(searchRouter.syncAllLiveAgents).catch(() => {});
+  /**
+   * Which tools ride along in a turn. The schema of every registered tool is sent on every
+   * request, so a chat/planning turn should not carry the production-only ones (batch, export
+   * checks, vision, rhythm…). The core set is what any request may need; everything else opens
+   * once the conversation is producing. Unknown mode means producing: never hide work by accident.
+   */
+  /**
+   * Which tools ride along in a turn. The schema of every registered tool is sent on every
+   * request, so a chat/planning turn should not carry the production-only ones (batch, export
+   * checks, vision, rhythm…). The core set is what any request may need; everything else opens
+   * once the conversation is producing. Unknown mode means producing: never hide work by accident.
+   */
+  const toolStateOf = (agent) => {
+    const binding = projectOfAgent(agent);
+    if (binding?.projectId) {
+      try { return nativeAgentService?.getWorkMode?.(binding.projectId, binding.conversation); } catch { return undefined; }
+    }
+    return filmModeOf(agent);
+  };
   const registerProjectTool = tool => ctx.tools.register(capabilities.wrap(tool, isProjectAgent), {
-    when: async ({ agent }) => isProjectAgent(agent) && await capabilities.visible(tool.name).catch(() => false),
+    when: async ({ agent }) => isProjectAgent(agent)
+      && toolVisibleForWorkMode(tool.name, toolStateOf(agent))
+      && await capabilities.visible(tool.name).catch(() => false),
   });
   const guideTool = createGuideTool(isProjectAgent);
   const unregisterGuide = ctx.tools.register(guideTool, { when: ({ agent }) => isProjectAgent(agent) });
@@ -1380,12 +1421,6 @@ export function createStudioController(ctx, createProxy, {
     createAudioTool({ isProjectAgent, projectOf: projectOfAgent }),
     createRhythmTool({ isProjectAgent, projectOf: projectOfAgent }),
     createSfxTool({ isProjectAgent, projectOf: projectOfAgent }),
-    createModeTool({
-      isProjectAgent,
-      projectOf: projectOfAgent,
-      getMode: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
-      setMode: (projectId, conversation, next) => nativeAgentService?.setWorkMode?.(projectId, conversation, next),
-    }),
     createLibraryTool({
       isProjectAgent,
       projectOf: projectOfAgent,
@@ -1427,6 +1462,25 @@ export function createStudioController(ctx, createProxy, {
     createCliTool({ isProjectAgent, projectOf: projectOfAgent }),
   ];
   const unregisterFilmTools = filmTools.map(registerProjectTool);
+  /**
+   * `no996_mode` is the one tool that must also work outside a panel-bound
+   * conversation: in a film-preset conversation started from DSH's composer it
+   * is how auto mode moves its own phase. Same contract, two state homes.
+   */
+  const isFilmSessionAgent = agent => isFilmAgent(agent);
+  const isModeSession = agent => isProjectAgent(agent) || isFilmSessionAgent(agent);
+  unregisterFilmTools.push(ctx.tools.register(capabilities.wrap(createModeTool({
+    isProjectAgent,
+    projectOf: projectOfAgent,
+    getMode: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
+    setMode: (projectId, conversation, next) => nativeAgentService?.setWorkMode?.(projectId, conversation, next),
+    isFilmSession: isFilmSessionAgent,
+    getSessionMode: agent => filmModeStore.get(agent?.session?.id),
+    setSessionMode: (agent, patch) => filmModeStore.set(agent?.session?.id, mergeFilmMode(filmModeStore.get(agent?.session?.id), patch)),
+  }), isModeSession), {
+    when: async ({ agent }) => isModeSession(agent)
+      && await capabilities.visible('no996_mode').catch(() => false),
+  }));
   unregisterFilmTools.push(ctx.tools.register(createRuntimePreviewTool({ preview: runtimePreview, projectOf: agent => isProjectAgent(agent) ? projectOfAgent(agent) : undefined }), {
     when: async ({ agent }) => {
       if (!isProjectAgent(agent)) return false;
@@ -1476,6 +1530,40 @@ export function createStudioController(ctx, createProxy, {
   // Read-only by design: the page asks for a snapshot, nothing can tune it.
   const perfMetrics = createPerfMetrics();
   trackRoute(createPerfRoutes({ ctx, register: registerRoute, track: trackRoute, metrics: perfMetrics }));
+  // 制片模式：输入框旁的唯一写入口（见 routes/film-mode.mjs）。只对运行剪辑预设的
+  // 会话应答；写之前 Host 自己再确认一次预设，不信任页面的过期状态。
+  // 状态只有一个答案：剪辑区绑定的会话读剪辑台那份，原生会话读会话级那份。
+  const readFilmMode = sessionId => {
+    const agent = ctx.agents?.get?.(sessionId);
+    const binding = agent ? projectOfAgent(agent) : undefined;
+    if (binding?.projectId) {
+      try { return nativeAgentService?.getWorkMode?.(binding.projectId, binding.conversation); } catch { return undefined; }
+    }
+    return filmModeStore.get(sessionId);
+  };
+  const writeFilmMode = (sessionId, patch) => {
+    const agent = ctx.agents?.get?.(sessionId);
+    const binding = agent ? projectOfAgent(agent) : undefined;
+    if (binding?.projectId) {
+      try {
+        const saved = nativeAgentService?.setWorkMode?.(binding.projectId, binding.conversation, patch);
+        if (saved) return saved;
+      } catch { /* fall through to the session store */ }
+    }
+    return filmModeStore.set(sessionId, mergeFilmMode(filmModeStore.get(sessionId), patch));
+  };
+  trackRoute(createFilmModeRoutes({
+    ctx, register: registerRoute, track: trackRoute,
+    read: readFilmMode,
+    write: writeFilmMode,
+    toolNames: () => filmTools.map(tool => tool.name),
+    scopeOf: sessionId => {
+      const agent = ctx.agents?.get?.(sessionId);
+      return agent && projectOfAgent(agent) ? 'panel' : 'native';
+    },
+    onChange: (sessionId, state) => void log.info('film-mode', { sessionId, mode: state.mode, phase: phaseOfWorkMode(state) }),
+  }));
+  trackRoute(createBrandRoutes({ ctx, register: registerRoute, track: trackRoute }));
 
   // System capability (installed tools, downloads, ASR weights): one snapshot
   // shared by the Host RPC and the panel routes, defined in its own module.

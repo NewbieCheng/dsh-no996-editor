@@ -1,0 +1,30 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectCard.tsx b/packages/openfilm/studio/ui/src/components/ProjectCard.tsx
+index 4336daa..7d92d61 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectCard.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectCard.tsx
+@@ -9,7 +9,7 @@
+  * Rename stays in the card's actions; All projects opens the complete project library.
+  */
+ import React from 'react';
+-import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, LayoutGrid, Pencil, X } from 'lucide-react';
++import { ArrowUpRight, ChevronDown, Clapperboard, CopyPlus, FolderOpen, LayoutGrid, Pencil, X } from 'lucide-react';
+ import { api, type Project } from '@/api';
+ import { useT } from '@/i18n';
+ import { useClickOpen } from '@/lib/click-open';
+@@ -64,6 +64,8 @@ export interface ProjectAbout { shape?: { w: number; h: number }; facts: readonl
+ export interface ProjectActions {
+   onRename?: () => void;
+   onReveal?: () => void;
++  /* no996: 另存为本地模板，从顶栏挪进项目菜单 */
++  onSaveTemplate?: () => void;
+ }
+ 
+ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disabled = false }: {
+@@ -161,6 +163,7 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
+             <div className={`${menu.actions} ${menu.projectActions}`}>
+               {actions.onRename ? <button type="button" className={menu.action} onClick={() => go(actions.onRename!)}><Pencil size={12} /><span>{t('projectMenu.rename')}</span></button> : null}
+               {actions.onReveal ? <button type="button" className={menu.action} onClick={() => go(actions.onReveal!)}><FolderOpen size={12} /><span>{t('switcher.reveal')}</span></button> : null}
++              {actions.onSaveTemplate ? <button type="button" className={menu.action} onClick={() => go(actions.onSaveTemplate!)}><CopyPlus size={12} /><span>{t('projectMenu.saveTemplate')}</span></button> : null}
+             </div>
+           </>
+         ) : null}

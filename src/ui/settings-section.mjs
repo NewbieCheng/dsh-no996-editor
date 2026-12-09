@@ -16,7 +16,7 @@
 // - exactly one slot registration (`settings.section`); the row icon comes from
 //   the bundle `icon` field.
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from '../studio/focus-layout.mjs';
-import { RELEASE_MINUTES, describeBackground, getStudioBackground, setStudioBackground, subscribeStudioBackground } from '../studio/background-policy.mjs';
+import { RELEASE_MINUTES, getStudioBackground, setStudioBackground, subscribeStudioBackground } from '../studio/background-policy.mjs';
 
 import { areaBus } from '../host/area-bus.mjs';
 import { createCapabilityControls } from './capability-controls.mjs';
@@ -28,6 +28,30 @@ import { createLoginDialog } from './settings/login-dialog.mjs';
 import { createSelectControls } from './settings/select.mjs';
 
 export { NO996_SETTINGS_CSS };
+
+/**
+ * 剪辑台驻留曾有两套开关：外观页「后台保留」写 localStorage，性能页「驻留策略」
+ * 写 studio-prefs.json，两个执行点各读各的。现在只留一个控件，它同时驱动两者：
+ * 这个映射就是那唯一的翻译表，迁移和交互都走它。
+ */
+export function backgroundForResident(resident, minutes = 5) {
+  if (resident === 'off') return { mode: 'leave', minutes };
+  if (resident === 'auto' && Number(minutes) > 0) return { mode: 'auto', minutes: Number(minutes) };
+  return { mode: 'keep', minutes };
+}
+
+const ALIGNED_KEY = 'no996.studio.background-aligned';
+
+/** 升级后第一次打开设置页时，把旧的「后台保留」对齐到驻留策略，然后不再介入。 */
+function alignBackgroundOnce(prefs) {
+  try {
+    if (window.localStorage.getItem(ALIGNED_KEY) === '1') return;
+    const current = getStudioBackground();
+    const wanted = backgroundForResident(prefs?.resident, current.minutes);
+    setStudioBackground(wanted);
+    window.localStorage.setItem(ALIGNED_KEY, '1');
+  } catch { /* 隐私模式或测试环境：对齐失败不影响任何控件 */ }
+}
 
 export function createNo996SettingsSection(React, BrandMark) {
   const h = React.createElement;
@@ -67,7 +91,7 @@ export function createNo996SettingsSection(React, BrandMark) {
     { id: 'advanced', label: '高级与诊断' },
   ];
 
-  return function No996SettingsSection() {
+  const No996SettingsSection = function No996SettingsSection() {
     const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
     const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
     // Keep `data` as the first useState call: the node test harness feeds the
@@ -76,9 +100,26 @@ export function createNo996SettingsSection(React, BrandMark) {
     const [tab, setTab] = React.useState('overview');
     // 性能页只读快照：打开这一页才取一次，不轮询、不常驻。
     const [perf, setPerf] = React.useState(null);
+    const [perfPrefs, setPerfPrefs] = React.useState(null);
+    const [perfNotice, setPerfNotice] = React.useState('');
+    const [perfBusy, setPerfBusy] = React.useState(false);
     React.useEffect(() => {
       if (tab !== 'performance') return undefined;
       let live = true;
+      (() => {
+        void fetch('/api/no996-openfilm/perf', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ action: 'preferences' }),
+        })
+          .then(response => (response.ok ? response.json() : null))
+          .then(value => {
+            if (!live || !value?.prefs) return;
+            setPerfPrefs(value.prefs);
+            alignBackgroundOnce(value.prefs);
+          })
+          .catch(() => { /* 读不到就用默认值显示 */ });
+      })();
       void fetch('/api/no996-openfilm/perf', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -176,6 +217,28 @@ export function createNo996SettingsSection(React, BrandMark) {
       }
     }, [load]);
 
+    // 性能页的驻留策略：保存会写 Host 的用户目录配置，读回后用返回值刷新界面。
+    // （上一版只在测试脚本里定义了这个函数，页面里直接引用 → 真机渲染 ReferenceError，
+    //  设置页整页被错误边界接住。这次它就在这里，并由 settings-section 测试守着。）
+    const savePrefs = () => {
+      if (perfBusy || !perfPrefs) return;
+      setPerfBusy(true);
+      setPerfNotice('');
+      void fetch('/api/no996-openfilm/perf', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ action: 'preferences-save', prefs: perfPrefs }),
+      })
+        .then(async (response) => {
+          const payload = await response.json().catch(() => null);
+          if (!response.ok) throw new Error(payload?.code || '保存失败');
+          setPerfPrefs(payload.prefs);
+          setPerfNotice('已保存，立即生效。');
+        })
+        .catch((error) => setPerfNotice(String(error?.message || error)))
+        .finally(() => setPerfBusy(false));
+    };
+
     const fmtMb = n => `${(Math.max(0, Number(n) || 0) / (1024 * 1024)).toFixed(1)} MB`;
     const auth = data?.workbenchAuth;
     const wallet = data?.wallet || null;
@@ -193,7 +256,9 @@ export function createNo996SettingsSection(React, BrandMark) {
     };
     const brandedCopy = (value = '') => String(value).replace(/\bOpenFilm\b/gi, '视频创作台');
     const accountName = formal ? (auth.displayName || auth.account || '正式账号') : auth?.guest ? '游客模式' : '未登录';
-    const accountDetail = formal ? (auth.account || '不加班 Auto 与平台能力已就绪') : '登录后使用不加班 Auto、生图、配音与联网';
+    const accountDetail = formal
+      ? (auth.account || '不加班 Auto 与平台能力已就绪')
+      : '登录后使用不加班 Auto、生图、配音与联网（模型列表显示「不加班 Auto (需先登录)」）';
     const visionReady = Boolean(vision?.managed && vision?.runtime?.ready);
     const panel = (id, children) => h('section', {
       [S]: 'panel', role: 'tabpanel', 'aria-label': TABS.find(item => item.id === id)?.label,
@@ -229,19 +294,6 @@ export function createNo996SettingsSection(React, BrandMark) {
 
       panel('overview', h(React.Fragment, null,
         h(Card, {
-          title: '创作账号', hint: '不加班 Auto · 生图 · 配音 · 联网',
-          action: auth ? (formal
-            ? h(Btn, { onClick: () => void logout(), disabled: busy }, busy ? '退出中…' : '退出登录')
-            : h(Btn, { variant: 'primary', onClick: () => setLoginOpen(true) }, '登录')) : null,
-        },
-          !auth ? h('p', { [S]: 'notice' }, loading ? '正在读取账号状态…' : `读取失败：${error || '未知错误'}`) : null,
-          auth ? h(Row, {
-            label: formal ? accountName : auth.guest ? '游客模式' : '未登录',
-            badge: h(Badge, { tone: formal ? 'success' : 'idle' }, formal ? '已登录' : auth.guest ? '游客' : '未登录'),
-            detail: formal ? '不加班 Auto 与平台能力已就绪' : '模型列表显示「不加班 Auto (需先登录)」，登录后自动启用',
-          }) : null,
-        ),
-        h(Card, {
           title: '积分钱包', hint: '来自本机缓存的最近一次余额，不主动联网',
           action: h(Btn, { icon: 'refresh', onClick: () => void load(), disabled: loading }, loading ? '读取中…' : '刷新'),
         },
@@ -271,12 +323,10 @@ export function createNo996SettingsSection(React, BrandMark) {
             badge: h(Badge, { tone: visionReady ? 'success' : 'idle' }, vision?.managed ? '已安装' : '未安装'),
             detail: vision ? `${vision.managed ? '已安装' : '未安装'} · 运行时 ${vision.runtime?.ready ? '已就绪' : '缺失'}` : '组件状态读取中…',
           }),
-          h(Row, { label: '剪辑工具', detail: `${tools.length} 个已注册工具 · ${skills.length} 个内置技能` }),
-          h('div', { [S]: 'toolbar' },
-            h(Btn, { onClick: () => setTab('tools') }, '管理技能'),
-            h(Btn, { onClick: () => setTab('models') }, '管理模型组件'),
-            h(Btn, { onClick: () => setTab('advanced') }, '诊断信息'),
-          ),
+          // The tool catalogue is one number to read here, not a second navigation:
+          // the tabs above already go to it, and per-mode trimming is what the
+          // number actually means now.
+          h(Row, { label: '工具与技能', detail: `${tools.length} 个已注册工具 · ${skills.length} 个内置技能 · 按制片模式发送` }),
         ),
       )),
 
@@ -292,25 +342,76 @@ export function createNo996SettingsSection(React, BrandMark) {
           badge: h(Badge, { tone: 'brand' }, presentation === 'focus' ? '沉浸模式' : '嵌入模式'),
           detail: '切换后立即生效，可在工作时随时改回。',
         }),
-        h(Row, {
-          label: '后台保留',
-          detail: `${describeBackground(background)}。释放只关页面，不影响已派任务、导出或已保存的草稿。`,
-        }, h(Segmented, {
-          value: background.mode, label: '后台保留方式',
-          options: [{ value: 'keep', label: '始终保留' }, { value: 'auto', label: '自动释放' }, { value: 'leave', label: '离开即释放' }],
-          onChange: mode => setStudioBackground({ mode, minutes: background.minutes }),
-        })),
-        background.mode === 'auto' ? h(Row, {
-          label: '多久后释放',
-          detail: '从切出剪辑台开始计时；切回来会重新计时。',
-        }, h(Segmented, {
-          value: String(background.minutes), label: '自动释放时间',
-          options: RELEASE_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} 分钟` })),
-          onChange: value => setStudioBackground({ mode: 'auto', minutes: Number(value) }),
-        })) : null,
       )),
 
       panel('performance', h(React.Fragment, null,
+          /* perf-prefs-card */
+          h(Card, { title: '剪辑台驻留策略', hint: '决定切走剪辑台时是否保留它：常驻更快，按需更省内存。' },
+            !perfPrefs
+              ? h(Row, { label: '正在读取当前策略…' })
+              : h(React.Fragment, null,
+                  h('div', { 'data-perf-resident-group': '1' },
+                    h(Segmented, {
+                      label: '驻留方式',
+                      value: perfPrefs.resident,
+                      options: [
+                        { value: 'on', label: '常驻（切回秒开）' },
+                        { value: 'off', label: '按需（切回重新加载）' },
+                        { value: 'auto', label: '自动（按卡顿/内存重建）' },
+                      ],
+                      onChange: (mode) => {
+                        setPerfPrefs({ ...perfPrefs, resident: mode });
+                        // One control, two consumers: the panel's own unmount policy
+                        // follows the same choice, so nobody has to set it twice.
+                        setStudioBackground(backgroundForResident(mode, background.minutes));
+                      },
+                    }),
+                    ['on', 'off', 'auto'].map((mode) => h('span', { key: mode, 'data-perf-resident': mode, hidden: true })),
+                  ),
+                  h(Row, {
+                    label: '当前方式',
+                    detail: perfPrefs.resident === 'on'
+                      ? '切走不销毁，切回立即显示。'
+                      : perfPrefs.resident === 'off'
+                        ? '切走即释放，切回整页重新加载（省内存，慢一点）。'
+                        : '平常常驻；采样超过阈值时，下一次切回重建一次并进入冷却。',
+                  }),
+                  perfPrefs.resident === 'auto' ? h(Row, {
+                    label: '空闲释放',
+                    detail: '自动方式下，切走超过这个时间也释放页面；不释放表示只按阈值重建。',
+                  }, h(Segmented, {
+                    value: String(background.mode === 'auto' ? background.minutes : 0), label: '空闲释放时间',
+                    options: [{ value: '0', label: '不释放' }, ...RELEASE_MINUTES.map(minutes => ({ value: String(minutes), label: `${minutes} 分钟` }))],
+                    onChange: value => setStudioBackground(Number(value) === 0 ? { mode: 'keep' } : { mode: 'auto', minutes: Number(value) }),
+                  })) : null,
+                  h(Disclosure, { title: '高级设置（阈值与冷却）', summary: '自动方式下才生效' },
+                    h(Field, { label: '卡顿阈值 (ms)', hint: '8–120，默认 24' },
+                      h(Input, {
+                        type: 'number', min: 8, max: 120, value: perfPrefs.advanced.jankMs,
+                        'data-perf-advanced': 'jankMs',
+                        onChange: (event) => setPerfPrefs({ ...perfPrefs, advanced: { ...perfPrefs.advanced, jankMs: Number(event.target.value) } }),
+                      })),
+                    h(Field, { label: '内存阈值 (MB)', hint: '200–4096，默认 900' },
+                      h(Input, {
+                        type: 'number', min: 200, max: 4096, value: perfPrefs.advanced.memoryMb,
+                        'data-perf-advanced': 'memoryMb',
+                        onChange: (event) => setPerfPrefs({ ...perfPrefs, advanced: { ...perfPrefs.advanced, memoryMb: Number(event.target.value) } }),
+                      })),
+                    h(Field, { label: '冷却 (秒)', hint: '10–1800，默认 120' },
+                      h(Input, {
+                        type: 'number', min: 10, max: 1800, value: perfPrefs.advanced.cooldownSec,
+                        'data-perf-advanced': 'cooldownSec',
+                        onChange: (event) => setPerfPrefs({ ...perfPrefs, advanced: { ...perfPrefs.advanced, cooldownSec: Number(event.target.value) } }),
+                      })),
+                  ),
+                  h(Row, {
+                    label: '保存',
+                    detail: perfNotice || '写到 ~/.dsh/no996-openfilm/studio-prefs.json，立即生效。',
+                    action: h(Btn, { onClick: savePrefs, disabled: perfBusy }, perfBusy ? '保存中…' : '保存策略'),
+                  }),
+                ),
+          ),
+
         h(Card, { title: '剪辑台性能', hint: '自动记录，不需要手动开启；只有打开这一页时才读取。' },
           perf ? h(React.Fragment, null,
             h(Row, {
@@ -426,6 +527,54 @@ export function createNo996SettingsSection(React, BrandMark) {
         onClose: () => { setLoginOpen(false); setMessage(''); },
       }) : null,
     );
+  };
+
+  // 测试用的精简 React 没有 Component；真实 React 才挂错误边界。
+  if (typeof React.Component !== 'function') return No996SettingsSection;
+
+  const report = (error, info) => {
+    try {
+      void fetch('/api/no996-openfilm/client-diag', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          level: 'error', layer: 'ui', code: 'SETTINGS_RENDER_FAILED',
+          location: 'src/ui/settings-section.mjs',
+          summary: String(error?.message || error).slice(0, 300),
+          detail: { stack: String(error?.stack || '').slice(0, 2000), componentStack: String(info?.componentStack || '').slice(0, 2000) },
+        }),
+      }).catch(() => {});
+    } catch { /* 诊断失败不能再引发新的错误 */ }
+  };
+
+  class SettingsBoundary extends React.Component {
+    constructor(props) {
+      super(props);
+      this.state = { error: null };
+      this.reset = () => this.setState({ error: null });
+    }
+
+    static getDerivedStateFromError(error) { return { error }; }
+
+    componentDidCatch(error, info) { report(error, info); }
+
+    render() {
+      if (!this.state.error) return this.props.children;
+      const message = String(this.state.error?.message || this.state.error);
+      return h('div', { [S]: 'root', className: 'flex min-h-[240px] flex-col items-start gap-3 p-6' },
+        h('p', { className: 'text-[14px] font-medium' }, '设置页渲染失败，已记录诊断'),
+        h('pre', { className: 'max-w-full overflow-auto rounded bg-[var(--bg-field)] p-3 text-[11px] leading-relaxed' }, message),
+        h('button', {
+          type: 'button',
+          className: 'rounded-md border border-[var(--border)] px-3 py-1.5 text-[13px]',
+          onClick: this.reset,
+        }, '重试'),
+      );
+    }
+  }
+
+  return function SettingsWithBoundary() {
+    return h(SettingsBoundary, null, h(No996SettingsSection));
   };
 }
 

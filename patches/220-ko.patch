@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index bc2002b..6c73b41 100644
+index aafcec8..88571b9 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
 @@ -54,6 +54,7 @@ export const ko: Words = {
@@ -18,7 +18,7 @@ index bc2002b..6c73b41 100644
      command: {
        run: '명령 실행함',
      },
-@@ -326,12 +328,39 @@ export const ko: Words = {
+@@ -334,12 +336,39 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },

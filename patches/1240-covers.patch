@@ -1,0 +1,19 @@
+diff --git a/plugins/film/server/covers.mjs b/plugins/film/server/covers.mjs
+index ada3210..f2e4096 100644
+--- a/plugins/film/server/covers.mjs
++++ b/plugins/film/server/covers.mjs
+@@ -212,7 +212,13 @@ export async function coverLooks() {
+   }));
+   const file = join(builtInRoot(), COVERS, 'covers.json');
+   const own = /** @type {{ groups?: Named[], categories?: Named[] }} */ (existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {});
+-  return { version: 1, groups: own.groups ?? [], categories: own.categories ?? [], items };
++  /* 不加班：随包内置的封面模板（0.4.x 自带的那 9 套）。0.5.x 把模板改成只从社区素材包来，
++     我们禁用社区后列表会空，所以把内置的并回去：离线可用、不破产品边界。 */
++  const builtinItems = (own.items ?? []).map((it) => ({
++    id: it.id, group: it.group ?? 'frame', name: it.name, src: it.src, poster: it.poster ?? it.src,
++    about: it.about, props: it.props ?? [], categories: it.categories ?? it.suits ?? [],
++  }));
++  return { version: 1, groups: own.groups ?? [], categories: own.categories ?? [], items: [...items, ...builtinItems].filter((look, index, all) => all.findIndex((other) => other.id === look.id) === index) };
+ }
+ 
+ /** A look of the library by its id, refused when there is none. @param {unknown} id */

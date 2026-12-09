@@ -1,0 +1,12 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/plugins-window.ts b/packages/openfilm/studio/ui/src/lib/plugins-window.ts
+index 73600d9..12ea097 100644
+--- a/packages/openfilm/studio/ui/src/lib/plugins-window.ts
++++ b/packages/openfilm/studio/ui/src/lib/plugins-window.ts
+@@ -59,6 +59,7 @@ export function setDesktopOffer(fn: (() => void) | null): void { desktopOffer =
+ 
+ /** Open the window: on a list, and on a page in it (none: the list); `query`: what its search starts with. */
+ export function openPlugins(how: { line?: PluginsLine | string; page?: string | null; query?: string; sub?: string | null } = {}): void {
++  if (studioHost?.no996) return;
+   if (!studioHost) { desktopOffer?.(); return; }
+   set({ open: true, line: how.line ? named(how.line) : how.page ? state.line : FIRST_LINE, page: how.page ?? null, ...(how.query ? { query: how.query } : {}), sub: how.sub ?? null });
+ }

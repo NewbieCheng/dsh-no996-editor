@@ -1,21 +1,26 @@
 diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
-index 75176b3..d421ac5 100644
+index a167a47..18e2bec 100644
 --- a/apps/desktop/chat/src/lib/chat-store.ts
 +++ b/apps/desktop/chat/src/lib/chat-store.ts
-@@ -91,6 +91,73 @@ async function readAgain(project: string): Promise<void> {
-   joinKept(record(project), kept);
+@@ -178,3 +178,57 @@ export function useProjectChat(project: { id: string; path: string } | null): Pr
+   if (now === 'failed') return { state: 'failed', error: (project && failed.get(project.path)) ?? '', retry };
+   return { state: now };
  }
- 
-+/**
-+ * no996-editor: re-read this project's conversations from the Host and replace what
-+ * the page holds.
-+ *
-+ * The sidebar outside this page can delete or add a conversation, and Studio can
-+ * lose a project folder while the chat is open. This page keeps its list in state
-+ * from when the project opened, so without a re-read the session bar keeps drawing
-+ * a conversation that no longer exists. Returns whether anything changed, so a
-+ * poll can skip the re-render.
-+ */
++
++/** Merge what the Host just answered into the page's record (the handoff's and the re-read's). */
++function joinKept(chat: ProjectChat, kept: { sessions?: ProjectSessionItem[]; turns?: SavedTurn[] }): void {
++  const byId = new Map(chat.sessions.map((entry) => [entry.id, entry]));
++  for (const entry of kept.sessions ?? []) byId.set(entry.id, entry);
++  chat.sessions = [...byId.values()];
++  const seen = new Set(chat.turns.map((entry) => entry.turn.id ?? entry.turn.sessionId ?? ''));
++  for (const entry of kept.turns ?? []) {
++    const key = entry.turn.id ?? entry.turn.sessionId ?? '';
++    if (seen.has(key)) continue;
++    seen.add(key);
++    chat.turns.push(entry);
++  }
++}
++
 +export async function refreshChatSessions(project: string): Promise<boolean> {
 +  // The bridge's load result is only loosely typed (`sessions: unknown[]`), so narrow it
 +  // here instead of declaring the precise list and failing the typecheck.
@@ -39,8 +44,6 @@ index 75176b3..d421ac5 100644
 +  return true;
 +}
 +
-+/** An explicit handoff must verify the exact target, even after the ordinary
-+ * opening load timed out and created an empty cache. Never select `last` here. */
 +export async function readRequestedConversation(project: string, id: string, sessionId: string, stillCurrent: () => boolean) {
 +  const kept = await app.chat.load(project);
 +  if (!stillCurrent() || readFor.get(project) !== id) return 'superseded';
@@ -57,22 +60,3 @@ index 75176b3..d421ac5 100644
 +  // only the target was merged here, not the complete project history.
 +  return 'ready';
 +}
-+
-+/**
-+ * Delete one conversation for good: its record, and every turn it still held.
-+ *
-+ * Turns are dropped here as well as on the Host: the Host prunes them when the
-+ * saved list no longer names their session, and the page must not keep drawing a
-+ * conversation nobody can reach any more.
-+ */
-+export function deleteChatSession(project: string, id: string) {
-+  const chat = record(project);
-+  chat.sessions = chat.sessions.filter((s) => s.id !== id);
-+  chat.turns = chat.turns.filter((entry) => entry.turn.sessionId !== id);
-+  if (chat.last === id) chat.last = null;
-+  writeSessions(project);
-+}
-+
- export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
- export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
-   record(project).sessions = sessions;

@@ -1,0 +1,117 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx b/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
+index 4d1fa53..b052e8b 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
++++ b/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
+@@ -14,9 +14,9 @@
+  */
+ import React from 'react';
+ import { createPortal } from 'react-dom';
+-import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
++import { AudioWaveform, Captions, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
+ import { useLanguage, useT } from '@/i18n';
+-import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
++import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, membersOf, no996VoiceStatus, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+ import { customProblem } from './CustomServices';
+ import { ProviderMark } from './ProviderMark';
+ import { DialogClose, DialogIdentity } from './DialogIdentity';
+@@ -47,37 +47,31 @@ const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5
+  */
+ export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {
+   const t = useT();
+-  /* the services as the person sees them (Volcengine's Ark and Doubao Speech one) */
+-  const rows = foldGroups(hook.state?.providers ?? []);
+-  /* OpenFilm's own first, then the others */
+-  const own = rows.find((p) => p.id === 'openfilm');
+-  /* Local services has its own chip (`local`) */
+-  const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local'));
+-  const [all, setAll] = React.useState(false);
+-  const chip = (p: OwnProvider) => (
++  // The embedded product uses the No996 account. Keep previously configured provider
++  // credentials and APIs intact; do not present upstream sign-in as product sign-in.
++  const rows = foldGroups(hook.state?.providers ?? []).filter((p) => /^(no996|local)$/i.test(p.id));
++  const order = providerOrder(rows.filter((p) => p.id !== 'local'));
++  // NO996-UPSTREAM: the expandable third-party provider list is hidden, not disabled.
++  const chip = (p: OwnProvider) => {
++    const ready = p.id === 'no996' ? no996VoiceStatus(p) === 'ready' : Boolean(p.source);
++    return (
+     <button key={p.id} type="button" onClick={() => onOpen(p.id)}
+-      className={`${chipClass} ${p.source ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
++      className={`${chipClass} ${ready ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
+       <ProviderMark id={p.id} size={15} />
+       {p.name}
+-      {p.source ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" aria-label={t('settings.providers.connected')} /> : null}
++      {ready ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" aria-label={t('settings.providers.connected')} /> : null}
+     </button>
+-  );
++    );
++  };
+   if (!hook.state) return null;
+   return (
+     <div className="mb-10">
+       <div className="flex flex-wrap gap-2">
+-        {own ? chip(own) : null}
+         {order.connected.map(chip)}
+         {order.recommended.map(chip)}
+-        {all ? order.more.map(chip) : null}
++        {order.more.map(chip)}
+         {local}
+-        {order.more.length ? (
+-          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} data-services-more=""
+-            className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-[14px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
+-            {all ? t('settings.providers.fewer') : t('settings.providers.moreCount').replaceAll('{n}', String(order.more.length))}
+-            <ChevronRight size={14} className={`transition-transform ${all ? 'rotate-180' : ''}`} aria-hidden />
+-          </button>
+-        ) : null}
++        {/* NO996-UPSTREAM: the upstream expansion button can be restored with the filter above. */}
+       </div>
+       {/* a key that was refused says why in its card; a custom service's under its form */}
+       {hook.problem && !rows.some((p) => p.id === hook.problemFor) && !customProblem(hook) ? <p className={settingsError}>{hook.problem}</p> : null}
+@@ -138,12 +132,34 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
+   const provider = parts ? foldGroups(members)[0]! : shown;
+   const site = siteOf(provider);
+   const kinds = SERVICE_VERBS;
++  /* no996-editor: the embedded product signs in with the No996 account, not upstream. */
++  const workbench = provider.id === 'no996';
++  const voice = no996VoiceStatus(provider);
++  const [retrying, setRetrying] = React.useState(false);
++  const [retryFailed, setRetryFailed] = React.useState(false);
++  const voiceState = retrying ? 'checking' : retryFailed ? 'unavailable' : voice;
++  const retry = async () => {
++    setRetrying(true);
++    setRetryFailed(false);
++    try { await hook.reload({ no996VoiceRefresh: true }); }
++    catch { setRetryFailed(true); }
++    finally { setRetrying(false); }
++  };
++  const login = () => {
++    onClose();
++    window.dispatchEvent(new Event('no996-open-account-login'));
++  };
+   const paid = provider.signIn ? t('settings.providers.balanceNote').replaceAll('{name}', provider.name)
+     : provider.keyless ? t('settings.providers.keyless').replaceAll('{name}', provider.name)
+       : t('settings.providers.keyNote');
+   return (
+     <Card label={provider.name} onClose={onClose}>
+-      {parts ? (
++      {workbench ? (
++        <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
++          status={<span role="status" data-no996-voice-status={voiceState}>{t(`settings.providers.no996Voice.${voiceState}`)}</span>}
++          actions={voiceState === 'signed-out' ? <SettingsButton variant="primary" onClick={login}>{t('settings.providers.no996Voice.login')}</SettingsButton>
++            : voiceState === 'unavailable' ? <SettingsButton variant="quiet" onClick={() => void retry()}>{t('settings.providers.no996Voice.retry')}</SettingsButton> : null} />
++      ) : parts ? (
+         <>
+           <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
+             website={site ? { href: `https://${site}`, label: site } : undefined} />
+@@ -169,10 +185,10 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
+             website={site ? { href: `https://${site}`, label: site } : undefined} actions={action} status={status} />
+         )} />
+       )}
+-      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => providerAbout(p, language) ?? t(`settings.providers.about.${p.id}`)).join(' ')}</p>
++      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{workbench ? t('settings.providers.no996Voice.about') : provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => providerAbout(p, language) ?? t(`settings.providers.about.${p.id}`)).join(' ')}</p>
+       <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
+       <ProviderMakes provider={provider} kinds={kinds} />
+-      <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>
++      {!workbench ? <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p> : null}
+     </Card>
+   );
+ }

@@ -1,0 +1,33 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/project-sources.ts b/packages/openfilm/studio/ui/src/lib/project-sources.ts
+index 9646564..8695884 100644
+--- a/packages/openfilm/studio/ui/src/lib/project-sources.ts
++++ b/packages/openfilm/studio/ui/src/lib/project-sources.ts
+@@ -275,12 +275,24 @@ export interface SkillVersions {
+ /** One that updated by itself: to which version, what changed, when; `replaced`: it took the place of this one, retired. */
+ export interface SelfUpdate { uid: string; version: string; notes?: string; at: string; replaced?: { uid: string; version: string | null } }
+ 
++function checkedFetchJob(job: FetchJob | undefined, expectedId?: string): FetchJob {
++  if (typeof job?.id !== 'string' || !job.id || (expectedId && job.id !== expectedId)
++    || !['running', 'failed', 'done'].includes(job.state)
++    || (job.state === 'done' && !/^[A-Za-z0-9_-]{6,40}$/.test(job.project?.id ?? ''))) {
++    throw new SourceError('Studio returned an invalid import status.', 502, 'lost');
++  }
++  return job;
++}
++
+ export const sourcesApi = {
+-  browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
++  browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`, 'GET', undefined, 8_000),
+   /** opens the folder only when it holds a film: else a SourceError with code 'not-a-project' (or 'not-found') */
+-  openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }).then((r) => r.project),
+-  startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }).then((r) => r.job),
+-  fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
++  openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }, 10_000).then(({ project }) => {
++    if (!/^[A-Za-z0-9_-]{6,40}$/.test(project?.id ?? '')) throw new SourceError('Studio did not return a project to open.', 502, null);
++    return project;
++  }),
++  startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }, 10_000).then((r) => checkedFetchJob(r.job)),
++  fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`, 'GET', undefined, 5_000).then((r) => checkedFetchJob(r.job, id)),
+   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
+   news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
+   /** the films the Community lists, with those read past what its index carries (lib/community-feed) */

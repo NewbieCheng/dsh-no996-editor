@@ -2,7 +2,7 @@
  * `no996_frame`: draw one moment of the bound project's film with the
  * Studio that is already running, and hand the picture to the model.
  *
- * Why this exists: the upstream CLI (`openfilm look`) draws frames by starting
+ * Why this exists: the upstream CLI (`openfilm film look`) draws frames by starting
  * its own Chromium and writing PNGs. Inside a DSH session that means a second
  * browser process, a second Studio, and — on this machine — a sandbox denial
  * (named pipes). Studio already owns a renderer for exactly this purpose

@@ -1,0 +1,38 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/use-settings.ts b/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
+index 990f8d9..1a7e4b5 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
++++ b/packages/openfilm/studio/ui/src/components/settings/use-settings.ts
+@@ -7,20 +7,24 @@ export const OPEN_SETTINGS_EVENT = 'openfilm:open-settings';
+ 
+ /**
+  * Both editor and launcher follow the native Settings command; each page has its own dialog. A page with no project
+- * (the home, its Community) opens it on `OPEN_SETTINGS_EVENT` too, on the section asked for. `front`: of the pages
+- * kept in the window (a project's timelines, lib/page-front), only the one in front opens it, so it opens once.
++ * (the home, its Community) opens it on `OPEN_SETTINGS_EVENT` too, on the section asked for.
+  */
+-export function useSettings(front = true) {
++export function useSettings() {
+   const [section, setSection] = React.useState<SettingsSection | null>(null);
+-  const frontRef = React.useRef(front);
+-  frontRef.current = front;
+-  React.useEffect(() => studioHost?.settings?.onOpen(() => { if (frontRef.current) setSection('general'); }), []);
++  React.useEffect(() => studioHost?.settings?.onOpen(() => setSection('general')), []);
+   React.useEffect(() => {
+-    const open = (e: Event) => { if (frontRef.current) setSection(((e as CustomEvent<SettingsSection | undefined>).detail) ?? 'general'); };
++    const open = (e: Event) => setSection(((e as CustomEvent<SettingsSection | undefined>).detail) ?? 'general');
+     window.addEventListener(OPEN_SETTINGS_EVENT, open);
+     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
+   }, []);
+-  /* gone behind: what it had open is closed, not shown again when it comes back */
+-  React.useEffect(() => { if (!front) setSection(null); }, [front]);
++  /* no996-editor: account panel deep-links into settings (e.g. third-party API). */
++  React.useEffect(() => {
++    const onNavigate = (event: Event) => {
++      const detail = (event as CustomEvent<{ section?: SettingsSection }>).detail;
++      if (detail?.section) setSection(detail.section);
++    };
++    window.addEventListener('no996:navigate-settings', onNavigate);
++    return () => window.removeEventListener('no996:navigate-settings', onNavigate);
++  }, []);
+   return [section, setSection] as const;
+ }

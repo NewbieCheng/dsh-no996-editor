@@ -7,8 +7,9 @@ import { OPENFILM_VERSION } from '../studio/studio-runtime.mjs';
 // The shell and Studio must be released together. Change this pin alongside the
 // packaging script and the official npm dependency, not in response to UI input.
 // 0.5.2 ships 341 UI assets including the built-in plugin bundles.
-const MAX_UI_ASSETS = 512;
-const OFFICIAL_COMMIT = '8ab695b07a836925ce950fb658fde206bcc16388';
+// 0.5.5 ships 781 ui files (was 348 in 0.5.2); the cap still catches a runaway snapshot.
+const MAX_UI_ASSETS = 2048;
+const OFFICIAL_COMMIT = 'bdc315ad735027393164dd473439387202317dab';
 const shellRoot = fileURLToPath(new URL('../../vendor/official-shell/', import.meta.url));
 const fail = () => Object.assign(new Error('The matching OpenFilm desktop shell is unavailable or damaged'), { code: 'OFFICIAL_SHELL_UNAVAILABLE' });
 

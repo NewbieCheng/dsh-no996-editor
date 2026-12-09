@@ -1,0 +1,39 @@
+diff --git a/packages/openfilm/studio/ui/src/components/Toast.tsx b/packages/openfilm/studio/ui/src/components/Toast.tsx
+index da18756..e96e141 100644
+--- a/packages/openfilm/studio/ui/src/components/Toast.tsx
++++ b/packages/openfilm/studio/ui/src/components/Toast.tsx
+@@ -1,5 +1,5 @@
+ /**
+- * The one-line pill at the bottom center that goes away on its own (4s): "the button did nothing, and here is why"
++ * The one-line pill at the top center that goes away on its own (4s): "the button did nothing, and here is why"
+  * (a notice), or something failed (an error: red text, role alert). A notice may carry one action, a button at its end
+  * (it stays a little longer then).
+  *
+@@ -37,7 +37,14 @@ export function useToast(): ToastState {
+     timer.current = message ? setTimeout(() => setCurrent(null), message.action ? ACTION_MS : TOAST_MS) : null;
+   }, []);
+   const show = React.useCallback((text: string, action?: ToastAction) => put(action ? { text, action: { label: action.label, run: () => { put(null); action.run(); } } } : { text }), [put]);
+-  const showError = React.useCallback((text: string) => put({ text, error: true }), [put]);
++  const showError = React.useCallback((text: string) => {
++    const host = window as Window & { __no996ShowError?: (text: string, meta: { code: string; quiet: boolean }) => void; __no996OpenHostDiagnostics?: () => boolean };
++    const technical = /\b(?:HTTP\s+\d{3}|OpenFilm capability unavailable|signal timed out)\b/i.test(text) || /^\s*[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b/.test(text);
++    host.__no996ShowError?.('Workbench action failed', { code: 'WORKBENCH_ACTION_FAILED', quiet: true });
++    const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++    const action = host.__no996OpenHostDiagnostics ? { label: zh ? '查看详情' : 'View details', run: () => { put(null); host.__no996OpenHostDiagnostics?.(); } } : undefined;
++    put({ text: technical ? (zh ? '这次操作未完成，请稍后重试。' : 'This action did not complete. Try again shortly.') : text, error: true, action });
++  }, [put]);
+   const clear = React.useCallback(() => put(null), [put]);
+   return React.useMemo(() => ({ current, show, showError, clear }), [current, show, showError, clear]);
+ }
+@@ -49,10 +56,7 @@ export function Toast({ toast }: { toast: ToastMessage | null }) {
+       /* keyed by the text so a new message rises again instead of swapping silently */
+       key={toast.text}
+       role={toast.error ? 'alert' : 'status'}
+-      className={`pointer-events-none fixed bottom-6 left-1/2 z-[10200] -translate-x-1/2 rounded-full border bg-[var(--bg-raised)] px-4 py-2 text-[12.5px] font-medium shadow-[var(--shadow-lg)] ${
+-        toast.error ? 'border-[var(--err)]/40 text-[var(--err)]' : 'border-[var(--border)] text-[var(--text)]'
+-      }`}
+-      style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
++      className="pointer-events-none fixed left-1/2 top-4 z-[10200] w-max max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] px-4 py-2 text-[12.5px] font-medium text-[var(--text)] shadow-[var(--shadow-lg)]"
+     >
+       {toast.text}
+       {toast.action ? (

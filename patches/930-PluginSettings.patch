@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx b/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
+index 6828d91..bf8e873 100644
+--- a/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
++++ b/packages/openfilm/studio/ui/src/components/settings/PluginSettings.tsx
+@@ -29,6 +29,17 @@ export function useHasSettings(plugin: Plugin | null | undefined): boolean {
+   return sourcesOf(plugin).some((id) => parts.has(id) || devParts.has(id)) || table.actions.some((a) => a.owner === plugin.id) || table.fixed.some((f) => f.owner === plugin.id);
+ }
+ 
++export function PluginSettingsContent({ plugin, section }: { plugin: Plugin; section: 'general' | 'keys' | 'developer' }) {
++  const parts = usePartsBy(section === 'developer' ? 'settings.developer' : 'settings');
++  return <SettingsPage>{section === 'keys' ? <PluginKeys plugin={plugin.id} titled={false} /> :
++    sourcesOf(plugin).map(id => { const Part = parts.get(id); return Part ? <Part key={id} /> : null; })}</SettingsPage>;
++}
++
++export function usePluginSettingsPhrases(plugin: Plugin | null | undefined, section: 'settings' | 'settings.developer') {
++  const parts = usePartsBy(section);
++  return plugin ? sourcesOf(plugin).flatMap(id => parts.get(id)?.searchPhrases ?? []) : [];
++}
++
+ /** The window. */
+ export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onClose: () => void }) {
+   const t = useT();

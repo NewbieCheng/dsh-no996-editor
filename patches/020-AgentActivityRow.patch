@@ -1,0 +1,146 @@
+diff --git a/apps/desktop/chat/src/components/AgentActivityRow.tsx b/apps/desktop/chat/src/components/AgentActivityRow.tsx
+index 29b1930..774fa59 100644
+--- a/apps/desktop/chat/src/components/AgentActivityRow.tsx
++++ b/apps/desktop/chat/src/components/AgentActivityRow.tsx
+@@ -45,6 +45,15 @@ export interface AgentActivityItem {
+   query?: string;
+   /** A local agent's file name or command (no quotes: it is not film content). */
+   detail?: string;
++  /**
++   * no996-editor: the command / path / query the row opens to, and what the tool returned.
++   * A person watching a film get edited should be able to check what actually ran without
++   * the command taking over the conversation: the row stays one line until asked.
++   */
++  command?: string;
++  output?: string;
++  /** no996-editor: the real tool that ran (`openfilm_frame`, `web_search`), when the agent named it. */
++  tool?: string;
+   plan?: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>;
+   /** The question the agent asks the user (chat.ask). */
+   ask?: { question: string; options: Array<{ label: string; description?: string }>; answer?: string; status?: 'answered' | 'skipped' | 'timeout' };
+@@ -98,9 +107,11 @@ function actCopyKey(label: string, pending?: boolean): string {
+ export const AgentActivityList = React.memo(function AgentActivityList({
+   items,
+   keyPrefix = 'row',
++  expanded = false,
+ }: {
+   items: AgentActivityItem[];
+   keyPrefix?: string;
++  expanded?: boolean;
+ }) {
+   /* Folding depends only on the list. While streaming, every delta gives the list a new identity and this
+      loop reruns, but its nodes take row objects cached per item (see toTraceLogItems), so the memoized rows
+@@ -111,12 +122,15 @@ export const AgentActivityList = React.memo(function AgentActivityList({
+   const nodes = React.useMemo(
+     () => {
+       const runs = buildRuns(items);
++      if (expanded) return runs.flatMap(run => run.items).map((item, index) => item.kind === 'act' ? (
++        <ActRow key={`${keyPrefix}-${item.id ?? index}`} item={item} />
++      ) : rowElement({ items: [item] }, `${keyPrefix}-${item.id ?? index}`));
+       return runs.map((run, index) => rowElement(
+         run,
+         `${keyPrefix}-${run.items[0]?.id ?? index}`,
+       ));
+     },
+-    [items, keyPrefix],
++    [items, keyPrefix, expanded],
+   );
+   return <>{nodes}</>;
+ });
+@@ -183,36 +197,47 @@ export function formatWorkDuration(ms: number): string {
+ }
+ 
+ /**
+- * The agent thought for a while (only a local Codex / Claude Code reports this).
++ * The agent thought for a while and its reasoning is known.
+  *
+- * While thinking, one shimmering row; then "Thought for 6s", which opens to the agent's own reasoning in
+- * muted gray. That text is written for itself, so it starts closed, as Codex and Claude Code show it.
++ * no996-editor: the reasoning is shown, not hidden — a bridging agent reports it, and a person watching
++ * a film get edited wants to see what the agent weighed. It starts *collapsed* (the "thought for 16s"
++ * header, one click away), because a long reasoning block would otherwise push the answer off screen.
++ * When opened it is capped at THOUGHT_MAX_HEIGHT and scrolls inside itself: the row never grows past a
++ * readable block, no matter how long the model thought.
+  */
++const THOUGHT_MAX_HEIGHT = 280;
++
+ function ThoughtRow({ item }: { item: AgentActivityItem }) {
+   const t = useT();
+   const [open, setOpen] = React.useState(false);
+-  if (item.pending) {
+-    return <div className="py-1 text-[14px] leading-relaxed"><span className="text-sweep">{t('agent.thinking')}</span></div>;
+-  }
+   const ms = item.startedAt != null && item.endedAt != null ? item.endedAt - item.startedAt : null;
+-  const label = ms != null && ms >= 1000
+-    ? t('turnFrame.thought').replace('{t}', formatWorkDuration(ms))
+-    : t('turnFrame.thoughtShort');
+   const text = (item.text ?? '').trim();
+-  if (!text) return <div className="py-1 text-[14px] leading-relaxed text-[var(--text-faint)]">{label}</div>;
++  if (item.pending && !text) {
++    return <div className="py-1 text-[14px] leading-relaxed"><span className="text-sweep">{t('agent.thinking')}</span></div>;
++  }
++  const label = item.pending
++    ? t('agent.thinking')
++    : ms != null && ms >= 1000
++      ? t('turnFrame.thought').replace('{t}', formatWorkDuration(ms))
++      : t('turnFrame.thoughtShort');
++  /* A thought with no text says nothing: drop the row instead of leaving an empty "思考 0s" behind. */
++  if (!text) return null;
+   return (
+-    <div className="min-w-0 py-1">
++    <div data-thought={item.id} className="min-w-0 py-1">
+       <button
+         type="button"
+         aria-expanded={open}
+         onClick={() => setOpen((value) => !value)}
+         className="flex items-center gap-1.5 text-[14px] leading-relaxed text-[var(--text-faint)] hover:text-[var(--text)]"
+       >
+-        {label}
++        {item.pending ? <span className="text-sweep">{label}</span> : label}
+         <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+       </button>
+       {open ? (
+-        <div className="mt-1 border-l border-[var(--border)] pl-3">
++        <div
++          className="mt-1 overflow-y-auto border-l border-[var(--border)] pl-3"
++          style={{ maxHeight: THOUGHT_MAX_HEIGHT }}
++        >
+           <Markdown text={text} muted />
+         </div>
+       ) : null}
+@@ -403,7 +428,7 @@ function ActRow({ item }: { item: AgentActivityItem }) {
+   return (
+     <div className="min-w-0 py-1">
+       <ActivityLine Icon={ACT_ICONS[item.label]} label={t(actCopyKey(item.label, item.pending))} query={item.query}
+-        detail={item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
++        detail={item.detail} tool={item.tool} since={item.pending ? item.startedAt : undefined} activity={item} />
+       {item.asset || item.ask?.status ? (
+         <div className="ml-[21px]">
+           {item.asset ? <AssetPreview asset={item.asset} /> : null}
+@@ -415,11 +440,12 @@ function ActRow({ item }: { item: AgentActivityItem }) {
+ }
+ 
+ /** Keep the baseline and clock steady. An icon, when present, starts at the left edge. */
+-function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = false }: {
++function ActivityLine({ Icon, label, query, detail, tool, since, activity, shimmer = false }: {
+   Icon?: LucideIcon;
+   label: string;
+   query?: string;
+   detail?: string;
++  tool?: string;
+   since?: number;
+   activity?: AgentActivityItem;
+   shimmer?: boolean;
+@@ -433,6 +459,12 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
+         <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
+           {label}
+         </span>
++        {tool ? (
++          <span data-tool-name={tool} title={tool}
++            className="min-w-0 shrink-0 truncate rounded-[4px] bg-[var(--border)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-faint)]">
++            {tool}
++          </span>
++        ) : null}
+         {query ? <span className="min-w-0 truncate opacity-80" title={query}>{activity ? `“${query}”` : query}</span> : null}
+         {detail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={detail}>{detail}</span> : null}
+       </div>

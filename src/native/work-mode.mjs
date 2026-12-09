@@ -45,6 +45,19 @@ export const WORK_MODE_META = Object.freeze({
   },
 });
 
+/**
+ * Which phase a stored state is actually running in right now.
+ *
+ * `auto` keeps its own live `effective` phase (the next step follows it); a
+ * manual mode owns its phase outright. This is the one function tool exposure
+ * and the prompt line must both use — reading `state.phase` (a field that never
+ * existed) was why per-mode tool trimming silently sent everything.
+ */
+export function phaseOfWorkMode(raw) {
+  const state = normalizeWorkModeState(raw);
+  return state.mode === 'auto' ? state.effective : (PHASE_OF_MODE[state.mode] ?? 'chat');
+}
+
 export function normalizeWorkModeState(raw) {
   const mode = WORK_MODES.includes(raw?.mode) ? raw.mode : 'auto';
   const defaultPhase = PHASE_OF_MODE[mode] ?? 'chat';

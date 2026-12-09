@@ -20,6 +20,7 @@ export function createBatchTool({ isProjectAgent, projectOf, service, newBatchId
       'action=plan 只返回分配方案，不创建任何东西；action=start 才真正建作品并派发。',
       '用户说「各做一条」「分别按 A/B/C 风格」「批量做三条」时使用。',
       '素材数不等于片数：先按用户意图推导片数与分配；无法确定时先 plan 并问一句。',
+'在「批量制片」模式下顺序固定：先问几条、差在哪，给出分配，再为每条写一份剧本，确认后才 action=start。',
       '不要用它改名、移动或删除已有影片。',
     ].join(''),
     parameters: {

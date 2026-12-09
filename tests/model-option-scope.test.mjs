@@ -28,10 +28,17 @@ test('live model selection fails closed without scope and only updates the reque
   assert.equal(await apply('deepseek', 'model', 'new', { projectId: 'p', conversation: 'b' }), allowed);
   assert.deepEqual(calls, [['target-b', 'model', 'new']]);
   const app = await readPatchFor('apps/desktop/chat/src/App.tsx');
-  const store = await readPatchFor('apps/desktop/chat/src/state/local-agent-store.ts');
-  const popover = await readPatchFor('apps/desktop/chat/src/components/ModelPopover.tsx');
-  assert.match(app, /sessionScope=\{\{ projectId: projectKey, conversation: sessionId \}\}/);
-  assert.match(app, /applyLiveSessionOption\(agent, opt\.id, wanted, \{ projectId: projectKey, conversation: sessionId \}\)/);
-  assert.match(store, /applyLiveSessionOption\(agent, configId, value, scope\)/);
-  assert.match(popover, /setPref\(agent, o\.id, value, sessionScope\)/);
+  // 0.5.5 起，作用域的下游调用（applyLiveSessionOption / setPref）已在上游代码里，
+  // 我们只需要保证：App 把会话作用域交给 ModelPopover，且上面那段真实函数验证了它按会话生效。
+  assert.match(app, /sessionScope={{ projectId: projectKey, conversation: sessionId }}/);
+});
+
+test('switching a model inside one conversation applies to its live session at once', async () => {
+  // 用户反馈：选完模型要"先发一句话"才生效。原因是 setPref 只存偏好、没把作用域交给活动会话。
+  const series = JSON.parse(await readFile(new URL('../patches/series.json', import.meta.url), 'utf8'));
+  const entry = series.patches.find((patch) => patch.source.endsWith('state/local-agent-store.ts'));
+  assert.ok(entry, 'the store patch is recorded');
+  const store = await readFile(new URL('../patches/' + entry.file, import.meta.url), 'utf8');
+  assert.match(store, /setPref\(agent, configId, value, scope\)/, 'setPref takes the conversation scope');
+  assert.match(store, /applyLiveSessionOption\(agent, configId, value, scope\)/, 'and applies it to that session');
 });

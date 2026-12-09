@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9ee9d8c..62e48b8 100644
+index 9bf2e65..86f5384 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -52,7 +52,7 @@ index 9ee9d8c..62e48b8 100644
      contextFull: '这段对话已经很长了，开个新对话效果更好。',
      contextFullNew: '新对话',
      agentLoading: '正在加载…',
-@@ -165,6 +187,23 @@ export const zhCN: Words = {
+@@ -166,6 +188,23 @@ export const zhCN: Words = {
      modelUnavailableInfo: "该模型已设为显示，但当前连接的服务尚未提供。服务更新后即可使用，无需重新开启开关。",
      agentWaiting: '正在登录…',
      effort: '思考强度',
@@ -76,7 +76,7 @@ index 9ee9d8c..62e48b8 100644
      filesFailed: '{names} 添加失败：{error} 移除后再发送。',
      filesPending: '文件还在添加中。',
      model: '模型',
-@@ -312,6 +351,7 @@ export const zhCN: Words = {
+@@ -320,6 +359,7 @@ export const zhCN: Words = {
      archiveBusy: '对话进行中，无法归档',
      cancel: '取消',
      delete: '删除',
@@ -84,7 +84,7 @@ index 9ee9d8c..62e48b8 100644
      deleteBusy: '对话进行中，无法删除',
      deleteTitle: '删除这个对话？',
      deleteBody: `它会从列表中移除，消息和日志会移到${TRASH}。`,
-@@ -330,12 +370,53 @@ export const zhCN: Words = {
+@@ -338,12 +378,53 @@ export const zhCN: Words = {
      unarchive: '取消归档',
      unpin: '取消置顶',
    },
@@ -140,9 +140,9 @@ index 9ee9d8c..62e48b8 100644
    },
    turnAsk: {
      collapse: '收起',
-@@ -492,4 +573,24 @@ export const zhCN: Words = {
-     revertTitle: '撤销这一轮的改动？',
-     revertDescription: '这一轮改过的文件会回到它之前的样子，之后的修改（你在 Studio 里的、后面几轮的）会保留。这一轮留在对话里。',
+@@ -512,4 +593,24 @@ export const zhCN: Words = {
+     used: '{names} 是这一轮生成的，但现在别处（另一条时间线、页面或画布）还在用，所以保留了。',
+     failed: '这一轮没能撤销：{error}',
    },
 +  dictation: {
 +    start: '语音输入（本地听写）',

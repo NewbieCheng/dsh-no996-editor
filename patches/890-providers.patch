@@ -1,0 +1,59 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/providers.ts b/packages/openfilm/studio/ui/src/lib/providers.ts
+index ca3972d..10c157a 100644
+--- a/packages/openfilm/studio/ui/src/lib/providers.ts
++++ b/packages/openfilm/studio/ui/src/lib/providers.ts
+@@ -55,8 +55,13 @@ export interface OwnProvider {
+   others?: OtherAccount[];
+   /** The saved account credential was rejected by OpenFilm; reconnect in either Agents or Services. */
+   connectionError?: string;
++  no996VoiceStatus?: No996VoiceStatus;
++  no996VoiceDefault?: boolean;
+ }
+ 
++export type No996VoiceStatus = 'signed-out' | 'checking' | 'ready' | 'unavailable';
++export const no996VoiceStatus = (provider: OwnProvider): No996VoiceStatus => provider.no996VoiceStatus ?? 'unavailable';
++
+ /** Another account signed in here: `id` names it for switching to or signing out of it; `account`, its email. */
+ export interface OtherAccount {
+   id: string;
+@@ -309,10 +314,10 @@ function publish(next: ProvidersState) {
+   if (finished) announce();
+ }
+ 
+-function readProviders() {
++function readProviders(forceVoice = false) {
+   if (reading?.revision === revision) return reading.result;
+   const started = revision;
+-  const result = call('').then((next) => {
++  const result = call(forceVoice ? '?no996VoiceRefresh=1' : '').then((next) => {
+     // A read started before a successful change must not put its older state back.
+     if (started === revision) publish(next);
+   }).finally(() => { if (reading?.result === result) reading = null; });
+@@ -408,11 +413,26 @@ export const providerIcon = (id: string): string | undefined => snapshot?.provid
+ /** A service's website as people know it: its plugin's, else Studio's own for OpenFilm. */
+ export const siteOf = (p: Pick<OwnProvider, 'id' | 'site'>): string | undefined => p.site ?? PROVIDER_SITES[p.id];
+ 
++/** No996 model menus use a display projection; saved credentials, choices and upstream ids are untouched. */
++export function workbenchProviders(state: ProvidersState | null): ProvidersState | null {
++  if (!state) return state;
++  const official = 'openfilm';
++  const catalog = Object.fromEntries(Object.entries(state.catalog ?? {}).map(([verb, models]) => [verb, models.flatMap(model => {
++    const ways = model.ways.filter(way => way.via !== official);
++    return ways.length ? [{ ...model, ways }] : [];
++  })]));
++  const defaults = Object.fromEntries(Object.entries(state.defaults ?? {}).map(([verb, model]) => [verb, model && 'via' in model && model.via === official ? null : model]));
++  return { ...state, providers: state.providers.filter(provider => provider.id !== official), catalog, defaults };
++}
++
+ /** The shared providers, with errors and changes in progress local to the control using them. */
+ export function useProviders(): ProvidersHook {
+   const shared = React.useSyncExternalStore(subscribe, current, current);
+   const language = useLanguage();
+-  const state = React.useMemo(() => shared && { ...shared, providers: shared.providers.map((p) => ({ ...p, name: providerName(p, language) })) }, [shared, language]);
++  const state = React.useMemo(() => {
++    const visible = studioHost?.no996 ? workbenchProviders(shared) : shared;
++    return visible && { ...visible, providers: visible.providers.map(p => ({ ...p, name: providerName(p, language) })) };
++  }, [shared, language]);
+   const [problem, setProblem] = React.useState<string | null>(null);
+   const [problemFor, setProblemFor] = React.useState<string | null>(null);
+   const [busy, setBusy] = React.useState<string | null>(null);

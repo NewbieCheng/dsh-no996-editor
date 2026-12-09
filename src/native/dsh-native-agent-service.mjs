@@ -8,7 +8,8 @@ import { selectedSkillContext } from './film-skill-selection.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { parseToolArgs, mapToolCallForUi, planEntriesFromTool, convertToolContent } from './dsh-event-map.mjs';
-import { normalizeWorkModeState, promptPrefixForWorkMode } from './work-mode.mjs';
+import { WORK_MODES, WORK_MODE_META, normalizeWorkModeState, promptPrefixForWorkMode } from './work-mode.mjs';
+import { presetOfAgent } from './film-mode.mjs';
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{6,40}$/;
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
@@ -88,6 +89,8 @@ export function createDshNativeAgentService({
   beforeSend,
   defaultSelection = () => undefined,
   agentPreset = DEFAULT_PRESET,
+  filmModeOf,
+  setFilmMode,
   log,
   diag,
 }) {
@@ -152,13 +155,20 @@ export function createDshNativeAgentService({
   const workModeContexts = new Map();
   function registerWorkModeContext(agent) {
     const id = agent?.id;
-    if (!text(id) || workModeContexts.has(agent) || agent.session?.header?.agentPreset !== agentPreset) return;
+    if (!text(id) || workModeContexts.has(agent) || presetOfAgent(agent) !== agentPreset) return;
     const prompts = agent.ctx?.get?.('systemPrompt');
     if (typeof prompts?.context !== 'function') return;
     const dispose = prompts.context({
       name: 'no996-work-mode', order: 130, interpolate: false, required: true,
       text: () => {
-        if (closed || !sessionProjects.has(id)) return '';
+        if (closed) return '';
+        if (!sessionProjects.has(id)) {
+          // A film-preset conversation started from DSH's own composer has no
+          // project binding: its mode lives per session, and is the only context
+          // the persona needs to follow the same workflow rules.
+          const film = typeof filmModeOf === 'function' ? filmModeOf(agent) : undefined;
+          return film ? promptPrefixForWorkMode(film) : '';
+        }
         const current = ctx.agents?.get?.(id);
         if (current && current !== agent) return '';
         const bound = sessionById(id);
@@ -168,6 +178,46 @@ export function createDshNativeAgentService({
       },
     });
     workModeContexts.set(agent, dispose);
+    // `/film-mode` is registered on this agent's own context, so the slash menu
+    // only offers it in conversations that actually run the film preset — and it
+    // writes the same state the composer button and `no996_mode` read.
+    const commands = agent.ctx?.get?.('commands');
+    if (typeof commands?.register === 'function') {
+      const read = () => {
+        if (!sessionProjects.has(id)) return typeof filmModeOf === 'function' ? filmModeOf(agent) : undefined;
+        const bound = sessionById(id);
+        return bound ? readWorkMode(bound.projectState.projectId, bound.session) : undefined;
+      };
+      const write = patch => {
+        if (!sessionProjects.has(id)) return typeof setFilmMode === 'function' ? setFilmMode(id, patch) : undefined;
+        const bound = sessionById(id);
+        return bound ? applyWorkMode(bound.projectState.projectId, bound.session, patch) : undefined;
+      };
+      try {
+        const offCommand = commands.register({
+          name: 'film-mode',
+          description: '查看或切换本会话的制片模式（auto / chat / design / batch / produce）',
+          input: { hint: 'auto | chat | design | batch | produce' },
+          handler: ({ rawInput } = {}) => {
+            const wanted = String(rawInput ?? '').trim().toLowerCase();
+            const current = normalizeWorkModeState(read() ?? {});
+            if (!wanted) {
+              return { kind: 'success', text: `制片模式：${WORK_MODE_META[current.mode]?.label ?? current.mode}（${current.mode}）｜阶段 ${current.effective}｜自动导出 ${current.autoExport ? '开' : '关'}` };
+            }
+            if (!WORK_MODES.includes(wanted)) {
+              return { kind: 'success', text: `未知的制片模式：${wanted}（可用 ${WORK_MODES.join(' / ')}）` };
+            }
+            const saved = write({ mode: wanted });
+            if (!saved) return { kind: 'success', text: '这个会话暂时不能切换制片模式。' };
+            return { kind: 'success', text: `已切换到 ${WORK_MODE_META[saved.mode]?.label ?? saved.mode}（${saved.mode}）｜阶段 ${saved.effective}` };
+          },
+        });
+        if (typeof offCommand === 'function') {
+          const stopPrompt = workModeContexts.get(agent);
+          workModeContexts.set(agent, () => { try { offCommand(); } catch { /* already gone */ } try { stopPrompt?.(); } catch { /* already gone */ } });
+        }
+      } catch { /* a host without commands still gets the mode line */ }
+    }
   }
   const offAgentCreated = ctx.on?.('agent/created', ({ agent }) => { registerWorkModeContext(agent); });
   const offAgentDisposed = ctx.on?.('agent/disposed', ({ agent }) => { workModeContexts.delete(agent); });
@@ -299,8 +349,25 @@ export function createDshNativeAgentService({
     return session.workMode;
   }
 
-  function emitWorkMode(projectId, session) {
-    const modeState = readWorkMode(projectId, session);
+  /** The one writer for panel conversations: the public setter and `/film-mode` share it. */
+  function applyWorkMode(projectId, session, next = {}) {
+    const current = readWorkMode(projectId, session);
+    const updated = normalizeWorkModeState({
+      ...current,
+      ...(next.mode === 'auto' && next.effective === undefined ? { effective: 'chat', reason: '' } : {}),
+      ...(next.mode && next.mode !== current.mode ? { reason: '' } : {}),
+      ...next,
+      updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+    });
+    session.workMode = updated;
+    if (typeof store.setWorkMode === 'function') {
+      store.setWorkMode(projectId, session.conversation, updated);
+    }
+    emitWorkMode(projectId, session);
+    return updated;
+  }
+
+  function emitWorkMode(projectId, session) {    const modeState = readWorkMode(projectId, session);
     void Promise.resolve(emit(projectId, {
       key: session.key ?? 'dsh-native',
       kind: 'update',
@@ -1583,20 +1650,7 @@ export function createDshNativeAgentService({
       if (closed) throw failure('OFFICIAL_AGENT_CLOSED');
       const projectState = projectStateOf(projectId);
       const session = sessionStateOf(projectState, conversation);
-      const current = readWorkMode(projectId, session);
-      const updated = normalizeWorkModeState({
-        ...current,
-        ...(next.mode === 'auto' && next.effective === undefined ? { effective: 'chat', reason: '' } : {}),
-        ...(next.mode && next.mode !== current.mode ? { reason: '' } : {}),
-        ...next,
-        updatedAt: Math.max(Date.now(), current.updatedAt + 1),
-      });
-      session.workMode = updated;
-      if (typeof store.setWorkMode === 'function') {
-        store.setWorkMode(projectId, session.conversation, updated);
-      }
-      emitWorkMode(projectId, session);
-      return updated;
+      return applyWorkMode(projectId, session, next);
     },
 
     activeToolTurn(agent) {

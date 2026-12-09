@@ -4,6 +4,7 @@ import { startStudioProxy } from './src/studio/studio-proxy.mjs';
 import { createWorkbenchAuth } from './src/auth/workbench-auth.mjs';
 import { registerNo996LlmProvider } from './src/native/no996-llm-provider.mjs';
 import { registerNo996WebProvider } from './src/native/no996-web-provider.mjs';
+import { applyKernelVisionPatch } from './src/studio/kernel-vision-patch.mjs';
 
 export const inject = ['tools', 'connection', 'webServer', 'llm', 'agentDefaultModel', 'storageDomain', 'sessionController', 'systemPrompt', 'agents'];
 
@@ -17,6 +18,10 @@ export function apply(ctx) {
   // patched kernel reads this and refuses instead, so a shell-run `openfilm open`
   // cannot create a second Studio on the same project folder.
   if (process.env.NO996_EMBEDDED_STUDIO == null) process.env.NO996_EMBEDDED_STUDIO = '1';
+  // 视觉权重只认本地模型包：内核缺权重时报错，不许自己联网下载。
+  if (process.env.NO996_NO_AUTO_VISION_DOWNLOAD == null) process.env.NO996_NO_AUTO_VISION_DOWNLOAD = '1';
+  applyKernelVisionPatch({ log: (line) => ctx.logger?.debug?.(line) });
+
   const workbenchAuth = createWorkbenchAuth({ dev: process.env.NO996_OPENFILM_DEV === '1' });
   let resolveAttachmentsMod;
   const loadResolveImageAccess = async () => {

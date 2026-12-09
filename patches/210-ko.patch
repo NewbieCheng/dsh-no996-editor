@@ -1,7 +1,19 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/ko.ts b/apps/desktop/chat/src/i18n/locales/ko.ts
-index bc2002b..51eb237 100644
+index aafcec8..2fdc954 100644
 --- a/apps/desktop/chat/src/i18n/locales/ko.ts
 +++ b/apps/desktop/chat/src/i18n/locales/ko.ts
+@@ -27,9 +27,9 @@ export const ko: Words = {
+   },
+   banner: {
+     studioFailed: 'Studio를 시작하지 못했습니다: {error}',
+-    ffmpegMissing: '영상 화면, 음파, 내보내기에는 ffmpeg가 필요합니다. 설치한 뒤 OpenFilm을 다시 여세요:',
++    ffmpegMissing: '영상 화면, 음파, 내보내기에는 ffmpeg가 필요합니다. 설치한 뒤 不加班剪辑台을 다시 여세요:',
+     ffmpegDownloading: '영상 화면, 소리, 내보내기용 ffmpeg를 받는 중(약 50MB, 한 번만)… {n}%',
+-    ffmpegFailed: 'ffmpeg를 내려받지 못했습니다: {error}. OpenFilm을 다시 열면 다시 시도합니다.',
++    ffmpegFailed: 'ffmpeg를 내려받지 못했습니다: {error}. 不加班剪辑台을 다시 열면 다시 시도합니다.',
+     browserDownloading: 'Studio가 페이지를 그리는 브라우저를 내려받는 중(약 100MB, 한 번만)…',
+     browserFailed: 'Studio가 페이지를 그리는 브라우저를 내려받지 못했습니다: {error}',
+   },
 @@ -54,6 +54,7 @@ export const ko: Words = {
      chat: {
        ask: '질문하는 중',
@@ -18,7 +30,25 @@ index bc2002b..51eb237 100644
      command: {
        run: '명령 실행함',
      },
-@@ -326,12 +328,36 @@ export const ko: Words = {
+@@ -152,7 +154,7 @@ export const ko: Words = {
+     agentNotFound: '찾을 수 없음',
+     agentOffline: '연결할 수 없어 다시 시도하는 중…',
+     agentOptionsFailed: '설정을 읽으려고 실행했지만 시작하지 못했습니다.',
+-    agentOutdated: 'OpenFilm에 필요한 버전보다 오래되었습니다. Codex를 업데이트한 다음',
++    agentOutdated: '不加班剪辑台에 필요한 버전보다 오래되었습니다. Codex를 업데이트한 다음',
+     agentOwnKey: '내 키',
+     agentPermissionDeny: '허용 안 함',
+     agentPermissionTitle: '{name}이(가) 다음 작업을 하려고 합니다',
+@@ -182,7 +184,7 @@ export const ko: Words = {
+     queuedSend: "보내기",
+     queuedTakeBack: "편집",
+     copyDiagnostics: '진단 보고서 복사',
+-    copyDiagnosticsHint: '이 컴퓨터에서 OpenFilm이 확인한 상태와 최근 문제, issue에 붙여 넣을 수 있습니다',
++    copyDiagnosticsHint: '이 컴퓨터에서 不加班剪辑台이 확인한 상태와 최근 문제, issue에 붙여 넣을 수 있습니다',
+     diagnosticsCopied: '복사됨',
+     switchAccount: '계정 전환',
+     signedInAs: '{account}(으)로 로그인되어 있습니다.',
+@@ -334,12 +336,39 @@ export const ko: Words = {
      unarchive: '보관 해제',
      unpin: '고정 해제',
    },
@@ -31,14 +61,17 @@ index bc2002b..51eb237 100644
 +    short_auto: '자동',
 +    short_chat: '대화',
 +    short_design: '설계',
++    short_batch: '일괄',
 +    short_produce: '제작',
 +    label_auto: '스마트 자동',
 +    label_chat: '빠른 대화',
 +    label_design: '디렉터 설계',
++    label_batch: '일괄 제작',
 +    label_produce: '전체 제작',
 +    desc_auto: '작업 복잡도에 따라 설계 또는 제작 단계를 자동 전환합니다',
 +    desc_chat: '간단한 질문이나 부분 수정만 처리합니다',
 +    desc_design: '소재 점검 후 비주얼·모션 스토리보드를 설계하고 확인을 받습니다',
++    desc_batch: '몇 편인지 확인하고 각 편의 차이를 정한 뒤 대본을 먼저 만든 다음 확인 후 제작합니다',
 +    desc_produce: '연속 성장 모션과 100점 자체 점검을 거쳐 미리보기로 전달합니다',
 +    shortExport: '내보내기',
 +    autoExportLabel: '완료 후 자동 내보내기',
@@ -57,3 +90,21 @@ index bc2002b..51eb237 100644
    },
    turnAsk: {
      collapse: '접기',
+@@ -377,7 +406,7 @@ export const ko: Words = {
+     folderDialog: '폴더에서 가져오기',
+     make: '에이전트와 함께 만들기',
+     makeHint: '만드는 방법을 스킬로 정리해 내 스킬에 저장합니다.',
+-    makePrompt: '이 대화에서 한 작업을 OpenFilm 스킬로 정리해 주세요. SKILL.md가 들어 있는 폴더(이름, 언제 쓰는지에 대한 설명, 그다음 단계)로 {folder}에 저장합니다. 먼저 무엇을 담을지와 이름을 알려 주고, 제가 동의하면 저장해 주세요.',
++    makePrompt: '이 대화에서 한 작업을 不加班剪辑台 스킬로 정리해 주세요. SKILL.md가 들어 있는 폴더(이름, 언제 쓰는지에 대한 설명, 그다음 단계)로 {folder}에 저장합니다. 먼저 무엇을 담을지와 이름을 알려 주고, 제가 동의하면 저장해 주세요.',
+     fromFolderTitle: '폴더에서',
+     dropHere: '여기에 폴더를 끌어다 놓으세요',
+     orPick: '또는 클릭해서 선택',
+@@ -387,7 +416,7 @@ export const ko: Words = {
+   turnLog: {
+     thoughtNotKept: '에이전트 기록에 생각 내용이 저장되지 않았습니다',
+     skills: '스킬과 MCP',
+-    skillsOpenfilm: 'OpenFilm 스킬',
++    skillsOpenfilm: '不加班剪辑台 스킬',
+     skillsHidden: '내 스킬(꺼짐)',
+     skillsUnfiltered: '이 에이전트는 자체 앱에서처럼 내 스킬을 모두 사용합니다',
+     mcpHidden: '내 MCP 서버(꺼짐)',

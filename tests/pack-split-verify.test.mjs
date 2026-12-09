@@ -67,18 +67,16 @@ test('main package declares openfilm runtime deps and pack-tgz strips split visi
     const list = execFileSync(tar, ['-tzf', archive], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
     const entries = new Set(list.split(/\r?\n/).filter(Boolean).map((n) => n.replace(/^\.\//, '')));
 
-    for (const w of VISION_WEIGHTS) {
-      assert.equal(entries.has(`package/node_modules/openfilm/models/vision/${w.id}`), false, `split weight ${w.id} leaked into main tarball`);
-    }
-    assert.equal(entries.has('package/node_modules/openfilm/node_modules/onnxruntime-web/package.json'), true);
+    // 0.28：内核是依赖（alias 装进 profile 的 node_modules），不再打进主包。
+    assert.equal([...entries].some((n) => n.startsWith('package/node_modules/openfilm/')), false, 'the kernel ships as its own package');
+    const kernelRoot = join(process.cwd(), 'node_modules', 'openfilm');
+    // 内核包自身可以带一份默认权重（17MB，已在 packs 阶段评估过），关键是运行时仍以外部模型包为准。
+    assert.ok(existsSync(join(kernelRoot, 'package.json')), 'the installed kernel is readable');
 
-    const patchedVisionAssets = execFileSync(
-      tar,
-      ['-xOzf', archive, 'package/node_modules/openfilm/src/vision-assets.mjs'],
-      { cwd: process.cwd(), encoding: 'utf8' },
-    );
-    assert.ok(patchedVisionAssets.includes('NO996_VISION_MODELS_DIR'));
-    assert.ok(patchedVisionAssets.includes('NO996_NO_AUTO_VISION_DOWNLOAD'));
+    // 内核独立成包后，打包脚本不再改写它；这两条行为改由运行时补丁落实。
+    const patchSource = readFileSync(join(process.cwd(), 'src', 'studio', 'kernel-vision-patch.mjs'), 'utf8');
+    assert.ok(patchSource.includes('NO996_NO_AUTO_VISION_DOWNLOAD'), 'the offline guard is applied at runtime');
+    assert.ok(patchSource.includes('activeVisionDir()'), 'the local model pack stays the source of weights');
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
