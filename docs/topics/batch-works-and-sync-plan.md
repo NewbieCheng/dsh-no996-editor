@@ -350,8 +350,10 @@ Playwright 点开「画布」后：主线程探活 **1ms**（不卡），页内�
 
 ## 9.2 顶部按钮合并（③）实现方案
 
-目标组件：`packages/openfilm/studio/ui/src/components/ProjectHistoryControls.tsx`
-（截图里那一排：复制/展开/分屏/历史/导出/设置）。
+**定位结论（2026-12-10 00:45）**：截图那一排图标（复制/展开/分屏/历史/导出/设置）
+**不在** studio 的 `ProjectHistoryControls.tsx`（那个是版本历史弹窗），而是**剪辑 workbench 插件自己的工具栏**，
+源码在 fork 的 `openfilm-no996/plugins/cut/src/components/`（`TimelineTabs.tsx` 里能看到 duplicate 菜单项）。
+所以③与画布探针走同一条产线：**改 fork 里的插件源码 → 重建内核 UI → 装 dist**，不改 studio shell。
 
 做法：**保留「设置」与「导出」**，其余（复制、展开、分屏、历史）收进一个 `⋯` 溢出菜单；
 菜单项顺序按使用频率，图标+文字，快捷键不变。样式沿用现有 `TOP_BTN`，
