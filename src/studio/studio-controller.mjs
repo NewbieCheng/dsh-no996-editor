@@ -433,6 +433,16 @@ export function createStudioController(ctx, createProxy, {
               title: input.title,
             });
           },
+          // 读时派生：子任务没有完成回调，所以由 Host 回答"这个子会话收工了吗"。
+          // 会话还在跑就是没完；不在跑的时候按有没有产出判定成败。
+          childStatus: ({ projectId }) => {
+            /* 只有"还在跑吗"是可靠的：Host 的 running() 按项目回答。
+               不再跑 = 这个子任务已经收工，作品从「制作中」推进到「待检查」，
+               由人确认产出；不擅自标成已交付。 */
+            const live = nativeAgentService?.running?.(projectId);
+            if (typeof live !== 'boolean') return { done: false };
+            return live ? { done: false } : { done: true, ok: true };
+          },
         });
       })();
       batchServicePromise.catch(() => { batchServicePromise = undefined; });

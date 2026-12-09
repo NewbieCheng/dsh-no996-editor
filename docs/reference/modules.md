@@ -8,14 +8,14 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、41110 行。
+> 生成命令：`npm run docs:gen`。240 个模块、41137 行。
 > 没有测试直接 import 的模块：24 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
 
 | 模块 | 行数 | 导出 | 同名测试 |
 |---|---|---|---|
-| `src/studio/studio-controller.mjs` | 2119 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`restart-backend.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
+| `src/studio/studio-controller.mjs` | 2129 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`restart-backend.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
 | `src/native/dsh-native-agent-service.mjs` | 1813 | createDshNativeAgentService | `diag-logs-route.test.mjs`、`dsh-native-agent-service.test.mjs`、`native-child-session.test.mjs`、`work-mode.test.mjs` |
 | `src/studio/studio-proxy.mjs` | 1667 | startStudioProxy | `dev-hmr-proxy.test.mjs`、`diag-logs-route.test.mjs`、`editor-fullscreen.test.mjs`、`host-diagnostics.test.mjs`、`proxy-error-sanitize.test.mjs`、`session-renewal.test.mjs`、`studio-proxy-files.test.mjs`、`studio-proxy-film-viewer.test.mjs`、`theme-injection.test.mjs` |
 | `src/ui/sidebar-editing.mjs` | 1271 | EDITING_LABEL, installWorkspaceSwitch | `sidebar-editing-rows.test.mjs` |
@@ -40,7 +40,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/host/diagnostic-log.mjs` | 350 | DEFAULT_MAX_DAY_BYTES, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, MIN_RETENTION_DAYS, clampRetentionDays… | `diag-logs-route.test.mjs`、`diagnostic-log.test.mjs` |
 | `src/studio/studio-controller/routes/editing.mjs` | 343 | createEditingRoutes | `editing-routes.test.mjs` |
 | `src/tools/tool-installer.mjs` | 296 | TOOL_SOURCES, createToolInstaller, readTarMember | `tool-installer.test.mjs` |
-| `src/batch/batch-document.mjs` | 291 | BATCH_SCHEMA_VERSION, DELIVERY_POLICIES, WORK_STATES, applyWorkChange, createBatchDocument, findWork… | `batch-document.test.mjs`、`batch-settle-work.test.mjs`、`batch-store.test.mjs` |
+| `src/batch/batch-document.mjs` | 291 | BATCH_SCHEMA_VERSION, DELIVERY_POLICIES, WORK_STATES, applyWorkChange, createBatchDocument, findWork… | `batch-document.test.mjs`、`batch-read-derives-state.test.mjs`、`batch-settle-work.test.mjs`、`batch-store.test.mjs` |
 | `src/film/editable-check.mjs` | 290 | checkEditableDeliverable, inspectPageEditableLayers, mergeLayerOverride, parseFilmClips | `editable-deliverable.test.mjs`、`motion-style-editable-layouts.test.mjs`、`paper-editable-layouts.test.mjs`、`popup-book-template.test.mjs`、`spoken-project.test.mjs`、`vibe-editable-opening.test.mjs` |
 | `src/host/url-assets.mjs` | 273 | assertSafePublicUrl, fetchWebImageBytes, inspectWebImages, isBlockedIp | `assets-url.test.mjs` |
 | `src/native/search-routing.mjs` | 273 | createWorkbenchSearchRouter | `search-routing.test.mjs` |
@@ -67,6 +67,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/ui/brand.mjs` | 207 | BRAND_OVERRIDE_PATH, EDITABLE_BRAND_COLORS, EDITABLE_BRAND_FIELDS, brandCssVars, brandEditPatch, brandOverridden… | `brand.test.mjs` |
 | `src/tools/audio-tool.mjs` | 206 | createAudioTool | `audio-tool.test.mjs` |
 | `src/ui/creation-library-controls.mjs` | 205 | createCreationLibraryControls | 读源码：`settings-section.test.mjs` |
+| `src/batch/service.mjs` | 200 | MAX_IN_FLIGHT, createBatchService, workConversation | `batch-read-derives-state.test.mjs`、`batch-service.test.mjs` |
 | `src/tools/library-search.mjs` | 200 | AGENT_VERBS, loadBuiltInSearch, searchBuiltInLibrary, searchBuiltInTemplates | `library-search.test.mjs` |
 | `src/tools/cli-tool.mjs` | 198 | cliArguments, createCliTool, resolveCli | `export-cli-tool.test.mjs`、`tool-schema.test.mjs` |
 | `src/ui/client-entry.js` | 197 | — | 排除：浏览器端打包入口；运行时界面行为需要客户端集成或真机验收 |
@@ -76,7 +77,6 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/film/script-doc.mjs` | 189 | SCRIPT_DIR, SCRIPT_MAX_BYTES, SCRIPT_MAX_SHOTS, SCRIPT_SCHEMA_VERSION, isProjectRelativeMedia, isScriptPath… | `script-doc.test.mjs` |
 | `src/film/script-plan.mjs` | 186 | planFromTranscript, sentencesFromSegments, shotsFromScript, storyboardFromPlan, subtitlesFromScript, toSrt… | `storyboard.test.mjs` |
 | `src/host/fallback-prompt.mjs` | 186 | buildFallbackPayload, createFallbackPrompt | `fallback-prompt.test.mjs` |
-| `src/batch/service.mjs` | 183 | MAX_IN_FLIGHT, createBatchService, workConversation | `batch-service.test.mjs` |
 | `src/film/template-analysis.mjs` | 181 | ANALYSIS_LIMITS, checkVideoLimits, normalizeDraft, slotsOfRecipe, suggestFromRecipe, suggestFromVideo | `template-analysis.test.mjs` |
 | `src/batch/subagent-dispatch.mjs` | 179 | DISPATCH_CODES, FILM_CHILD_PRESET, FILM_CHILD_PROVIDER, continueFilmChild, describeDispatchSupport, startFilmChild | `subagent-dispatch.test.mjs` |
 | `src/film/project-brand.mjs` | 176 | BRAND_DISPLAYS, BRAND_FONTS, BRAND_FONT_IDS, BRAND_LOGO_LIMIT, BRAND_PLACEMENTS, brandFields… | `project-brand.test.mjs` |

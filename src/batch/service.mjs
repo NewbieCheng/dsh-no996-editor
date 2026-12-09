@@ -11,7 +11,7 @@
  * child, or report a work finished. `making` means the child was started; the
  * draft and the delivery are decided elsewhere, from evidence.
  */
-import { applyWorkChange, createBatchDocument, findWork, publicBatchView } from './batch-document.mjs';
+import { applyWorkChange, createBatchDocument, findWork, publicBatchView, settleWork } from './batch-document.mjs';
 import { rebaseForPart, workFolder } from './film-target.mjs';
 import { describeDispatchSupport, startFilmChild } from './subagent-dispatch.mjs';
 
@@ -33,7 +33,7 @@ export function workConversation(workId) {
   return slug ? `work-${slug}`.slice(0, 64) : 'work';
 }
 
-export function createBatchService({ store, studio, subagents, resolveAgent, bindChild, now = Date.now } = {}) {
+export function createBatchService({ store, studio, subagents, resolveAgent, bindChild, childStatus, now = Date.now } = {}) {
   if (!store) throw fail('BATCH_DEPENDENCY', 'a batch store is required');
   if (!studio) throw fail('BATCH_DEPENDENCY', 'a Studio port is required');
 
@@ -152,20 +152,37 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
     return parts.join('\n');
   }
 
+  /* 读时派生：子任务没有完成回调，所以每次读批次时问一次每个子会话的真实状态，
+     并用 settleWork 落盘（幂等）。失败一律吞掉：读不能因为一次查询而读不出来。 */
+  const settled = (batchId, doc) => {
+    if (typeof childStatus !== 'function') return publicBatchView(doc);
+    let current = doc;
+    for (const work of doc.works) {
+      if (!work.childId || !['making', 'checking'].includes(work.state)) continue;
+      let outcome;
+      try { outcome = childStatus({ childId: work.childId, conversation: work.conversation, projectId: work.workProjectId, workId: work.workId }); } catch { continue; }
+      if (!outcome || typeof outcome !== 'object' || typeof outcome.done !== 'boolean' || !outcome.done) continue;
+      try {
+        current = settleWork(current, { workId: work.workId, ok: outcome.ok !== false, reason: outcome.reason, now: now() });
+      } catch { /* a state the machine refuses stays as it is */ }
+    }
+    if (current !== doc) { try { store.save(current, { expectedRevision: doc.revision }); } catch { /* the next read tries again */ } }
+    return publicBatchView(current);
+  };
   return {
     capability,
     startBatch,
-    /** Read one batch for the panel. Never creates anything. */
+    /** Read one batch for the panel. Never creates anything (it may record a settled state). */
     read(batchId) {
       const doc = store.get(batchId);
       if (!doc) throw fail('BATCH_NOT_FOUND', 'no such batch');
-      return publicBatchView(doc);
+      return settled(batchId, doc);
     },
     /** Every batch of one project, or all of them newest first; the panel's list. */
     list(projectId) {
       if (projectId !== undefined && (typeof projectId !== 'string' || !projectId)) throw fail('BATCH_INPUT', 'a project id is required when one is given');
       const docs = typeof projectId === 'string' ? store.list(projectId) : store.listAll();
-      return docs.map(doc => publicBatchView(doc));
+      return docs.map(doc => settled(doc.batchId, doc));
     },
     /** A work's stored binding, for opening it. Not part of the public view. */
     binding(batchId, workId) {
