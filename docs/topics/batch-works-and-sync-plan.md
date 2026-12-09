@@ -350,10 +350,15 @@ Playwright 点开「画布」后：主线程探活 **1ms**（不卡），页内�
 
 ## 9.2 顶部按钮合并（③）实现方案
 
-**定位结论（2026-12-10 00:45）**：截图那一排图标（复制/展开/分屏/历史/导出/设置）
-**不在** studio 的 `ProjectHistoryControls.tsx`（那个是版本历史弹窗），而是**剪辑 workbench 插件自己的工具栏**，
-源码在 fork 的 `openfilm-no996/plugins/cut/src/components/`（`TimelineTabs.tsx` 里能看到 duplicate 菜单项）。
-所以③与画布探针走同一条产线：**改 fork 里的插件源码 → 重建内核 UI → 装 dist**，不改 studio shell。
+**定位结论（2026-12-10 01:00，已修正两次，以代码为据）**：
+- 第一猜 `ProjectHistoryControls.tsx` **错**（那是版本历史弹窗）；
+- 第二猜"cut 插件自己画那一排" **也错**：`plugins/cut/src/components/ProjectView.tsx` 里
+  `topBarTools` 只对壳贡献**一个导出按钮**（`Upload` + `data-tour-export`），其余图标由壳画；
+- 所以③的落点是 **studio 壳的 `packages/openfilm/studio/ui/src/shell/top-bar.tsx`**
+  （复制 / 展开 / 分屏 / 历史 / 设置都在那里，导出按钮由插件注入）。
+
+做法：在 `top-bar.tsx` 把这些按钮收进一个 `⋯` 溢出菜单（保留导出与设置），
+重建内核 UI 后装 dist；不改 cut 插件、不改 DSH。
 
 做法：**保留「设置」与「导出」**，其余（复制、展开、分屏、历史）收进一个 `⋯` 溢出菜单；
 菜单项顺序按使用频率，图标+文字，快捷键不变。样式沿用现有 `TOP_BTN`，
