@@ -8,16 +8,16 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。240 个模块、40977 行。
+> 生成命令：`npm run docs:gen`。240 个模块、41016 行。
 > 没有测试直接 import 的模块：25 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
 
 | 模块 | 行数 | 导出 | 同名测试 |
 |---|---|---|---|
-| `src/studio/studio-controller.mjs` | 2074 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
+| `src/studio/studio-controller.mjs` | 2078 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
 | `src/native/dsh-native-agent-service.mjs` | 1813 | createDshNativeAgentService | `diag-logs-route.test.mjs`、`dsh-native-agent-service.test.mjs`、`native-child-session.test.mjs`、`work-mode.test.mjs` |
-| `src/studio/studio-proxy.mjs` | 1638 | startStudioProxy | `dev-hmr-proxy.test.mjs`、`diag-logs-route.test.mjs`、`editor-fullscreen.test.mjs`、`host-diagnostics.test.mjs`、`proxy-error-sanitize.test.mjs`、`session-renewal.test.mjs`、`studio-proxy-files.test.mjs`、`studio-proxy-film-viewer.test.mjs`、`theme-injection.test.mjs` |
+| `src/studio/studio-proxy.mjs` | 1664 | startStudioProxy | `dev-hmr-proxy.test.mjs`、`diag-logs-route.test.mjs`、`editor-fullscreen.test.mjs`、`host-diagnostics.test.mjs`、`proxy-error-sanitize.test.mjs`、`session-renewal.test.mjs`、`studio-proxy-files.test.mjs`、`studio-proxy-film-viewer.test.mjs`、`theme-injection.test.mjs` |
 | `src/ui/sidebar-editing.mjs` | 1271 | EDITING_LABEL, installWorkspaceSwitch | `sidebar-editing-rows.test.mjs` |
 | `src/official/official-facade.mjs` | 915 | officialFacadeSource | `facade-conversations.test.mjs`、`facade-page.test.mjs`、`official-attachment.test.mjs`、`official-facade-events.test.mjs` |
 | `src/vision/vision-pack.mjs` | 781 | MAX_TARBALL_DOWNLOAD_BYTES, MAX_UNPACKED_BYTES, VISION_CN_MIRROR_TARBALL_URL, VISION_MANIFEST_DIGEST, VISION_OFFICIAL_TARBALL_URL, VISION_PACK_ID… | `model-catalog-ledger.test.mjs`、`pack-split-verify.test.mjs`、`vision-pack.test.mjs` |
@@ -116,6 +116,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/tools/fonts-tool.mjs` | 127 | buildFontStack, createFontsTool | `fonts-tool.test.mjs`、`tool-schema.test.mjs` |
 | `src/auth/login-remember.mjs` | 124 | createLoginRememberStore | `login-remember.test.mjs` |
 | `src/asr/asr-wav.mjs` | 123 | openWav, parseWavHeader | `asr-wav.test.mjs` |
+| `src/studio/studio-controller/routes/batch.mjs` | 122 | createBatchRoutes | `batch-routes.test.mjs` |
 | `src/tools/export-tool.mjs` | 121 | blockedBy, createExportTool, exportAsk | `export-cli-tool.test.mjs`、`export-tool.test.mjs`、`tool-schema.test.mjs` |
 | `src/film/motion-import/motiongit.mjs` | 120 | fromMotionGit, isProtectedMotionGit | **无** |
 | `src/official/shell-static.mjs` | 120 | SHELL_PREFIX, mountShellRoutes, resolveShellAsset | `shell-routes.test.mjs`、`shell-static.test.mjs` |
@@ -132,7 +133,6 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/tools/get-tool.mjs` | 115 | createGetTool | `get-tool.test.mjs`、`studio-tools.test.mjs`、`tool-schema.test.mjs` |
 | `src/dev/dev-live-sse.mjs` | 114 | createDevLiveSse | `dev-browser-portal.test.mjs` |
 | `src/official/official-event-stream.mjs` | 113 | attachOfficialEventStream | `official-event-stream.test.mjs` |
-| `src/studio/studio-controller/routes/batch.mjs` | 113 | createBatchRoutes | `batch-routes.test.mjs` |
 | `src/voice/install-no996-provider.mjs` | 113 | installNo996Provider, openfilmPresent, preferNo996Defaults, preferNo996ForTts, resolveSharedHome | `no996-studio-bridge.test.mjs`、`voice-bridge.test.mjs` |
 | `src/asr/asr-text.mjs` | 112 | countChars, formatTimecode, ribbonTimes, round3, splitSentences, textWeight… | `asr-text.test.mjs` |
 | `src/studio/studio-controller/routes/system.mjs` | 111 | createSystemRoutes | 读源码：`system-routes.test.mjs` |

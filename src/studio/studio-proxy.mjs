@@ -184,7 +184,7 @@ function normalizeViewerOrigins(value) {
   return [...allowed];
 }
 
-export async function startStudioProxy({ upstream, authenticateBrowser, webOrigin, listenPort, desktop = false, officialShell = false, officialRpc, authorizeOfficialProject, attachOfficialEvents, readProjectFile, openProjectFile, beforeProjectDelete, projectTitles, rewriteLibraryVoices, voiceSettings, visionPack, modelCatalog, log, diagLog, devHooks, viewerOrigins, sessionLifetimeMs = 30 * 60_000 } = {}) {
+export async function startStudioProxy({ upstream, authenticateBrowser, webOrigin, listenPort, desktop = false, officialShell = false, officialRpc, pluginApi, authorizeOfficialProject, attachOfficialEvents, readProjectFile, openProjectFile, beforeProjectDelete, projectTitles, rewriteLibraryVoices, voiceSettings, visionPack, modelCatalog, log, diagLog, devHooks, viewerOrigins, sessionLifetimeMs = 30 * 60_000 } = {}) {
   // A proxy without a logger is valid (tests, embedders); the calls are no-ops.
   const say = typeof log?.write === 'function' ? log : { write() {}, info() {}, warn() {}, error() {} };
   const recordDiag = typeof diagLog?.record === 'function' ? diagLog : null;
@@ -1389,8 +1389,34 @@ async function serveBrand(req, res) {
   return true;
 }
 
+  /**
+   * P0′：壳页面就在这个源上，插件的 /api/no996-openfilm/* 也该在这里应答。
+   * 只放行这一组固定前缀，且必须通过编辑器会话校验（与 official-rpc 同一道闸），
+   * 不新增信任边界——代理本来就已经认证了这个浏览器。
+   */
+  async function servePluginApi(req, res) {
+    const path = (req.url || '').split('?')[0];
+    if (!path.startsWith('/api/no996-openfilm/')) return false;
+    const table = typeof pluginApi === 'function' ? pluginApi() : pluginApi;
+    const handler = table?.[path];
+    if (typeof handler !== 'function') return false;
+    if (!permitted(req, false) || !authenticated(req) || !isSameFetchSite(req)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('PLUGIN_ROUTE_DENIED');
+      return true;
+    }
+    try {
+      await handler(req, res);
+    } catch (error) {
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+      if (!res.writableEnded) res.end(JSON.stringify({ code: 'PLUGIN_ROUTE_FAILED', message: String(error?.message ?? error).slice(0, 200) }));
+    }
+    return true;
+  }
+
   const editor = createServer((req, res) => {
-    void serveBrand(req, res).catch(() => { try { res.writeHead(500).end(); } catch { /* already sent */ } });
+    void servePluginApi(req, res)
+      .then(answered => answered ? undefined : serveBrand(req, res))
+      .catch(() => { try { res.writeHead(500).end(); } catch { /* already sent */ } });
     // A project folder is often also a DSH workspace (the project's own
     // conversation). Its watcher keeps Windows from moving the folder to the
     // Recycle Bin, so stop that conversation before Studio tries. Only an

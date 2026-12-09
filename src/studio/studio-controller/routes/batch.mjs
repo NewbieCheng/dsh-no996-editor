@@ -15,17 +15,19 @@ import { readJsonBody } from '../http-body.mjs';
  * person using the workbench.
  */
 export function createBatchRoutes({ ctx, register, track, getService }) {
-  return track(register({
-    kind: 'exact',
-    path: '/api/no996-openfilm/batch',
-    async handler(req, res) {
+  const path = '/api/no996-openfilm/batch';
+  const handler = async (req, res) => {
       res.setHeader('cache-control', 'no-store');
       res.setHeader('content-type', 'application/json; charset=utf-8');
       const refusal = (status, code) => { res.writeHead(status).end(JSON.stringify({ code })); };
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission) { refusal(admission.rejection, admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { refusal(403, 'DSH_BROWSER_REQUIRED'); return; }
+      /* 剪辑台代理源上调用时（P0′）：代理已用编辑器会话校验过这个浏览器，
+         Host 的 cookie 在代理源上不存在，二次 admit 只会把合法请求判成 403。 */
+      if (!req.__no996TrustedEditor) {
+        const admission = ctx.connection.admit({ headers: req.headers });
+        if ('rejection' in admission) { refusal(admission.rejection, admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
+        if (admission.peer.id !== ctx.connection.browserPeer.id) { refusal(403, 'DSH_BROWSER_REQUIRED'); return; }
+      }
 
       const body = await readJsonBody(req, 32 * 1024);
       const action = typeof body.action === 'string' ? body.action : '';
@@ -85,8 +87,15 @@ export function createBatchRoutes({ ctx, register, track, getService }) {
           : code.startsWith('BATCH_INPUT') || code.startsWith('SUBAGENT_') ? 400 : 500;
         res.writeHead(status).end(JSON.stringify({ code, message: String(error?.message ?? error).slice(0, 300) }));
       }
-    },
-  }));
+  };
+  const dispose = track(register({ kind: 'exact', path, handler }));
+  /* 剪辑台代理源需要同源直接调用它（P0′）：代理自己已完成编辑器会话校验。 */
+  dispose.handler = (req, res) => {
+    req.__no996TrustedEditor = true;
+    return handler(req, res);
+  };
+  dispose.path = path;
+  return dispose;
 }
 
 const BATCH_ID = /^[A-Za-z0-9_-]{6,64}$/;const WORK_ID = /^[A-Za-z0-9_-]{4,64}$/;

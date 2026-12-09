@@ -1525,7 +1525,8 @@ export function createStudioController(ctx, createProxy, {
   const rollbackRoutes = router.rollback;
   trackRoute(registerCapabilityRoute({ ctx, register: registerRoute, settings: capabilitySettings, policy: capabilities, onChange: searchRouter.syncAllLiveAgents }));
   trackRoute(registerCreationLibraryRoute({ ctx, register: registerRoute, library: creationLibrary, verifyProject: verifyOfficialProject }));
-  trackRoute(createBatchRoutes({ ctx, register: registerRoute, track: trackRoute, getService: batchService }));
+  const batchRoutes = createBatchRoutes({ ctx, register: registerRoute, track: trackRoute, getService: batchService });
+  trackRoute(batchRoutes);
 
   // Performance numbers the panel records as it mounts, rebuilds and exports.
   // Read-only by design: the page asks for a snapshot, nothing can tune it.
@@ -1980,6 +1981,9 @@ export function createStudioController(ctx, createProxy, {
           }
         },
         ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open } : {}),
+        /* P0′：壳页面就在代理源上，插件自己那一组 /api/no996-openfilm/* 也在这里应答，
+           同源、无转发；没有 handler 的路径原样落到内核。 */
+        pluginApi: () => (batchRoutes?.handler ? { [batchRoutes.path]: batchRoutes.handler } : {}),
       };
     };
   }
