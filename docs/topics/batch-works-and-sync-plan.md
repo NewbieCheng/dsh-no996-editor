@@ -97,6 +97,43 @@ Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conver
 
 ### 4.3 引用（@ 作品）
 
+**最短实现路径（P2，照抄即可，不要新增接口）**
+
+`@` 菜单的扩展点是 `apps/desktop/chat/src/components/prompt-editor/mention-menu.ts`
+里的 `MentionProvider`/`MentionItem`：加一个分组 = 加一个 provider，不碰 Lexical。
+
+1. **数据源复用 `batch list`**（已通，`action:'list'`）——不新建 `/refs` 路由。
+   在壳里用一个 hook 读 `list`，把每个 work 映射成 `MentionItem`：
+   `id = 'work:' + work.workId`、`label = work.title`、`detail = 状态`、`kind = 'work'`。
+2. **引用只存标识**：`PromptReference` 增加 `kind: 'work'`，payload 只要
+   `{ workId, batchId, title }`，**不存路径**。
+3. **发送时由 Host 解析**：现有 `chat:send` 的 payload 里，`work` 引用在 Host 侧
+   用 `batch.binding(batchId, workId)` 换成 `workProjectId`/`conversation`（服务已有），
+   解析失败 → 整轮拒绝 `WORK_NOT_FOUND`，不猜。
+4. **作用域**：解析出的作品只在**当前项目**内生效；跨项目引用直接拒绝（计划 §10.3）。
+
+改动面：1 个 provider 文件 + `prompt-text.ts` 的类型 + Host 侧一处解析（`src/official/`）。
+验收：`@` 能列出「A 版/B 版」，选中后发送，任务落在该作品的 child conversation 上；
+`grep` 发送 payload 里不出现任何绝对路径。
+
+### 4.4 会话同步的最小改动面（P3）
+
+单一真源 = `(projectId, conversation)`。第一阶段只做**投影**（写入仍分侧）：
+
+1. Host 已有 `chat:archive-state` 一类按 `projectId` 的路由；新增 `GET conversation`
+   读同一份记录（复用 `no996_openfilm_project_conversations`，不新存储）；
+2. DSH 侧渲染改为读它，本地列表只做缓存，不再参与"有没有消息"的判断；
+3. 绑定校验：`nativeSessionId ↔ (projectId, conversation)` 缺失时**显示角标**，
+   不拦发送（§10.2）。
+
+不做：迁移历史、跨项目合并、双写对账。
+
+### 4.3 旧接口（暂不实现）
+
+若将来宿主需要服务端搜索（作品很多时），再按本节最初设计的 `GET /refs` 增加；
+**现在不实现**，因为它与 `batch list` 数据完全重合。
+
+
 `GET /api/no996-openfilm/refs?projectId=...&query=...`
 
 ```json
