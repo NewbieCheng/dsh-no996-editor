@@ -1,5 +1,5 @@
 diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
-index c913ca3..dae55a7 100644
+index c913ca3..e8f4f8d 100644
 --- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 @@ -1,3 +1,4 @@
@@ -14,7 +14,7 @@ index c913ca3..dae55a7 100644
 -import { FrontContext } from '@/lib/page-front';
  import { createPortal } from 'react-dom';
 -import { MonitorDown, Puzzle, Settings, SquareArrowDownLeft } from 'lucide-react';
-+import { CopyPlus, FolderPlus, MonitorDown, Puzzle, Settings } from 'lucide-react';
++import { CopyPlus, Ellipsis, FolderPlus, MonitorDown, Puzzle, Settings } from 'lucide-react';
  import { api, type ProjectRead } from '@/api';
  import { useT } from '@/i18n';
  import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -132,7 +132,7 @@ index c913ca3..dae55a7 100644
    const historyButton = history.button;
    const chat = frame.chat;
    const fullscreenLabel = t(chat?.open ? 'canvas.editorFullscreen' : 'canvas.exitEditorFullscreen');
-@@ -188,72 +180,54 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+@@ -188,72 +180,65 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
        </button>
      </Tooltip>
    ) : null;
@@ -151,6 +151,18 @@ index c913ca3..dae55a7 100644
 +  );
 +  const saveTemplateLabel = document.documentElement.lang.toLowerCase().startsWith('zh') ? '另存为本地模板' : 'Save as local template';
 +  const saveTemplateButton = isNo996 ? <Tooltip label={saveTemplateLabel} side="bottom"><button type="button" data-no996-save-template aria-label={saveTemplateLabel} aria-haspopup="dialog" disabled={layoutEditing} onClick={() => setSaveTemplateOpen(true)} className={TOP_BTN}><CopyPlus size={16} /></button></Tooltip> : null;
++
++  /* 顶栏只保留常用：导出、设置、历史留外面；「复制」与「展开」收进 `⋯`。
++     用原生 details 而不是新组件库：这里是壳的产物，少一层依赖就少一处能坏的地方。 */
++  const barMoreMenu = (saveTemplateButton || fullscreenButton) ? (
++    <details data-workbench-more="" className="relative shrink-0">
++      <summary aria-label="更多" title="更多" className={`${TOP_BTN} flex cursor-pointer list-none items-center marker:hidden [&::-webkit-details-marker]:hidden`}><Ellipsis size={16} aria-hidden /></summary>
++      <div className="absolute right-0 top-[calc(100%+6px)] z-30 flex flex-col gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-raised)] p-1 shadow-[var(--shadow-md)]">
++        {saveTemplateButton}
++        {fullscreenButton}
++      </div>
++    </details>
++  ) : null;
    const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
      onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
      facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
@@ -217,8 +229,8 @@ index c913ca3..dae55a7 100644
 +            disabled={layoutEditing} onClick={frame.requestProjectCreation} className={TOP_BTN}><FolderPlus size={16} aria-hidden /></button>
 +        </Tooltip>}
          <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
-+          {saveTemplateButton}
-           {fullscreenButton}
+-          {fullscreenButton}
++          {barMoreMenu}
            {!picking && layoutButton}
            {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
            {historyButton}
@@ -231,12 +243,12 @@ index c913ca3..dae55a7 100644
      </>;
    }
    const desktopTabs = Boolean(studioHost?.tabs);
-@@ -282,29 +256,23 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
+@@ -282,29 +267,22 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
        </div>
        <div className="min-w-0 flex-1" />
        <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
-+        {saveTemplateButton}
-         {fullscreenButton}
+-        {fullscreenButton}
++        {barMoreMenu}
          {layoutButton}
          {historyButton}
 +        {/* The editor without a project sidebar keeps account access at the lower edge. */}
@@ -269,7 +281,7 @@ index c913ca3..dae55a7 100644
    </>);
  }
  
-@@ -335,9 +303,7 @@ type ProjectFrameState = ReturnType<typeof useProjectFrame>;
+@@ -335,9 +313,7 @@ type ProjectFrameState = ReturnType<typeof useProjectFrame>;
   * home with no project open (shell/desktop-home: no project, no chat, the projects shown).
   */
  export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar' | 'workspaceLeft' | 'layoutEditing' | 'projectsOpen' | 'setProjectsOpen'
@@ -280,7 +292,7 @@ index c913ca3..dae55a7 100644
    chat?: Pick<NonNullable<ProjectFrameState['chat']>, 'open'> | null | undefined;
    editorHidden?: boolean;
    freeGeometry: ProjectFrameState['freeGeometry'] | null;
-@@ -353,34 +319,17 @@ export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar
+@@ -353,34 +329,17 @@ export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar
   * project behind them to go back to, or, after New chat, the home's chat alone in their place, where a new
   * conversation starts a new project. A page never has the chat beside it.
   */
@@ -318,7 +330,7 @@ index c913ca3..dae55a7 100644
    const chatOpen = Boolean(frame.chat?.open);
  
    /* The sidebar's pages, right of it in place of the chat and the editor: the projects or the Community, one at a time. */
-@@ -397,10 +346,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -397,10 +356,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
    const { setProjectsOpen, setLoaded, setHomeChat } = frame;
    /* a page over the editor makes it inert (shell/ProjectFrame): its workbench's keys are not the page's */
@@ -330,7 +342,7 @@ index c913ca3..dae55a7 100644
    React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
    React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
    const showPage = (asked: SidePage | null) => {
-@@ -425,73 +371,48 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -425,73 +381,48 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    React.useEffect(() => {
      sideHistory.attach({
        show: (to) => showRef.current(to),
@@ -422,7 +434,7 @@ index c913ca3..dae55a7 100644
      try {
        const project = await api.newProject(t('project.untitled'));
        showPage(null);
-@@ -503,6 +424,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -503,6 +434,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    /* a new conversation: in the project open; with none (the home), in the chat there, shown alone in the pages' place,
       whose first message makes a folder of its own (the chat's HomeChat) */
    const newChat = () => {
@@ -430,7 +442,7 @@ index c913ca3..dae55a7 100644
      if (home) {
        closePlugins();
        setProjectsOpen(false);
-@@ -514,14 +436,12 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -514,14 +446,12 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
        return;
      }
      showPage(null);
@@ -446,7 +458,7 @@ index c913ca3..dae55a7 100644
      return project;
    };
  
-@@ -529,7 +449,30 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -529,7 +459,30 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
      if (frame.layoutEditing || page || frame.settingsOpen !== null) dismissPreview();
    }, [frame.layoutEditing, page, frame.settingsOpen, dismissPreview]);
  
@@ -478,7 +490,7 @@ index c913ca3..dae55a7 100644
  
    /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
    const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
-@@ -540,7 +483,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -540,7 +493,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
       pointer passing over it), then the steps back and on through the sidebar's pages (lib/side-history) */
    const corner = <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
      <div aria-hidden className={tabStyles.windowInset} />
@@ -487,7 +499,7 @@ index c913ca3..dae55a7 100644
      <button ref={sidebar.trigger} type="button" data-project-sidebar-trigger aria-controls={open ? id : undefined}
        aria-label={t('projectBrowser.sidebar')} aria-keyshortcuts="Meta+Backslash" aria-expanded={open}
        disabled={frame.layoutEditing} className={tabStyles.cornerButton}
-@@ -553,13 +496,12 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -553,13 +506,12 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
        }}>
        <span className={tabStyles.cornerIcon} aria-hidden />
      </button>
@@ -504,7 +516,7 @@ index c913ca3..dae55a7 100644
      className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
      onContextMenu={event => event.preventDefault()}>
      {corner}
-@@ -575,12 +517,19 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -575,12 +527,19 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
        </div>
      )}
      <div className={tabStyles.editorHeader}>{children}</div>
@@ -526,7 +538,7 @@ index c913ca3..dae55a7 100644
        {/* the sidebar's top drags the window, as the rest of the bar does */}
        <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
        {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
-@@ -595,7 +544,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -595,7 +554,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the
       editor (the home's chat too: a page never has the chat beside it. River: "switched to a project, the Community or the library, the chat is surely not shown");
       Esc not taken in the page closes it */
@@ -535,7 +547,7 @@ index c913ca3..dae55a7 100644
      className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"
      style={{ left: workspaceLeft, right: 0, top: 0, display: page ? undefined : 'none' }}
      onKeyDown={event => {
-@@ -609,35 +558,34 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -609,35 +568,34 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    return <>
      <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
      {createPortal(<>{pageHost}{header}</>, document.body)}
@@ -582,7 +594,7 @@ index c913ca3..dae55a7 100644
      </>
    );
  }
-@@ -645,8 +593,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
+@@ -645,8 +603,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
  /** The desktop app's dialog, and what an agent asks before it spends: over the page, after everything else on it. */
  export function PageAsks({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
    const { projectId, loaded, failure, desktopOpen, setDesktopOpen } = frame;

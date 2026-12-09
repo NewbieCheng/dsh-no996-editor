@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "aea1e94096aa4efba23350d9070704b4c4792e0fff1aafa87cef93db6e9fdf68"
+    "sha256": "2bb58fd5d9eb0af8f897905011d23b250db77c45776d014d71257b05d8dcb100"
   },
   "patches": [
     {
@@ -13,8 +13,8 @@
       "file": "010-App.patch",
       "source": "apps/desktop/chat/src/App.tsx",
       "group": "chat",
-      "sha256": "087191d94e7a1c1360665adf988dd05b4a1cb596dbe2273ad6fb5a49eab5558d",
-      "bytes": 88917
+      "sha256": "93f6dc2f35d97f7d6ad850815f5693d72149f1114ae6c5317a2b94f63273081b",
+      "bytes": 88940
     },
     {
       "id": "020-app-bridge",
@@ -133,8 +133,8 @@
       "file": "160-WorkModePill.patch",
       "source": "apps/desktop/chat/src/components/WorkModePill.tsx",
       "group": "chat",
-      "sha256": "e489399a493cef613dab79c002f0677d109561dbdb065a4aa4213597de24278c",
-      "bytes": 14104
+      "sha256": "b01d83f11464f53c7eb397f21fae8d1dac746b61035318039d250dd040ce63a9",
+      "bytes": 14433
     },
     {
       "id": "170-MentionMenuPlugin",
@@ -989,8 +989,8 @@
       "file": "1230-top-bar.patch",
       "source": "packages/openfilm/studio/ui/src/shell/top-bar.tsx",
       "group": "chat",
-      "sha256": "d3e4c5005f287c82791ea71057dc49bf704d836a883fbee68bcff9768ae0f6f1",
-      "bytes": 40717
+      "sha256": "ea7b6b911b855fb6e17dbe18b4efa245de6ab661b3d9da4b1a89897e9987ae92",
+      "bytes": 41576
     },
     {
       "id": "1240-workbenches",

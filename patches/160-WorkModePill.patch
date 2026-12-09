@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..fef4702
+index 0000000..248b84d
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,331 @@
 +'use client';
 +
 +import React from 'react';
@@ -192,6 +192,7 @@ index 0000000..fef4702
 +
 +interface BatchView {
 +  batchId: string;
++  projectId?: string;
 +  deliveryPolicy?: 'autoDeliver' | 'reviewFirst';
 +  works: WorkView[];
 +}
@@ -219,7 +220,7 @@ index 0000000..fef4702
 +  return value;
 +}
 +
-+export function BatchProgressPill({ disabled = false }: { disabled?: boolean }) {
++export function BatchProgressPill({ disabled = false, projectId = '' }: { disabled?: boolean; projectId?: string }) {
 +  const [batches, setBatches] = React.useState<BatchView[]>([]);
 +  const [open, setOpen] = React.useState(false);
 +  const [busy, setBusy] = React.useState('');
@@ -248,7 +249,10 @@ index 0000000..fef4702
 +    return () => { live = false; if (timer) clearInterval(timer); };
 +  }, []);
 +
-+  const latest = batches[0];
++  /* 只属于这一条对话所在的影片：切到别的影片时，这条胶囊不该跟着出现，
++     否则会让人以为"新开的这个也在批量制片"。 */
++  const scoped = projectId ? batches.filter(batch => batch.projectId === projectId) : batches;
++  const latest = scoped[0];
 +  const works = latest?.works ?? [];
 +  if (!latest || works.length === 0) return null;
 +

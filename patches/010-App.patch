@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 001a31f..23dab7f 100644
+index 001a31f..d1739cc 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,22 +8,23 @@
@@ -1177,7 +1177,7 @@ index 001a31f..23dab7f 100644
 +          </Popover>
 +          <WorkModePill projectId={projectKey} conversation={sessionId} agent={agent} disabled={stopping} />
 +          <ContextUsage used={agentContext?.used ?? 0} size={agentContext?.size ?? 0} />
-+          <BatchProgressPill disabled={stopping} />
++          <BatchProgressPill disabled={stopping} projectId={projectKey} />
 +          <div className="min-w-0 flex-1" />
 +          <input
 +            ref={attachInputRef}
