@@ -118,6 +118,24 @@ Ref          { kind: 'work' | 'film' | 'file', workId?, title, projectId, conver
 
 ### 4.4 会话同步的最小改动面（P3）
 
+**先纠正一个前提（2026-12-09 23:05 复核）**：Host 侧其实已经是单一真源——
+`src/official/official-chat-store.mjs` 的 `OFFICIAL_CHAT_DOMAIN = 'no996_openfilm_official_chat'`
+按**项目**存一份完整记录（含对话与回合，上限 8 MB），对话靠 `conversation` 字段区分，
+`official-chat-rpc.mjs` 的 `conversationOf()` 就是"'' = 项目默认对话"。
+所以"两侧不同步"**不是两份存储**，而是：**DSH 原生会话面板渲染的是 DSH 自己的 session，
+不是这份记录**。真正的接线点在 `src/native/`（原生会话 ↔ 项目对话的桥）。
+
+因此 P3 的第一刀应该落在 `src/native/`，而不是新增一份存储：
+
+1. 列出 `src/native/` 里把 native session 与 `(projectId, conversation)` 关联的那一层；
+2. 让原生面板**只读投影**这份 Host 记录（消息、工具步骤、展开明细同一份）；
+3. 绑定缺失 → 显示角标，不拦发送（§10.2）；
+4. 已有的 `chat:*` 通道继续服务外壳，不新增接口。
+
+**不做**：新建存储、双写对账、改写既有对话。
+
+### 4.4b 旧草案（若将来确认确需独立投影接口）
+
 单一真源 = `(projectId, conversation)`。第一阶段只做**投影**（写入仍分侧）：
 
 1. Host 已有 `chat:archive-state` 一类按 `projectId` 的路由；新增 `GET conversation`
