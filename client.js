@@ -3530,7 +3530,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       areaBus.setSidebarMounted(false);
       studioTools?.remove();
       studioTools = null;
-      for (const node of doc.querySelectorAll(`[${SWITCH}], [${POPOVER}], [${LIST}], [${STYLE}], [${TOAST}]`)) node.remove();
+      for (const node of doc.querySelectorAll(`[${SWITCH}], [${POPOVER}], [${LIST}], [${MODAL}], [${VIEW_MENU}], [${ROW_MENU}], [${STYLE}], [${TOAST}]`)) node.remove();
       restoreHidden();
       if (mounted?.span) mounted.span.style.display = "";
       if (mounted?.header) {

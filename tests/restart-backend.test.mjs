@@ -49,3 +49,10 @@ test('the account footer mounts in the editing area regardless of presentation',
   assert.match(line, /area === 'editing'/);
   assert.doesNotMatch(line, /getStudioPresentation/, 'focus presentation must not hide the strip');
 });
+
+test('an open dialog overlay is removed when the sidebar is torn down', () => {
+  const src = readFileSync(new URL('../src/ui/sidebar-editing.mjs', import.meta.url), 'utf8');
+  const line = src.split('\n').find(l => l.includes('querySelectorAll(`[${SWITCH}]')) || '';
+  assert.ok(line.includes('${MODAL}'), 'a dialog left open must not keep a full-window scrim');
+  assert.ok(line.includes('${TOAST}'), 'and a stale toast goes with it');
+});

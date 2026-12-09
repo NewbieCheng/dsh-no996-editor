@@ -237,7 +237,9 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     areaBus.setSidebarMounted(false);
     studioTools?.remove();
     studioTools = null;
-    for (const node of doc.querySelectorAll(`[${SWITCH}], [${POPOVER}], [${LIST}], [${STYLE}], [${TOAST}]`)) node.remove();
+    // MODAL：对话框若在侧栏卸载/重建时还开着，整屏遮罩会留在窗口上（黑屏）。
+    // 收尾时一律移除，宁可关掉一个对话框，也不留一层盖住整个界面。
+    for (const node of doc.querySelectorAll(`[${SWITCH}], [${POPOVER}], [${LIST}], [${MODAL}], [${VIEW_MENU}], [${ROW_MENU}], [${STYLE}], [${TOAST}]`)) node.remove();
     restoreHidden();
     if (mounted?.span) mounted.span.style.display = '';
     if (mounted?.header) {
