@@ -10,10 +10,14 @@
  * The key never leaves the Host: this module returns parsed data to a tool, and
  * a tool returns text to the model.
  */
+import { studioContract } from './studio-upstream-contract.mjs';
+
 const DEFAULT_TIMEOUT_MS = 30_000;
+const FILM_ROUTE = /^\/api\/projects\/[^/?#]+\/(?:edit|exports(?:\/[^/?#]+)?)(?:[?#]|$)/;
 
 const error = (code, message) => Object.assign(new Error(message), { code });
 const text = value => (typeof value === 'string' && value.length > 0 ? value : undefined);
+const routeMismatch = () => error('STUDIO_ROUTE_MISMATCH', 'Studio edit/export API does not match the installed kernel. Report the version mismatch instead of scanning ports or retrying the write.');
 
 /**
  * @param options.studio async () => ({origin, key}) — the live upstream, or nothing.
@@ -29,11 +33,14 @@ export function createStudioHttp({ studio, fetchImpl = globalThis.fetch, timeout
     return live;
   }
 
-  function url(live, path, query) {
-    // The 0.5.2 film plugin owns edit and export; media and project reads
-    // still belong to Studio. Route before sending, never retry mutations.
-    const moved = live.version === '0.5.2' && /^\/api\/projects\/[^/?#]+\/(?:edit|exports(?:\/[^?#]+)?)(?:[?#]|$)/.test(path);
-    const target = new URL(moved ? '/api/plugins/film' + path.slice('/api'.length) : path, live.origin);
+  function url(live, path, query, filmRoute) {
+    // Only edit and exports move. Resolve once before sending: never retry mutations.
+    let prefix = '/api';
+    if (filmRoute && live.version != null) {
+      try { ({ filmRoutePrefix: prefix } = studioContract(live.version)); }
+      catch { throw routeMismatch(); }
+    }
+    const target = new URL(prefix === '/api' ? path : prefix + path.slice('/api'.length), live.origin);
     if (query) for (const [name, value] of Object.entries(query)) {
       if (value !== undefined && value !== null) target.searchParams.set(name, String(value));
     }
@@ -42,9 +49,11 @@ export function createStudioHttp({ studio, fetchImpl = globalThis.fetch, timeout
 
   async function send(method, path, { query, body, raw, accept = 'json', timeout = timeoutMs, type } = {}) {
     const live = await upstream();
+    const filmRoute = FILM_ROUTE.test(path);
+    const target = url(live, path, query, filmRoute);
     let response;
     try {
-      response = await fetchImpl(url(live, path, query), {
+      response = await fetchImpl(target, {
         method,
         headers: {
           'x-studio-key': live.key,
@@ -72,6 +81,7 @@ export function createStudioHttp({ studio, fetchImpl = globalThis.fetch, timeout
       // Upstream answers failures as {code, text} or as a bare status.
       const said = await readJson(response);
       const reason = text(said?.text) ?? text(said?.error) ?? (typeof said?.message === 'string' ? said.message : undefined);
+      if (filmRoute && response.status === 404 && reason?.trim().toLowerCase() === 'no such api') throw routeMismatch();
       throw error('STUDIO_FAILED', `Studio refused ${path} (HTTP ${response.status})${reason ? `: ${reason.slice(0, 300)}` : ''}`);
     }
     const said = await readJson(response);

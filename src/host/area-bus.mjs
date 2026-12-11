@@ -34,11 +34,11 @@ export function createAreaBus() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    navigate(project, sessionId) {
+    navigate(project, sessionId, editor) {
       const id = normalizeProjectId(project);
       const sid = normalizeSessionId(sessionId);
-      if (!id || (sessionId !== undefined && !sid)) return false;
-      pending = Object.freeze({ requestId: ++sequence, projectId: id, ...(sid ? { sessionId: sid } : {}) });
+      if (!id || (sessionId !== undefined && !sid) || (editor !== undefined && (editor !== 'cut' || !sid))) return false;
+      pending = Object.freeze({ requestId: ++sequence, projectId: id, ...(sid ? { sessionId: sid } : {}), ...(editor ? { editor } : {}) });
       emit({ type: 'navigate', ...pending });
       return true;
     },

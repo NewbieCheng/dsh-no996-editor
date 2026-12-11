@@ -59,12 +59,14 @@ export function createStudioBatchPort({ http, verifyProject, onPart } = {}) {
     },
 
     /** Open that part as the project its editor and exporter address. */
-    async openPart(projectId, folder) {
+    async openPart(projectId, folder, expectedId) {
       const id = checked(projectId);
-      if (typeof folder !== 'string' || !/^parts\/[^/]+$/.test(folder)) throw fail('BATCH_STUDIO_INPUT', 'a part folder is required');
+      if (typeof folder !== 'string' || !/^parts\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(folder)) throw fail('BATCH_STUDIO_INPUT', 'a part folder is required');
       const reply = await http.post(`/api/plugins/film/projects/${encodeURIComponent(id)}/films/open`, { body: { folder } });
       const project = reply?.project;
-      if (!project?.id) throw fail('BATCH_PART_UNOPENED', 'the part film could not be opened as its own project');
+      if (!PROJECT_ID.test(project?.id ?? '') || (expectedId && project.id !== expectedId)) {
+        throw fail('BATCH_PART_UNOPENED', 'the requested draft no longer matches its saved project');
+      }
       const opened = { projectId: project.id, path: typeof project.path === 'string' ? project.path : undefined };
       // The Host records the part projects it opened itself: they exist, but they
       // are deliberately absent from the project library the editor lists.

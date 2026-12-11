@@ -1,4 +1,5 @@
 import { areaBus } from '../host/area-bus.mjs';
+import { requestBackendRestart, STUDIO_WAIT_SECONDS } from '../studio/restart-backend.mjs';
 
 const icons = {
   account: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'],
@@ -31,6 +32,28 @@ function createStudioSettingsMenu(React, openStudio) {
     const anchor = React.useRef(null);
     const menu = React.useRef(null);
     const [expanded, setExpanded] = React.useState(false);
+    const [restartState, setRestartState] = React.useState(null);
+    const restartDialog = React.useRef(null);
+    const restarting = React.useRef(false);
+    const restart = async () => {
+      if (restarting.current) return;
+      restarting.current = true;
+      setRestartState({ busy: true });
+      restartDialog.current?.showModal();
+      try {
+        const result = await requestBackendRestart();
+        if (!restartDialog.current) return;
+        if (result.ok) {
+          restartDialog.current.close();
+          setRestartState(null);
+          command(openStudio, 'reload');
+        } else setRestartState(result);
+      } finally { restarting.current = false; }
+    };
+    const restartError = restartState?.code === 'RESTART_REQUIRED' ? '插件已更新，请完全退出 DSH 后重新打开。'
+      : restartState?.code === 'RESTART_TIMEOUT' ? `${STUDIO_WAIT_SECONDS} 秒内未确认重启完成。后台可能仍在关闭，请勿反复重启。`
+      : restartState?.code === 'RESTART_IN_PROGRESS' ? '后台仍在重启，请稍后再查看。'
+      : '后台重启失败，剪辑页面未刷新。请查看诊断日志。';
     const toggle = () => {
       const popup = menu.current;
       if (popup.matches(':popover-open')) { popup.hidePopover(); return; }
@@ -54,15 +77,17 @@ function createStudioSettingsMenu(React, openStudio) {
       h('div', { ref: menu, id: 'no996-settings-menu', popover: 'auto', onToggle: event => setExpanded(event.newState === 'open'), 'data-no996-footer-menu': '', 'aria-label': '剪辑台菜单' },
         item('sliders', '剪辑工具设置', '字幕、轨道与导出参数', () => command(openStudio, 'settings')),
         item('clapperboard', '视频创作台设置', '显示、后台保留、账号与模型', () => openSettings('no996-openfilm')),
-        item('refresh', '重启后台', '结束剪辑台进程并重新启动；卡住时用这个', () => {
-          /* 关掉剪辑台与代理再起一次，然后只重载剪辑台这一帧（不刷新整个 DSH） */
-          void fetch('/api/no996-openfilm/restart-backend', { method: 'POST', credentials: 'same-origin' })
-            .catch(() => null)
-            .finally(() => command(openStudio, 'reload'));
-        }),
-        item('rotate', '刷新剪辑台', '重新加载页面，不重启后台', () => command(openStudio, 'reload')),
+        item('refresh', '重启后台', '重启剪辑后台；请先保存未保存的编辑', () => { void restart(); }),
+        item('refresh', '刷新剪辑台', '重新加载页面，不重启后台', () => command(openStudio, 'reload')),
         item('settings', 'DSH 设置', '工作区、外观与账号', () => openSettings()),
       ),
+      h('dialog', { ref: restartDialog, 'data-no996-restart': '', 'aria-label': '剪辑后台重启',
+        onCancel: event => { if (restarting.current) event.preventDefault(); },
+      }, h('div', { role: 'status' },
+        restartState?.busy && h('span', { 'data-no996-restart-spinner': '', 'aria-hidden': true }),
+        h('strong', null, restartState?.busy ? '剪辑后台重启中…' : '未确认重启成功'),
+        h('p', null, restartState?.busy ? `正在关闭并重新启动后台，最多等待 ${STUDIO_WAIT_SECONDS} 秒。` : restartError),
+      ), !restartState?.busy && h('button', { type: 'button', onClick: () => restartDialog.current?.close() }, '关闭')),
     );
   };
 }
@@ -87,6 +112,12 @@ export function installEditingFooterStyle(doc) {
   [data-no996-footer-item]{display:flex;min-width:0;flex-direction:column;gap:1px}
   [data-no996-footer-label]{color:var(--dsw-alias-label-primary)}
   [data-no996-footer-hint]{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.3}
+  [data-no996-restart]{box-sizing:border-box;width:min(360px,calc(100% - 32px));padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);text-align:center}
+  [data-no996-restart]::backdrop{background:rgb(0 0 0 / .35)}
+  [data-no996-restart] p{margin:8px 0;color:var(--dsw-alias-label-secondary)}
+  [data-no996-restart-spinner]{display:block;width:24px;height:24px;margin:0 auto 12px;border:2px solid var(--dsw-alias-border-l1);border-top-color:currentColor;border-radius:50%;animation:no996-restart-spin .9s linear infinite}
+  @keyframes no996-restart-spin{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){[data-no996-restart-spinner]{animation:none}}
   `;
   doc.head.append(style);
   return () => style.remove();

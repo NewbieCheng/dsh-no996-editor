@@ -36,6 +36,21 @@ test('workspace handoff selects the plugin panel without creating or changing a 
   assert.deepEqual(calls, [['read', 'native-1'], ['panel'], ['navigate', 'projectA', 'panel-1']]);
 });
 
+test('a bound batch child opens the cut workbench in the same handoff', async () => {
+  const signal = new AbortController().signal;
+  const calls = [];
+  const batch = { ...target, editor: 'cut' };
+  assert.equal(await openWorkspaceEditingTarget({
+    sessionId: 'child-1', signal,
+    readTarget: (id, cancellation) => readWorkspaceEditingTarget(id, cancellation, async (_url, request) => {
+      assert.deepEqual(JSON.parse(request.body), { sessionId: 'child-1', open: true });
+      return Response.json({ target: batch });
+    }, true),
+    selectPanel: () => calls.push('panel'), navigate: (...args) => calls.push(args),
+  }), true);
+  assert.deepEqual(calls, ['panel', ['projectA', 'panel-1', 'cut']]);
+});
+
 test('unbound, archived, and superseded native selections do not navigate', async () => {
   for (const [value, superseded] of [[null, false], [{ ...target, archived: true }, false], [target, true]]) {
     const controller = new AbortController();

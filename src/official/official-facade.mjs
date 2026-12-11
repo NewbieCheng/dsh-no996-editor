@@ -554,9 +554,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
           conversation: scope.conversation,
           ...nextMode,
         });
-        if (workMode && typeof workMode === 'object') {
-          emitAgent({ key, kind: 'update', update: { sessionUpdate: 'mode_update', ...workMode } });
-        }
+        if (!workMode || typeof workMode !== 'object') return { ok: false, error: 'FILM_MODE_UNAVAILABLE' };
+        emitAgent({ key, kind: 'update', update: { sessionUpdate: 'mode_update', ...workMode } });
         return { ok: true, result: { workMode } };
       }
       throw unavailable('localAgents.setOption');

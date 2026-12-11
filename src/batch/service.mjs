@@ -45,7 +45,7 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
       : { ok: false, code: dispatch.code, reason: '这台 DSH 没有可用的本地子智能体，批量制片不可用；单条剪辑不受影响' };
   }
 
-  async function startBatch({ batchId, projectId, sourceSessionId, works, deliveryPolicy, templateRef, parent } = {}) {
+  async function startBatch({ batchId, projectId, sourceSessionId, sourceConversation, works, deliveryPolicy, templateRef, parent } = {}) {
     const ready = capability();
     if (!ready.ok) throw fail(ready.code, ready.reason);
     if (!Array.isArray(works) || works.length === 0) throw fail('BATCH_INPUT', 'a batch needs at least one work');
@@ -61,6 +61,7 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
       batchId,
       projectId,
       ...(sourceSessionId ? { sourceSessionId } : {}),
+      ...(sourceConversation ? { sourceConversation } : {}),
       ...(templateRef ? { templateRef } : {}),
       ...(deliveryPolicy ? { deliveryPolicy } : {}),
       works: works.map((work, index) => ({ workId: work.workId, title: work.title || `影片 ${index + 1}`, ...(work.styleRef ? { styleRef: work.styleRef } : {}) })),
@@ -68,19 +69,28 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
     });
     doc = await store.create(doc);
 
-    const queue = [];
+    const outcomes = [];
     for (const [index, work] of doc.works.entries()) {
-      queue.push({ doc, work, prompt: works[index]?.prompt ?? '', index });
+      doc = await startWork({ doc, item: { work, prompt: works[index]?.prompt ?? '' }, project, baseValue: base.value, parent, outcomes });
     }
-    // Sequential creation keeps Studio's project file writes predictable; the
-    // children themselves may overlap up to MAX_IN_FLIGHT.
-    for (const item of queue) {
-      doc = await startWork({ doc, item, project, baseValue: base.value, parent });
+    // DSH's activation result is authoritative for the first child turn. Defer
+    // these writes until the initial allocation finishes, and serialize per batch.
+    let committed = Promise.resolve();
+    for (const { workId, childId, terminal } of outcomes) {
+      void terminal.then(outcome => {
+        committed = committed.catch(() => {}).then(async () => {
+          const current = store.get(batchId);
+          if (!current || findWork(current, workId).childId !== childId) return;
+          const next = settleWork(current, { workId, ...outcome, now: now() });
+          if (next !== current) await store.save(next, { expectedRevision: current.revision });
+        });
+        return committed;
+      }).catch(() => {});
     }
     return { doc, view: publicBatchView(doc) };
   }
 
-  async function startWork({ doc, item, project, baseValue, parent }) {
+  async function startWork({ doc, item, project, baseValue, parent, outcomes }) {
     const { work } = item;
     let next = doc;
     try {
@@ -89,7 +99,7 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
       const folder = created?.folder ?? workFolder(work.workId);
       const opened = await studio.openPart(project.projectId, folder);
       const workProjectId = opened?.projectId;
-      if (!workProjectId) throw fail('BATCH_PART_UNOPENED', 'the part film could not be opened as its own project');
+      if (!workProjectId || typeof opened.path !== 'string' || !opened.path) throw fail('BATCH_PART_UNOPENED', 'the part film could not be opened as its own project');
 
       // `resolveAgent` is the DSH session service's own lookup; it answers a live
       // Agent or nothing, and a batch never substitutes a different conversation.
@@ -100,7 +110,7 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
         subagents,
         parent: parentAgent,
         prompt: instructionFor(work, item.prompt, doc),
-        cwd: opened.path ?? project.path,
+        cwd: opened.path,
         label: work.title,
         name: work.workId,
       });
@@ -108,11 +118,15 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
       // The work's chat is this child session. Record where it belongs so the left
       // panel can show and continue it later; a binding failure must not lose the
       // film that is already being made.
+      const terminal = child.result?.then(
+        result => ({ ok: result?.stopReason === 'completed', reason: `子智能体结束：${result?.stopReason ?? 'unknown'}` }),
+        () => ({ ok: false, reason: '子智能体异常退出' }),
+      );
       const conversation = workConversation(work.workId);
       let chatBound = false;
       if (typeof bindChild === 'function') {
         try {
-          await bindChild({ projectId: workProjectId, conversation, title: work.title, childId: child.childId, parentSessionId: parentAgent?.session?.id ?? parentAgent?.sessionId });
+          await bindChild({ projectId: workProjectId, conversation, title: work.title, childId: child.childId, parentSessionId: parentAgent?.session?.id ?? parentAgent?.sessionId ?? parentAgent?.id });
           chatBound = true;
         } catch { chatBound = false; }
       }
@@ -121,10 +135,12 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
         workId: work.workId,
         expectedRevision: doc.revision,
         state: 'making',
-        patch: { workProjectId, childId: child.childId, conversation, ...(chatBound ? {} : { chatUnbound: true }) },
+        patch: { workProjectId, partFolder: folder, childId: child.childId, conversation, ...(chatBound ? {} : { chatUnbound: true }) },
         now: now(),
       });
-      return await store.save(next, { expectedRevision: doc.revision });
+      const saved = await store.save(next, { expectedRevision: doc.revision });
+      if (terminal) outcomes.push({ workId: work.workId, childId: child.childId, terminal });
+      return saved;
     } catch (error) {
       const stopped = applyWorkChange(doc, {
         workId: work.workId,
@@ -164,9 +180,10 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
       if (!outcome || typeof outcome !== 'object' || typeof outcome.done !== 'boolean' || !outcome.done) continue;
       try {
         current = settleWork(current, { workId: work.workId, ok: outcome.ok !== false, reason: outcome.reason, now: now() });
+        if (current !== doc) break; // storage requires one transition per revision
       } catch { /* a state the machine refuses stays as it is */ }
     }
-    if (current !== doc) { try { store.save(current, { expectedRevision: doc.revision }); } catch { /* the next read tries again */ } }
+    if (current !== doc) { try { void Promise.resolve(store.save(current, { expectedRevision: doc.revision })).catch(() => {}); } catch { /* the next read tries again */ } }
     return publicBatchView(current);
   };
   return {
@@ -179,12 +196,31 @@ export function createBatchService({ store, studio, subagents, resolveAgent, bin
       return settled(batchId, doc);
     },
     /** Every batch of one project, or all of them newest first; the panel's list. */
-    list(projectId) {
+    list(projectId, conversation) {
       if (projectId !== undefined && (typeof projectId !== 'string' || !projectId)) throw fail('BATCH_INPUT', 'a project id is required when one is given');
       const docs = typeof projectId === 'string' ? store.list(projectId) : store.listAll();
-      return docs.map(doc => settled(doc.batchId, doc));
+      return docs.filter(doc => !conversation || !doc.sourceConversation || doc.sourceConversation === conversation)
+        .slice(0, 20).map(doc => settled(doc.batchId, doc));
     },
-    /** A work's stored binding, for opening it. Not part of the public view. */
+    findByChild: childId => store.findByChild?.(childId),
+    /** Restore exactly the stored part before the next page asks for its chat. */
+    async open(batchId, workId) {
+      const doc = store.get(batchId);
+      if (!doc) throw fail('BATCH_NOT_FOUND', 'no such batch');
+      const work = findWork(doc, workId);
+      if (!work.workProjectId) throw fail('BATCH_WORK_NOT_READY', '这条影片还没有自己的草稿');
+      await studio.verifyProject(doc.projectId);
+      const part = await studio.openPart(doc.projectId, work.partFolder ?? workFolder(workId), work.workProjectId);
+      if (part?.projectId !== work.workProjectId) throw fail('BATCH_PART_UNOPENED', '这条作品草稿不再对应原项目');
+      if (work.chatUnbound && work.childId && work.conversation && doc.sourceSessionId && typeof bindChild === 'function') {
+        try {
+          await bindChild({ projectId: work.workProjectId, conversation: work.conversation, title: work.title, childId: work.childId, parentSessionId: doc.sourceSessionId });
+          return { ...work, chatUnbound: false };
+        } catch { /* do not select a nonexistent child conversation */ }
+      }
+      return work;
+    },
+    /** A work's stored binding. Not part of the public view. */
     binding(batchId, workId) {
       const doc = store.get(batchId);
       if (!doc) throw fail('BATCH_NOT_FOUND', 'no such batch');

@@ -3,10 +3,9 @@ import { readJsonBody } from '../http-body.mjs';
 /**
  * The batch panel's only door: one browser route, a small set of actions.
  *
- * Everything a batch decides — how many works, which preset, which folder, which
- * project a work belongs to — is decided by the Host. The browser may name a
- * batch, a work and an instruction; it may not name a path, a preset, a project
- * id to create, or a session. `getService` is a function because the service
+ * The authenticated browser can read batches and open an exact work. It cannot
+ * start a batch: dispatch is gated by confirmation in the active film turn.
+ * `getService` is a function because the service
  * (and the Studio it talks to) is created on first use and can be replaced when
  * Studio restarts.
  *
@@ -31,7 +30,8 @@ export function createBatchRoutes({ ctx, register, track, getService }) {
 
       const body = await readJsonBody(req, 32 * 1024);
       const action = typeof body.action === 'string' ? body.action : '';
-      if (!['capability', 'start', 'read', 'binding', 'list', 'open'].includes(action)) { refusal(400, 'BATCH_ACTION'); return; }
+      if (action === 'start') { refusal(403, 'BATCH_CONFIRMATION_REQUIRED'); return; }
+      if (!['capability', 'read', 'binding', 'list', 'open'].includes(action)) { refusal(400, 'BATCH_ACTION'); return; }
 
       let service;
       try {
@@ -54,7 +54,9 @@ export function createBatchRoutes({ ctx, register, track, getService }) {
         }
         if (action === 'list') {
           const projectId = typeof body.projectId === 'string' && body.projectId ? body.projectId : undefined;
-          res.writeHead(200).end(JSON.stringify({ batches: service.list(projectId) }));
+          const conversation = typeof body.conversation === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(body.conversation) ? body.conversation : undefined;
+          if (body.conversation !== undefined && !conversation) { refusal(400, 'BATCH_INPUT'); return; }
+          res.writeHead(200).end(JSON.stringify({ batches: service.list(projectId, conversation) }));
           return;
         }
         if (action === 'binding') {
@@ -64,26 +66,20 @@ export function createBatchRoutes({ ctx, register, track, getService }) {
         if (action === 'open') {
           // What the panel needs to open one work: its own project and the child
           // session that edits it. Navigation belongs to the page, not the Host.
-          const binding = service.binding(requireText(body.batchId, 'batchId'), requireText(body.workId, 'workId'));
+          const binding = await service.open(requireText(body.batchId, 'batchId'), requireText(body.workId, 'workId'));
           if (!binding.workProjectId) {
             res.writeHead(409).end(JSON.stringify({ code: 'BATCH_WORK_NOT_READY', message: '这条影片还没有自己的草稿' }));
             return;
           }
-          res.writeHead(200).end(JSON.stringify({ projectId: binding.workProjectId, childId: binding.childId ?? null, conversation: binding.conversation ?? null, state: binding.state }));
+          if (binding.chatUnbound || !binding.conversation) { refusal(409, 'BATCH_CHILD_CHAT_UNAVAILABLE'); return; }
+          res.writeHead(200).end(JSON.stringify({ projectId: binding.workProjectId, childId: binding.childId ?? null, conversation: binding.conversation, state: binding.state }));
           return;
         }
-        const started = await service.startBatch({
-          batchId: requireText(body.batchId, 'batchId'),
-          projectId: requireText(body.projectId, 'projectId'),
-          ...(typeof body.sourceSessionId === 'string' ? { sourceSessionId: body.sourceSessionId } : {}),
-          ...(body.deliveryPolicy === 'reviewFirst' || body.deliveryPolicy === 'autoDeliver' ? { deliveryPolicy: body.deliveryPolicy } : {}),
-          works: requireWorks(body.works),
-        });
-        res.writeHead(200).end(JSON.stringify(started.view));
+
       } catch (error) {
         const code = typeof error?.code === 'string' && /^[A-Z0-9_]{3,64}$/.test(error.code) ? error.code : 'BATCH_FAILED';
         const status = code === 'BATCH_NOT_FOUND' || code === 'BATCH_WORK_NOT_FOUND' ? 404
-          : code === 'BATCH_REVISION_CONFLICT' ? 409
+          : ['BATCH_REVISION_CONFLICT', 'BATCH_WORK_NOT_READY', 'BATCH_PART_UNOPENED'].includes(code) ? 409
           : code.startsWith('BATCH_INPUT') || code.startsWith('SUBAGENT_') ? 400 : 500;
         res.writeHead(status).end(JSON.stringify({ code, message: String(error?.message ?? error).slice(0, 300) }));
       }
@@ -98,25 +94,7 @@ export function createBatchRoutes({ ctx, register, track, getService }) {
   return dispose;
 }
 
-const BATCH_ID = /^[A-Za-z0-9_-]{6,64}$/;const WORK_ID = /^[A-Za-z0-9_-]{4,64}$/;
-
 function requireText(value, field) {
   if (typeof value !== 'string' || !value.trim()) throw Object.assign(new Error(`${field} is required`), { code: 'BATCH_INPUT' });
   return value.trim();
-}
-
-function requireWorks(raw) {
-  if (!Array.isArray(raw) || raw.length === 0) throw Object.assign(new Error('works is required'), { code: 'BATCH_INPUT' });
-  if (raw.length > 10) throw Object.assign(new Error('at most ten works'), { code: 'BATCH_INPUT' });
-  return raw.map((work, index) => {
-    if (!work || typeof work !== 'object') throw Object.assign(new Error('a work must be an object'), { code: 'BATCH_INPUT' });
-    const workId = typeof work.workId === 'string' ? work.workId : '';
-    if (!WORK_ID.test(workId)) throw Object.assign(new Error(`work ${index + 1} needs an id`), { code: 'BATCH_INPUT' });
-    return {
-      workId,
-      title: typeof work.title === 'string' ? work.title.slice(0, 120) : `影片 ${index + 1}`,
-      ...(typeof work.prompt === 'string' ? { prompt: work.prompt.slice(0, 4000) } : {}),
-      ...(typeof work.styleRef === 'string' && /^[A-Za-z0-9_./-]{1,120}$/.test(work.styleRef) ? { styleRef: work.styleRef } : {}),
-    };
-  });
 }

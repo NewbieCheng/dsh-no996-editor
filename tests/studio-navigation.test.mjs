@@ -122,6 +122,25 @@ test('a stale project report or ACK cannot overtake the current exact target', (
   assert.deepEqual(events.at(-1), { type: 'project', projectId: 'project2' });
 });
 
+test('batch work stays in the same document and selects exactly its child with cut requested', () => {
+  const studio = frame('/projects/parent1');
+  const selected = [];
+  studio.win.addEventListener('no996-openfilm:select-session', event => selected.push(event.detail));
+  studio.win.location.assign = () => { assert.fail('batch open must not reload'); };
+  const open = (projectId, conversation) => studio.win.dispatchEvent(new CustomEvent('no996-openfilm:open-work', { cancelable: true, detail: { projectId, conversation } }));
+  assert.equal(open('partAAA', 'work-a'), false);
+  assert.equal(open('partBBB', 'work-b'), false);
+  assert.equal(open('partAAA', '../wrong'), true);
+  assert.equal(studio.win.location.pathname, '/projects/partBBB');
+  assert.deepEqual(selected.map(row => [row.projectId, row.sessionId, row.editor]), [['partAAA', 'work-a', 'cut'], ['partBBB', 'work-b', 'cut']]);
+  const retained = frame(studio.win.location.pathname, structuredClone(studio.win.history.state));
+  retained.shown(retained.win.__no996PendingSession);
+  assert.equal(retained.replies.length, 0, 'local work does not impersonate a Host ACK');
+  studio.send(message({ projectId: 'partAAA', sessionId: 'work-a', editor: 'cut', requestId: 3 }));
+  studio.shown(studio.win.__no996PendingSession);
+  assert.equal(studio.replies.at(-1)?.requestId, 3, 'the actual DSH header handoff gets its own ACK');
+});
+
 test('invalid session input does not turn into a project-only navigation', () => {
   const bus = createAreaBus();
   assert.equal(bus.navigate('project1', '../bad'), false);

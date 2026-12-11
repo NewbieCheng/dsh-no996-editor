@@ -10,6 +10,8 @@ import { realpath } from 'node:fs/promises';
 import { parseToolArgs, mapToolCallForUi, planEntriesFromTool, convertToolContent } from './dsh-event-map.mjs';
 import { WORK_MODES, WORK_MODE_META, normalizeWorkModeState, promptPrefixForWorkMode } from './work-mode.mjs';
 import { presetOfAgent } from './film-mode.mjs';
+import { inferAutoFilmPhase } from './film-intent.mjs';
+import { setSimpleQuestionHint } from './film-prompt-context.mjs';
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{6,40}$/;
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
@@ -80,6 +82,7 @@ const effortIdsOf = model => {
 export function createDshNativeAgentService({
   ctx,
   verifier,
+  restoreVerifier = verifier,
   store,
   emit,
   prepareProject,
@@ -91,6 +94,7 @@ export function createDshNativeAgentService({
   agentPreset = DEFAULT_PRESET,
   filmModeOf,
   setFilmMode,
+  canRestoreAgent = () => false,
   log,
   diag,
 }) {
@@ -101,7 +105,19 @@ export function createDshNativeAgentService({
 
   const projects = new Map();
   const sessionProjects = new Map();
+  const pendingAutoIntents = new WeakMap();
+  const questionHints = new Map();
+  const clearQuestionHint = agent => { questionHints.get(agent)?.(); questionHints.delete(agent); };
   let closed = false;
+  function currentPreset(agent) {
+    try { return presetOfAgent(agent, ctx.get?.('agentPresets') ?? ctx.agentPresets); }
+    catch { return undefined; }
+  }
+  function isBoundProjectAgent(agent) {
+    const id = agent?.session?.id;
+    if (closed || !text(id) || agent?.id !== id || !sessionProjects.has(id) || currentPreset(agent) !== agentPreset) return false;
+    try { return typeof ctx.agents?.get !== 'function' || ctx.agents.get(id) === agent; } catch { return false; }
+  }
 
   const projectStateOf = projectId => {
     if (!PROJECT_ID.test(projectId)) {
@@ -150,12 +166,52 @@ export function createDshNativeAgentService({
     return undefined;
   };
 
+  // A native DSH entry may resume a saved film session before the panel opens it.
+  // Restore only a unique, still-live, verified binding; never trust cwd alone.
+  async function restoreAgentBinding(agent) {
+    const id = agent?.id;
+    if (closed || !text(id) || agent?.session?.id !== id || sessionProjects.has(id) ||
+        currentPreset(agent) !== agentPreset || typeof store.all !== 'function' ||
+        ctx.agents?.get?.(id) !== agent || !text(agent.session?.header?.cwd)) return;
+    try {
+      const candidates = store.all().filter(row => row?.sessionId === id && typeof row.projectId === 'string' && PROJECT_ID.test(row.projectId) &&
+        typeof row.conversation === 'string' && (row.conversation === '' || CONVERSATION.test(row.conversation)));
+      if (candidates.length !== 1 || !await canRestoreAgent(agent)) return;
+      const { projectId, conversation } = candidates[0];
+      const known = store.getSession?.(projectId, conversation);
+      if (!known || known.sessionId !== id || known.child || !text(known.cwd)) return;
+      const project = await restoreVerifier(projectId);
+      if (!text(project?.path)) return;
+      const [projectPath, sessionPath, storedPath] = await Promise.all([
+        realpath(project.path), realpath(agent.session.header.cwd), realpath(known.cwd),
+      ]);
+      if (projectPath !== sessionPath || projectPath !== storedPath || closed ||
+          ctx.agents?.get?.(id) !== agent || currentPreset(agent) !== agentPreset ||
+          !await canRestoreAgent(agent) || sessionProjects.has(id)) return;
+      const still = store.all().filter(row => row?.sessionId === id);
+      const current = store.getSession?.(projectId, conversation);
+      if (still.length !== 1 || still[0].projectId !== projectId || still[0].conversation !== conversation ||
+          current?.sessionId !== id || current.child || current.cwd !== known.cwd || closed ||
+          ctx.agents?.get?.(id) !== agent || currentPreset(agent) !== agentPreset) return;
+      const projectState = projectStateOf(projectId);
+      const session = sessionStateOf(projectState, conversation);
+      if (session.sessionId && session.sessionId !== id) return;
+      projectState.projectPath = projectPath;
+      session.sessionId = id;
+      session.reopened = true;
+      sessionProjects.set(id, { projectId, path: projectPath, conversation });
+      void log?.('native-binding-restored', { restored: true });
+    } catch {
+      // Unknown, inaccessible or changed bindings never acquire project tools.
+    }
+  }
+
   // Register on the Agent context itself, not on an assumed assembly scope key.
   // Keep the provider live so changing phase between steps needs no new message.
   const workModeContexts = new Map();
   function registerWorkModeContext(agent) {
     const id = agent?.id;
-    if (!text(id) || workModeContexts.has(agent) || presetOfAgent(agent) !== agentPreset) return;
+    if (closed || !text(id) || workModeContexts.has(agent) || currentPreset(agent) !== agentPreset) return;
     const prompts = agent.ctx?.get?.('systemPrompt');
     if (typeof prompts?.context !== 'function') return;
     const dispose = prompts.context({
@@ -219,9 +275,30 @@ export function createDshNativeAgentService({
       } catch { /* a host without commands still gets the mode line */ }
     }
   }
-  const offAgentCreated = ctx.on?.('agent/created', ({ agent }) => { registerWorkModeContext(agent); });
-  const offAgentDisposed = ctx.on?.('agent/disposed', ({ agent }) => { workModeContexts.delete(agent); });
-  for (const agent of ctx.agents?.list?.() ?? []) registerWorkModeContext(agent);
+  const offAgentCreated = ctx.on?.('agent/created', async ({ agent }) => {
+    await restoreAgentBinding(agent);
+    registerWorkModeContext(agent);
+  });
+  // DSH claims inbox messages before resolving the current step's tool set.
+  // Capture only a phase hint, never text or authorization; consume it while
+  // resolving film-tool conditions, after the project binding is verified.
+  const offClaimed = ctx.on?.('agent/inbox/claimed', ({ agent, message, turn }) => {
+    if (!agent || ctx.agents?.get?.(agent.id) !== agent) return;
+    clearQuestionHint(agent);
+    if (message?.role !== 'user' || message?.source?.kind !== 'user') return;
+    let boundary;
+    try { boundary = ctx.agents.turnBoundaryOf(agent.session); } catch { return; }
+    if (boundary?.openTurnStartSeq == null || (boundary.lastStepStartSeq != null && boundary.lastStepStartSeq >= boundary.openTurnStartSeq)) return;
+    const blocks = Array.isArray(message.content) ? message.content.filter(block => block?.type === 'text' && typeof block.text === 'string') : [];
+    const previous = pendingAutoIntents.get(agent);
+    const count = previous?.turn === turn ? previous.count + 1 : 1;
+    pendingAutoIntents.set(agent, { turn, count, phase: count === 1 && blocks.length === 1 ? inferAutoFilmPhase(blocks[0].text) : undefined });
+  });
+  const offAgentDisposed = ctx.on?.('agent/disposed', ({ agent }) => { clearQuestionHint(agent); pendingAutoIntents.delete(agent); workModeContexts.delete(agent); });
+  for (const agent of ctx.agents?.list?.() ?? []) {
+    registerWorkModeContext(agent);
+    void restoreAgentBinding(agent);
+  }
 
   const offError = typeof ctx.on === 'function'
     ? ctx.on('api-session/error', (sessionId, message) => {
@@ -365,6 +442,49 @@ export function createDshNativeAgentService({
     }
     emitWorkMode(projectId, session);
     return updated;
+  }
+
+  function prepareAutoPhase(projectId, session, phase) {
+    const current = readWorkMode(projectId, session);
+    if (phase && current.mode === 'auto' && current.effective !== phase) {
+      applyWorkMode(projectId, session, { effective: phase, reason: '根据本轮明确需求准备工具' });
+    }
+  }
+
+  function prepareAutoWorkMode(projectId, session, promptText) {
+    prepareAutoPhase(projectId, session, inferAutoFilmPhase(promptText));
+  }
+
+  async function ensureAgentBinding(agent, signal) {
+    if (!agent || ctx.agents?.get?.(agent.id) !== agent || currentPreset(agent) !== agentPreset || signal?.aborted) return false;
+    if (!sessionProjects.has(agent.id)) await restoreAgentBinding(agent);
+    if (signal?.aborted || !isBoundProjectAgent(agent)) return false;
+    const bound = sessionById(agent.id);
+    if (!bound) return false;
+    const hint = pendingAutoIntents.get(agent);
+    if (hint) {
+      pendingAutoIntents.delete(agent);
+      let current;
+      try { current = ctx.agents.turnBoundaryOf(agent.session); } catch { /* do not guess */ }
+      if (hint.count === 1 && current?.lastTurn === hint.turn && current.openTurnStartSeq != null &&
+          (current.lastStepStartSeq == null || current.lastStepStartSeq < current.openTurnStartSeq)) {
+        prepareAutoPhase(bound.projectState.projectId, bound.session, hint.phase);
+        const mode = readWorkMode(bound.projectState.projectId, bound.session);
+        if (hint.phase === 'chat' && mode.mode === 'auto' && mode.effective === 'chat') {
+          const start = current.openTurnStartSeq;
+          clearQuestionHint(agent);
+          questionHints.set(agent, setSimpleQuestionHint(agent, () => {
+            if (!isBoundProjectAgent(agent)) return false;
+            const boundary = ctx.agents.turnBoundaryOf(agent.session);
+            const liveMode = readWorkMode(bound.projectState.projectId, bound.session);
+            return boundary.lastTurn === hint.turn && boundary.openTurnStartSeq === start &&
+              (boundary.lastStepStartSeq == null || boundary.lastStepStartSeq < start) &&
+              liveMode.mode === 'auto' && liveMode.effective === 'chat';
+          }));
+        }
+      }
+    }
+    return true;
   }
 
   function emitWorkMode(projectId, session) {    const modeState = readWorkMode(projectId, session);
@@ -1182,16 +1302,15 @@ export function createDshNativeAgentService({
   }
 
   return Object.freeze({
+    ensureAgentBinding,
     /** Check whether a live DSH Agent belongs to an active OpenFilm native session. */
     isProjectAgent(agent) {
-      const sid = agent?.session?.id;
-      return Boolean(typeof sid === 'string' && sessionProjects.has(sid));
+      return isBoundProjectAgent(agent);
     },
 
     /** Resolve the bound project `{ projectId, path }` for a live DSH Agent. */
     projectOfAgent(agent) {
-      const sid = agent?.session?.id;
-      return typeof sid === 'string' ? sessionProjects.get(sid) : undefined;
+      return isBoundProjectAgent(agent) ? sessionProjects.get(agent.session.id) : undefined;
     },
 
     /**
@@ -1212,6 +1331,7 @@ export function createDshNativeAgentService({
       store.setChildSession(projectId, conversation, { sessionId: childId, parentSessionId });
       session.sessionId = childId;
       session.child = { parentSessionId, mode: 'continuable' };
+      if (text(value.path)) sessionProjects.set(childId, { projectId, conversation: session.conversation, path: value.path });
       session.ready = undefined;
       return { sessionId: childId, parentSessionId };
     },
@@ -1268,6 +1388,10 @@ export function createDshNativeAgentService({
       if (promptText.trim()) content.push({ type: 'text', text: promptText });
       if (content.length === 0) throw failure('OFFICIAL_AGENT_INPUT', 'empty prompt');
 
+      // Only a narrowly recognized, explicit request can initialize Auto's
+      // phase before the first model step; manual modes always win. A phase is
+      // not export or batch authorization and does not change either gate.
+      prepareAutoWorkMode(projectId, session, promptText);
       ensureFollow(projectState, session);
       if (typeof beforeSend === 'function') {
         await beforeSend({ projectId, conversation: session.conversation, session }).catch(() => {});
@@ -1794,7 +1918,10 @@ export function createDshNativeAgentService({
       offError?.();
       offStatus?.();
       offAgentCreated?.();
+      offClaimed?.();
       offAgentDisposed?.();
+      for (const dispose of questionHints.values()) dispose();
+      questionHints.clear();
       for (const dispose of workModeContexts.values()) dispose?.();
       workModeContexts.clear();
       const pending = [];

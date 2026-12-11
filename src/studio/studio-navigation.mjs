@@ -16,6 +16,8 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
   const restored = historyRecord()[historyKey];
   let target = validTarget(restored) && restored.projectId === routeProject() ? restored : undefined;
   let shown = false;
+  let localWork = target?.localWork === true;
+  let nextWorkRequest = Math.max(Date.now(), target?.requestId ?? 0);
   win.__no996PendingSession = target;
   // Bootstrap runs before the Studio root renders. Never paint the native
   // project drawer in an undecided embedded frame while awaiting the Host.
@@ -25,7 +27,7 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
     win.dispatchEvent(new win.CustomEvent('no996-openfilm:select-session', { detail: win.__no996PendingSession }));
   }
   function result(status) {
-    if (!target || win.parent === win) return;
+    if (!target || localWork || win.parent === win) return;
     try { win.parent.postMessage({ type: 'no996-openfilm:navigation-result', version: 1, ...target, status }, targetOrigin); }
     catch { /* a replaced parent is no longer listening */ }
   }
@@ -37,11 +39,14 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
     try { win.history.replaceState(rest, ''); } catch { /* document may have left */ }
   }
   win.addEventListener('popstate', () => {
-    if (!target || routeProject() === target.projectId) return;
+    const record = historyRecord()[historyKey];
+    const fromHistory = record?.localWork === true && validTarget(record) && record.projectId === routeProject() ? record : undefined;
+    if (fromHistory ? same(target, fromHistory) : !target || routeProject() === target.projectId) return;
     if (!shown) result('cancelled');
-    target = undefined;
+    target = fromHistory;
+    localWork = Boolean(fromHistory);
     shown = false;
-    win.__no996PendingSession = undefined;
+    win.__no996PendingSession = target;
     publishSelection();
     reportProject(true);
   });
@@ -67,6 +72,27 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
   win.addEventListener('no996:workbench-summary', event => {
     const points = event.detail?.points;
     sendChrome('workbench-summary', { points: typeof points === 'number' && Number.isFinite(points) ? points : null });
+  });
+  // Same-document UI intent: the Host already resolved this work's project and conversation.
+  // It is not a privileged RPC or a parent navigation acknowledgement.
+  win.addEventListener('no996-openfilm:open-work', event => {
+    const next = { projectId: event.detail?.projectId, sessionId: event.detail?.conversation, requestId: ++nextWorkRequest, editor: 'cut', localWork: true };
+    if (!validTarget(next)) return;
+    const sameProject = routeProject() === next.projectId;
+    const record = { ...(sameProject ? historyRecord() : {}), [historyKey]: next };
+    try {
+      if (sameProject) win.history.replaceState(record, '');
+      else win.history.pushState(record, '', '/projects/' + next.projectId);
+    } catch { return; }
+    if (target && !shown && !localWork) result('cancelled');
+    target = next;
+    shown = false;
+    localWork = true;
+    win.__no996PendingSession = target;
+    event.preventDefault();
+    if (!sameProject) win.dispatchEvent(new win.PopStateEvent('popstate', { state: record }));
+    publishSelection();
+    reportProject(true);
   });
   win.addEventListener('message', event => {
     if (win.parent === win || event.source !== win.parent ||
@@ -106,13 +132,15 @@ export function installStudioNavigation({ win, parentOrigin, targetOrigin, deskt
     }
     if (data?.type !== 'no996-openfilm:navigate' || data.version !== 1 || typeof data.projectId !== 'string' || !projectPattern.test(data.projectId)) return;
     if (data.sessionId !== undefined && !validTarget(data)) return;
-    const { projectId, sessionId, requestId } = data;
-    const explicit = sessionId ? { projectId, sessionId, requestId } : undefined;
-    if (same(target, explicit) && routeProject() === projectId) {
+    if (data.editor !== undefined && (data.editor !== 'cut' || data.sessionId === undefined)) return;
+    const { projectId, sessionId, requestId, editor } = data;
+    const explicit = sessionId ? { projectId, sessionId, requestId, ...(editor ? { editor } : {}) } : undefined;
+    if (!localWork && same(target, explicit) && routeProject() === projectId) {
       if (shown) result('ready');
       return;
     }
     target = explicit;
+    localWork = false;
     shown = false;
     win.__no996PendingSession = target;
     if (routeProject() !== projectId) {

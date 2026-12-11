@@ -1,5 +1,5 @@
-// The environment route is the inspectable surface for "what can the film
-// agent load": preset, isolated skills, film tools, per-project chain.
+// The environment route reports preset configuration, bundled skill files,
+// film tool inventory and per-project chain, not the model's live catalog.
 // Read-only by construction: no model call, no file write, every probe
 // degrades to a named field.
 import assert from 'node:assert/strict';
@@ -44,7 +44,7 @@ const get = (projectId = '') => ({
   url: projectId ? `${PATH}?projectId=${projectId}` : PATH,
 });
 
-test('environment answers preset, isolated skills and film tools', async () => {
+test('environment labels the bundled inventory without claiming global isolation', async () => {
   const route = mount();
   const res = fakeRes();
   await route.handler(get(), res);
@@ -55,8 +55,22 @@ test('environment answers preset, isolated skills and film tools', async () => {
   assert.ok(Array.isArray(body.skills.isolated), 'skills always lists, even on error');
   assert.ok(body.skills.isolated.some(skill => skill.id === 'openfilm-motion'), 'the motion skill is visible');
   assert.ok(body.tools.some(tool => tool.name === 'no996_clip'), 'film tools are listed');
-  assert.equal(body.child.skills.includeDefaultRoots, false, 'the global catalog stays out');
+  assert.equal(body.child.skills.includeDefaultRoots, false, 'the filesystem provider excludes default roots');
+  assert.equal(body.child.skills.globalProviders, 'not-measured', 'other global providers are not claimed to be excluded');
+  assert.equal(body.skills.scope, 'bundled-directory');
+  assert.equal(body.skills.modelCatalog, 'not-measured');
+  assert.equal(body.child.prompt.module, 'src/native/openfilm-prompt.mjs');
   assert.equal(body.project, null, 'no projectId means global evidence only');
+});
+
+test('a missing skill directory does not expose its host path', async () => {
+  const route = mount({ skillsDir: '/nonexistent/private/location' });
+  const res = fakeRes();
+  await route.handler(get(), res);
+  const body = JSON.parse(res.body);
+  assert.equal(body.skills.root, 'skills/');
+  assert.equal(body.skills.error, 'skills-dir-missing');
+  assert.doesNotMatch(res.body, /private\/location/);
 });
 
 test('a named project adds its instruction chain', async () => {

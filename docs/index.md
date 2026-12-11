@@ -12,7 +12,7 @@ rot-if: 主入口或维护手册变化
 - **开发**：[协作约定](../AGENTS.md)、[架构](ARCHITECTURE.md)、[开发与测试](DEVELOPMENT.md)、[实时联调](playbooks/dev-live-guide.md)。
 - **维护**：[发布、更新与回滚](playbooks/publish.md)、[故障排查](playbooks/incident.md)、[OpenFilm 升级](playbooks/upstream-bump.md)、[拆包与兼容](topics/package-size-plan.md)。
 - **查阅**：[接口、模块与数据索引](reference/)、[架构决策](decisions/)、[品牌](BRAND.md)。
-- **待实施方案**：[视频创作台升级计划](topics/video-studio-upgrade-plan.md)、[项目打开、诊断日志与 F 盘选目录](topics/studio-opening-runtime-stability-plan.md)，供后续分批接手。
+- **待实施方案**：[制片 Agent V3：单预设、技能边界与 Auto](topics/production-agent-efficiency-plan.md)、[视频创作台升级计划](topics/video-studio-upgrade-plan.md)、[项目打开、诊断日志与 F 盘选目录](topics/studio-opening-runtime-stability-plan.md)，供后续分批接手。
 - **0.28 包体系与预设瘦身**：[四包体系、主包≤45MiB、预设按模式注入与工具裁剪](topics/0.28-package-and-preset-plan.md)。
 - **0.28 验收手册**：[任何人按清单逐条核对 0.27.2 → 0.28](playbooks/acceptance-0.28.md)。
 - **0.28 内核升级与包体系**：[0.5.5 内核、四包拆分、预设瘦身](topics/0.28-package-and-preset-plan.md)；0.27.5 手册已并入此计划并归档删除。

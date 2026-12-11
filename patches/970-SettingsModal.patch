@@ -1,13 +1,13 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
-index 367fabc..be70228 100644
+index 367fabc..7714fd3 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx
-@@ -6,50 +6,81 @@
+@@ -6,50 +6,79 @@
   * foot of the nav, links to OpenFilm's code and website.
   */
  import React from 'react';
 -import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
-+import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, ChevronLeft, Blocks, Scissors, Keyboard, Palette } from 'lucide-react';
++import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, ChevronLeft, Blocks, Scissors, Keyboard } from 'lucide-react';
 +import type { Plugin } from '@/lib/plugins';
 +import { PluginSettingsContent, usePluginSettingsPhrases } from './PluginSettings';
 +import { useHasKeys } from './PluginKeys';
@@ -33,7 +33,6 @@ index 367fabc..be70228 100644
 +import { WorkbenchAccountSummary } from '../WorkbenchAccount';
 +import { No996BrandSettings } from '../No996Brand';
 +import { ExtensionsSection } from './ExtensionsSection';
-+import { BrandSection } from './BrandSection';
 +import { StorageGroup, StorageEntry } from './StorageGroup';
  import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
  
@@ -42,7 +41,7 @@ index 367fabc..be70228 100644
   * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
   */
 -export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
-+export type SettingsSection = 'general' | 'editing' | 'editingKeys' | 'agents' | 'models' | 'extensions' | 'brand' | 'developer';
++export type SettingsSection = 'general' | 'editing' | 'editingKeys' | 'agents' | 'models' | 'extensions' | 'developer';
  type OwnSection = SettingsSection;
  
  /* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
@@ -51,7 +50,7 @@ index 367fabc..be70228 100644
 -const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
 -  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
 +const ownNav = (editing: boolean, keys: boolean): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-+  { group: 'settings', sections: ['general', ...(editing ? ['editing' as const] : []), ...(keys ? ['editingKeys' as const] : []), ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'extensions', 'brand'] },
++  { group: 'settings', sections: ['general', ...(editing ? ['editing' as const] : []), ...(keys ? ['editingKeys' as const] : []), ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'extensions'] },
    { group: 'help', sections: ['developer'] },
  ];
  
@@ -98,11 +97,10 @@ index 367fabc..be70228 100644
    agents: <Bot size={18} strokeWidth={1.75} />,
    models: <Boxes size={18} strokeWidth={1.75} />,
 +  extensions: <Blocks size={18} strokeWidth={1.75} />,
-+  brand: <Palette size={18} strokeWidth={1.75} />,
    developer: <SquareTerminal size={18} strokeWidth={1.75} />,
  };
  
-@@ -57,8 +88,12 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
+@@ -57,8 +86,11 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
      inside an app that offers them, lib/host.ts `notifications`) */
  const SECTION_WORDS: Record<OwnSection, string | string[]> = {
    general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
@@ -111,11 +109,10 @@ index 367fabc..be70228 100644
    agents: 'settings.agents',
    models: ['settings.models', 'settings.providers'],
 +  extensions: 'settings.sections.extensions',
-+  brand: 'settings.sections.brand',
    developer: ['settings.developer', 'settings.report'],
  };
  
-@@ -67,12 +102,16 @@ export interface SettingsModalProps {
+@@ -67,32 +99,37 @@ export interface SettingsModalProps {
    onClose: () => void;
    /** Where it opens (General when not given). */
    section?: SettingsSection;
@@ -132,10 +129,17 @@ index 367fabc..be70228 100644
 +  const hasEditingKeys = useHasKeys(editingPlugin?.id ?? '');
    const [section, setSectionNow] = React.useState<SettingsSection>('general');
    /* a page under General (Storage), opened from its row; any other section shown leaves it */
-   const [sub, setSubNow] = React.useState<'storage' | null>(null);
-@@ -85,14 +124,18 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+-  const [sub, setSubNow] = React.useState<'storage' | null>(null);
+-  /* under Storage, one of its areas' pages (its projects, the cache…) */
+-  const [area, setArea] = React.useState<StorageArea | null>(null);
+-  const setSub = (to: 'storage' | null) => { setSubNow(to); setArea(null); };
++  const [sub, setSub] = React.useState<'storage' | null>(null);
+   const setSection = (id: SettingsSection) => { setSectionNow(id); setSub(null); };
+   const [query, setQuery] = React.useState('');
+   const search = React.useRef<HTMLInputElement>(null);
  
-   React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSubNow(null); setArea(null); setQuery(''); } }, [open, opening]);
+-  React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSubNow(null); setArea(null); setQuery(''); } }, [open, opening]);
++  React.useEffect(() => { if (open) { setSectionNow(opening ?? 'general'); setSub(null); setQuery(''); } }, [open, opening]);
  
 -  const nameOf = (id: SettingsSection) => t(`settings.sections.${id}`);
 +  const nameOf = (id: SettingsSection) => id === 'editing' ? (language === 'zh-CN' ? '剪辑' : 'Editing')
@@ -157,7 +161,7 @@ index 367fabc..be70228 100644
      .filter((group) => group.sections.length > 0);
    const found = nav.flatMap((group) => group.sections);
    const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
-@@ -115,11 +158,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
+@@ -115,50 +152,103 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
              </LargeDialogGroup>
            ))}
            {found.length === 0 ? <p className="px-2.5 pt-4 text-[14px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
@@ -170,20 +174,32 @@ index 367fabc..be70228 100644
          </>
        )}>
        {/* one column in the middle of whatever room the window gives */}
-@@ -135,30 +174,92 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
-             {area ? t(`settings.storage.area.${area}`) : t('settings.storage.group')}
+-      <LargeDialogPage pageKey={`${showing ?? 'none'}${showing === 'general' && sub ? `/${sub}${area ? `/${area}` : ''}` : ''}`} titleId="settings-title"
++      <LargeDialogPage pageKey={`${showing ?? 'none'}${showing === 'general' && sub ? `/${sub}` : ''}`} titleId="settings-title"
+         title={showing === 'general' && sub ? (
+-          /* a page under General: the way back (to Storage from one of its areas, else to General), then the pages above it, then its own name */
+-          <span className="flex min-w-0 items-center gap-1.5">
+-            <button type="button" onClick={() => (area ? setArea(null) : setSub(null))} data-settings-back=""
++          /* a page under General: the way back to it, then its own name */
++          <span className="flex items-center gap-1.5">
++            <button type="button" onClick={() => setSub(null)} data-settings-back=""
+               className="-ml-2 flex items-center gap-0.5 rounded-[8px] px-2 py-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+-              <ChevronLeft size={20} aria-hidden />{t(area ? 'settings.storage.group' : 'settings.sections.general')}
++              <ChevronLeft size={20} aria-hidden />{t('settings.sections.general')}
+             </button>
+             <span className="text-[var(--text-faint)]">/</span>
+-            {area ? t(`settings.storage.area.${area}`) : t('settings.storage.group')}
++            {t('settings.storage.group')}
            </span>
          ) : showing ? nameOf(showing) : undefined}>
-+        {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
-         {showing === 'general' && (sub === 'storage'
-           ? (area ? <StorageAreaPage area={area} /> : <StorageGroup titled={false} onArea={setArea} />)
-           : <GeneralSection onStorage={() => setSub('storage')} />)}
+-        {showing === 'general' && (sub === 'storage'
+-          ? (area ? <StorageAreaPage area={area} /> : <StorageGroup titled={false} onArea={setArea} />)
+-          : <GeneralSection onStorage={() => setSub('storage')} />)}
++        {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} onClose={onClose} />)}
          {showing === 'agents' && <AgentsSection />}
          {showing === 'models' && <ModelsSection />}
 -        {showing === 'developer' && <DeveloperSection />}
 +        {showing === 'extensions' && <ExtensionsSection />}
-+        {/* no996: 品牌与 Logo 放在上游设置页，只改本机覆盖 */}
-+        {showing === 'brand' && <BrandSection />}
 +        {showing === 'editing' && editingPlugin && <PluginSettingsContent plugin={editingPlugin} section="general" />}
 +        {showing === 'editingKeys' && editingPlugin && <PluginSettingsContent plugin={editingPlugin} section="keys" />}
 +        {showing === 'developer' && <><DeveloperSection />{editingPlugin && <PluginSettingsContent plugin={editingPlugin} section="developer" />}</>}
@@ -268,7 +284,7 @@ index 367fabc..be70228 100644
              <SettingsSegmented<ThemeMode>
                label={t('settings.appearance.theme')}
                value={mode}
-@@ -188,13 +289,31 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
+@@ -188,38 +278,34 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
            )}
          />
        </SettingsGroup>
@@ -294,14 +310,39 @@ index 367fabc..be70228 100644
        <SettingsGroup title={t('settings.storage.group')}>
          <StorageEntry onOpen={onStorage} />
        </SettingsGroup>
-       {studioHost?.tray ? <WindowGroup /> : null}
+-      {studioHost?.tray ? <WindowGroup /> : null}
        {studioHost?.notifications ? <NotificationsGroup /> : null}
 -      {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
 +      <EmbeddedAboutGroup />
      </SettingsPage>
    );
  }
-@@ -243,148 +362,25 @@ function NotificationsGroup() {
+ 
+-/** In the app on Windows: whether × puts the window at the taskbar's right end (src/tray.mjs), on until turned off. */
+-function WindowGroup() {
+-  const t = useT();
+-  const tray = studioHost?.tray;
+-  const [on, setOn] = React.useState<boolean | null>(null);
+-  React.useEffect(() => {
+-    if (!tray) return undefined;
+-    void tray.get().then(setOn);
+-    return tray.onChange(setOn);
+-  }, [tray]);
+-  return (
+-    <SettingsGroup title={t('settings.window.group')}>
+-      <SettingsItem
+-        title={t('settings.window.tray')}
+-        description={t('settings.window.trayHint')}
+-        control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.window.tray')} onChange={(next) => { setOn(next); void tray?.set(next); }} />}
+-      />
+-    </SettingsGroup>
+-  );
+-}
+-
+ /** In the app: the system's notification of a chat's turn done, stopped or waiting, while its window is not in front. */
+ function NotificationsGroup() {
+   const t = useT();
+@@ -243,148 +329,25 @@ function NotificationsGroup() {
  }
  
  /**
@@ -457,7 +498,7 @@ index 367fabc..be70228 100644
  
  /**
   * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
-@@ -394,6 +390,7 @@ function AppAboutGroup() {
+@@ -394,6 +357,7 @@ function AppAboutGroup() {
  function DeveloperSection() {
    const t = useT();
    const developer = studioHost?.developer;
@@ -465,7 +506,7 @@ index 367fabc..be70228 100644
    const [prefs, setPrefs] = React.useState<HostDeveloper | null>(null);
    React.useEffect(() => {
      if (!developer) return undefined;
-@@ -407,6 +404,9 @@ function DeveloperSection() {
+@@ -407,6 +371,9 @@ function DeveloperSection() {
    return (
      <SettingsPage note={t('settings.developer.intro')}>
        <DiagnosticsGroup />

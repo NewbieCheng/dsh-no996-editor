@@ -5,7 +5,7 @@ import { createBatchTool } from '../src/tools/batch-tool.mjs';
 const agent = { sessionId: 'lead' };
 const project = { projectId: 'proj123', sessionId: 'session-1', conversation: 'conv-1' };
 
-function tool({ ok = true, startBatch } = {}) {
+function tool({ ok = true, startBatch, confirmStart } = {}) {
   const calls = [];
   const service = async () => ({
     describe: () => (ok ? { ok: true } : { ok: false, code: 'SUBAGENT_PROVIDER_MISSING', reason: '这台 DSH 没有可用的本地子智能体，批量制片不可用；单条剪辑不受影响' }),
@@ -22,6 +22,7 @@ function tool({ ok = true, startBatch } = {}) {
       projectOf: who => (who === agent ? project : undefined),
       service,
       newBatchId: () => 'batch-fixed1',
+      confirmStart,
     }),
   };
 }
@@ -64,10 +65,24 @@ test('starting hands the Host ids, instructions and a policy — never a path', 
   assert.equal(input.sourceSessionId, 'session-1');
   assert.equal(input.deliveryPolicy, 'reviewFirst');
   assert.equal(input.parent, agent, 'the child is created under the conversation that asked');
-  assert.deepEqual(Object.keys(input).sort(), ['batchId', 'deliveryPolicy', 'parent', 'projectId', 'sourceSessionId', 'works']);
+  assert.deepEqual(Object.keys(input).sort(), ['batchId', 'deliveryPolicy', 'parent', 'projectId', 'sourceConversation', 'sourceSessionId', 'works']);
   assert.match(started.text, /已开始这一批/);
   assert.match(started.text, /影片 A：制作中/);
   assert.match(started.text, /先给你看草稿/);
+});
+
+test('a declined live batch does not dispatch or change the project', async () => {
+  let allow = false;
+  let choices = 0;
+  const { spec, calls } = tool({ confirmStart: async () => { choices++; return allow; } });
+  const works = [{ title: 'A' }];
+  await spec.execute({ action: 'plan', works }, exec);
+  assert.equal(choices, 0);
+  assert.match((await spec.execute({ action: 'start', works }, exec)).text, /未获得本批制作确认/);
+  assert.equal(calls.length, 0);
+  allow = true;
+  await spec.execute({ action: 'start', works }, exec);
+  assert.equal(calls.length, 1);
 });
 
 test('the default policy is the short automatic flow', async () => {

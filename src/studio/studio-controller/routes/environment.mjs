@@ -1,11 +1,6 @@
-// The environment route: one read-only JSON answer to "what does the film
-// agent actually see?" — preset activation, the ACP child's skill gate, the
-// film tools, and (with ?projectId=) that project's instruction chain.
-//
-// Deliberately evidence, not guesses: no model is called, nothing is written,
-// and every probe degrades to a named field instead of failing the route.
-// The bundle detail page (`plugins.detail.section`) renders this; per-turn
-// evidence stays on /diagnose.
+// Read-only inventory of the preset configuration and bundled film capabilities.
+// This is not a model-step snapshot: Host-wide tools and skills may also be
+// visible. Per-turn evidence must come from the actual request.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PERSONA, ROOT_MARKERS } from '../../../native/openfilm-persona.mjs';
@@ -31,7 +26,7 @@ function skillMeta(dir, file) {
  * @param {object} deps.ctx - Host context (connection admission + agentPresets roster)
  * @param {Function} deps.register - webServer route register
  * @param {Function} deps.track - disposer tracker
- * @param {string} deps.skillsDir - this package's skills/ directory (the isolated root)
+ * @param {string} deps.skillsDir - this package's bundled skills/ directory
  * @param {() => Array<{name?: string, description?: string}>} [deps.filmTools] - film tool catalog
  * @param {(path: string) => object} [deps.instructions] - per-project chain (same fn as diagnose)
  * @param {(projectId: string) => Promise<string|null>} [deps.projectPathOf] - project dir lookup
@@ -73,12 +68,11 @@ export function createEnvironmentRoute({
           ? { id: 'openfilm-video-editing', ok: !found.error && !found.failure, detail: String(found.error ?? found.failure ?? 'ok').slice(0, 200) }
           : { id: 'openfilm-video-editing', ok: false, detail: 'not registered' };
       } catch (error) { preset = { id: 'openfilm-video-editing', ok: false, detail: String(error?.message || error).slice(0, 200) }; }
-      // The film child's skill gate: this package's skills/ only. The ~50-entry
-      // global catalog (agentsHome) and the DSH-home roots never enter a film turn;
-      // <project>/.agents/skills and <project>/.dsh/skills stay as the escape hatch.
+      // Only enumerate this package's directory. The legacy `isolated` key is
+      // retained for clients; it does not describe the Host's merged catalog.
       const skills = (() => {
         try {
-          if (typeof skillsDir !== 'string' || !skillsDir || !existsSync(skillsDir)) return { root: skillsDir ?? '', isolated: [], error: 'skills-dir-missing' };
+          if (typeof skillsDir !== 'string' || !skillsDir || !existsSync(skillsDir)) return { root: 'skills/', isolated: [], error: 'skills-dir-missing' };
           const folders = readdirSync(skillsDir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
           return { root: 'skills/', isolated: folders.map(folder => skillMeta(skillsDir, folder)), error: null };
         } catch (error) { return { root: 'skills/', isolated: [], error: String(error?.code ?? error?.message ?? error).slice(0, 80) }; }
@@ -136,15 +130,14 @@ export function createEnvironmentRoute({
         web,
         ...(workbenchAuth ? { workbenchAuth } : {}),
         ...(walletView ? { wallet: walletView } : {}),
-        // What the ACP child boots with: identity, instruction boundary, skill gate,
-        // and the preset's prompt module reused verbatim (never a copy).
+        // Preset configuration, not proof of the model's merged catalog.
         child: {
           persona: { bytes: Buffer.byteLength(PERSONA, 'utf8'), limit: 400, ok: Buffer.byteLength(PERSONA, 'utf8') <= 400 },
           instructions: { projectRootMarkers: ROOT_MARKERS, maxBytes: 65536 },
-          skills: { includeDefaultRoots: false, customSkillDirs: ['<plugin>/skills'], extraSkillDirs: ['<project>/.agents/skills', '<project>/.dsh/skills'] },
-          prompt: { module: 'src/acp/openfilm-prompt.mjs', mountedAs: 'openfilm-video-prompt' },
+          skills: { includeDefaultRoots: false, customSkillDirs: ['<plugin>/skills'], extraSkillDirs: ['<project>/.agents/skills', '<project>/.dsh/skills'], globalProviders: 'not-measured' },
+          prompt: { module: 'src/native/openfilm-prompt.mjs', mountedAs: 'openfilm-video-prompt' },
         },
-        skills,
+        skills: { ...skills, scope: 'bundled-directory', modelCatalog: 'not-measured' },
         tools,
         project,
       });

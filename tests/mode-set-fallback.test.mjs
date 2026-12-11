@@ -20,15 +20,15 @@ function rpcWith(agent, workMode) {
 
 test('without an agent, the fallback store still takes a mode change', async () => {
   const calls = [];
+  let state = { mode: 'chat', effective: 'chat' };
   const rpc = rpcWith(null, {
-    get: async () => ({ mode: 'chat' }),
-    set: async (projectId, conversation, patch) => { calls.push([projectId, conversation, patch]); return { mode: patch.mode, effective: patch.mode }; },
+    get: async () => state,
+    set: async (projectId, conversation, patch) => { calls.push([projectId, conversation, patch]); return (state = { ...patch, effective: 'chat' }); },
   });
-  const result = await rpc('agent:mode-set', { projectId: 'pj123456', conversation: 'c1', mode: 'produce' });
-  assert.deepEqual(calls, [['pj123456', 'c1', { mode: 'produce' }]]);
-  assert.equal(result.mode, 'produce');
-  const read = await rpc('agent:mode', { projectId: 'pj123456', conversation: 'c1' });
-  assert.equal(read.mode, 'chat');
+  const result = await rpc('agent:mode-set', { projectId: 'pj123456', conversation: 'c1', mode: 'batch' });
+  assert.deepEqual(calls, [['pj123456', 'c1', { mode: 'batch' }]]);
+  assert.deepEqual(result, { mode: 'batch', effective: 'chat' });
+  assert.deepEqual(await rpc('agent:mode', { projectId: 'pj123456', conversation: 'c1' }), result);
 });
 
 test('a live agent is still preferred over the fallback', async () => {
@@ -41,7 +41,8 @@ test('a live agent is still preferred over the fallback', async () => {
 
 test('an unknown mode is refused rather than guessed', async () => {
   const rpc = rpcWith(null, { set: async () => ({ mode: 'chat' }), get: async () => ({}) });
-  await assert.rejects(() => rpc('agent:mode-set', { projectId: 'pj123456', mode: 'turbo' }), /OFFICIAL_CHAT_UNAVAILABLE|unavailable/);
+  await assert.rejects(() => rpc('agent:mode-set', { projectId: 'pj123456', mode: 'turbo' }), { code: 'OFFICIAL_AGENT_INPUT' });
+  await assert.rejects(() => rpc('agent:mode-set', { projectId: 'pj123456', effective: 'batch' }), { code: 'OFFICIAL_AGENT_INPUT' });
 });
 
 test('with neither an agent nor a fallback, the failure names the surface', async () => {

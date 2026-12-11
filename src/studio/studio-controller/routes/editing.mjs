@@ -18,6 +18,7 @@ export function createEditingRoutes({
   register,
   track,
   acpSessions,
+  resolveBatchChild,
   archive,
   archiveBatch,
   editingPrefs,
@@ -134,10 +135,16 @@ export function createEditingRoutes({
       }
       if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       const body = await readJsonBody(req, 512);
-      if (Object.keys(body).length !== 1 || typeof body.sessionId !== 'string' || !NATIVE_EDITING_SESSION_ID.test(body.sessionId)) {
+      if (Object.keys(body).some(key => !['sessionId', 'open'].includes(key)) ||
+          (body.open !== undefined && body.open !== true) || typeof body.sessionId !== 'string' || !NATIVE_EDITING_SESSION_ID.test(body.sessionId)) {
         res.writeHead(400).end('BAD_SESSION'); return;
       }
       try {
+        const batchTarget = await resolveBatchChild?.(body.sessionId, { open: body.open === true });
+        if (batchTarget) {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ target: batchTarget }));
+          return;
+        }
         const result = await resolveEditingSessionTarget({
           bindings: () => acpSessions.all(),
           loadChat: async projectId => (await officialStore()).listSessions(projectId),

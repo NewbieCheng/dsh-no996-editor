@@ -36,8 +36,8 @@ test('the key and the query travel, and JSON comes back parsed', async () => {
   assert.equal(calls[0].init.redirect, 'error');
 });
 
-test('0.5.2 sends film mutations and export status to the film plugin only', async () => {
-  const { http, calls } = client(() => respond({ ok: true }), { studio: async () => ({ origin, key: 'secret-key', version: '0.5.2' }) });
+for (const version of ['0.5.2', '0.5.5']) test(`${version} sends film mutations and export status to the film plugin only`, async () => {
+  const { http, calls } = client(() => respond({ ok: true }), { studio: async () => ({ origin, key: 'secret-key', version }) });
   await http.post('/api/projects/film123/edit', { body: { ops: [] } });
   await http.get('/api/projects/film123/exports', { query: { view: 'queue' } });
   await http.del('/api/projects/film123/exports/job');
@@ -48,6 +48,27 @@ test('0.5.2 sends film mutations and export status to the film plugin only', asy
     ['DELETE', '/api/plugins/film/projects/film123/exports/job', ''],
     ['GET', '/api/projects/film123/media', ''],
   ]);
+});
+
+test('film route mismatch is reported without retrying the mutation', async () => {
+  const { http, calls } = client(() => respond({ text: 'no such API' }, { status: 404 }), {
+    studio: async () => ({ origin, key: 'secret-key', version: '0.5.5' }),
+  });
+  await assert.rejects(http.post('/api/projects/film123/edit', { body: { ops: [] } }), { code: 'STUDIO_ROUTE_MISMATCH' });
+  assert.equal(calls.length, 1);
+});
+
+test('project-not-found remains a normal upstream error', async () => {
+  const { http } = client(() => respond({ text: 'project not found' }, { status: 404 }), {
+    studio: async () => ({ origin, key: 'secret-key', version: '0.5.5' }),
+  });
+  await assert.rejects(http.get('/api/projects/film123/exports'), { code: 'STUDIO_FAILED' });
+});
+
+test('unsupported film contract is refused before sending', async () => {
+  const { http, calls } = client(() => respond({}), { studio: async () => ({ origin, key: 'secret-key', version: '0.6.0' }) });
+  await assert.rejects(http.post('/api/projects/film123/edit'), { code: 'STUDIO_ROUTE_MISMATCH' });
+  assert.equal(calls.length, 0);
 });
 
 test('a POST carries a JSON body only when there is one', async () => {

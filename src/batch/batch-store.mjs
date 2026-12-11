@@ -98,6 +98,20 @@ export async function openBatchStore({ storageDomain, z } = {}) {
       return rows.sort((a, b) => b.createdAt - a.createdAt).slice(0, Math.max(1, limit));
     },
 
+    /** Resolve an exact child among this plugin's batch records, never by name. */
+    findByChild(childId) {
+      let match;
+      for (const [batchId, record] of table.entries()) {
+        const doc = decode(record, batchId);
+        for (const work of doc?.works ?? []) {
+          if (work.childId !== childId || !work.workProjectId || !work.conversation) continue;
+          if (match) return undefined;
+          match = { batchId, workId: work.workId, projectId: work.workProjectId, conversationId: work.conversation };
+        }
+      }
+      return match;
+    },
+
     /** Write a new batch. An existing id is refused: ids are never reused. */
     create(doc) {
       const batchId = doc?.batchId;

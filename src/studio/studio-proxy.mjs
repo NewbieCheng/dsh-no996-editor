@@ -380,8 +380,8 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
       // fullscreen that fell back to an in-place zoom) are recorded for diagnosis
       // and stay out of the person's way.
       'globalThis.__no996DiagWarn=function(m,meta){try{var entry={id:"ui-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,6),ts:new Date().toISOString(),level:"info",layer:(meta&&meta.layer)||"ui",traceId:(meta&&meta.traceId)||"",code:(meta&&meta.code)||"UI_NOTE",channel:(meta&&meta.channel)||"",httpStatus:null,projectId:"",conversation:"",sessionDigest:"",location:(meta&&meta.location)||"",summary:String(m),detail:(meta&&meta.detail)||null};pushBuf(entry);reportToHost(entry);}catch(e){}};' +
-      'var __no996Last={what:"page-load",at:Date.now()};addEventListener("click",function(e){try{var t=e.target;var el=t&&t.closest?t.closest("button,[role=button],[data-mode-option],[data-workbench],a"):null;var label=el?((el.getAttribute("data-mode-option")||el.getAttribute("data-workbench")||el.getAttribute("aria-label")||el.textContent||"")+"").trim().slice(0,40):"";if(label)__no996Last={what:"click:"+label,at:Date.now()};}catch(x){}},true);' +
-      'addEventListener("load",function(){try{var src="self.onmessage=function(){self.postMessage(1)};";var main=function(){try{var w=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));var last=Date.now(),told=0;w.onmessage=function(){last=Date.now()};setInterval(function(){if(Date.now()-last<6000)return;if(Date.now()-told<30000)return;told=Date.now();show("[FROZEN] 主线程 6s 无响应（最后动作："+(__no996Last&&__no996Last.what||"?")+"）",{layer:"ui",code:"UI_FROZEN",quiet:true,detail:{route:(location.hash||location.pathname||"")+"",since:new Date(last).toISOString(),lastAction:(__no996Last&&__no996Last.what)||"?"}});},2000);w.postMessage(1);}catch(e){}};main();}catch(e){}});' +
+      // Report measured long tasks instead of an unanswered one-shot Worker heartbeat.
+
       'addEventListener("load",function(){try{var t=(window.PerformanceObserver&&PerformanceObserver.supportedEntryTypes)||[];if(t.indexOf("longtask")<0)return;var shown=0;new PerformanceObserver(function(list){list.getEntries().forEach(function(en){if(en.duration<1500||shown>5)return;shown++;show("[LONG] "+Math.round(en.duration)+"ms",{layer:"ui",code:"UI_LONG_TASK",quiet:true,detail:{duration:Math.round(en.duration),route:(location.hash||location.pathname||"")}});});}).observe({entryTypes:["longtask"]});}catch(e){}});' +
       'addEventListener("error",function(e){var tag=e.target?.tagName;if(tag){if(/^(SCRIPT|LINK|IMG|VIDEO|AUDIO|SOURCE)$/.test(tag))show("资源未加载",{code:"RESOURCE_LOAD_FAILED",quiet:true,detail:{resourceType:tag}});return;}var m=e.message||"unknown";if(/ResizeObserver loop/.test(m))return;var loc=(e.filename||"")+":"+(e.lineno||0)+":"+(e.colno||0);show("[JS] "+m+" @ "+loc,{layer:"ui",code:"JS_ERROR",location:loc,detail:{message:m,stack:e.error&&e.error.stack?String(e.error.stack).slice(0,1200):""}});},true);' +
       'addEventListener("unhandledrejection",function(e){var r=e.reason;if(r?.name==="AbortError")return;var m=(r&&r.message)||String(r);var s=(r&&r.stack)||"";var at=String(s).split("\\n").filter(function(l){return l.indexOf("at ")>=0}).slice(0,4).join(" | ");show("[Promise] "+m+(at?"\\n"+at:""),{layer:"ui",code:"UNHANDLED_REJECTION",location:at.slice(0,180),detail:{message:m,stack:String(s).slice(0,1200)}});});' +
@@ -1073,6 +1073,8 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
         const coverConflict = channel === 'cover:authorize-draft' && ['OFFICIAL_CHAT_COVER_CONTEXT_CHANGED', 'OFFICIAL_CHAT_COVER_SESSION_UNAVAILABLE'].includes(code);
         const motionInput = (channel === 'runtime:character-create' || channel === 'template:local-import-motion' || channel === 'template:market-install') && code.startsWith('MOTION_');
         const status = code === 'OFFICIAL_AGENT_BUSY' || code === 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' || coverConflict ? 409
+          : channel === 'agent:mode-set' && code === 'OFFICIAL_AGENT_INPUT' ? 400
+          : channel === 'agent:mode-set' && code === 'OFFICIAL_CHAT_ARCHIVED' ? 409
           : motionInput && code === 'MOTION_PACKAGE_TOO_LARGE' ? 413 : motionInput || recipeValidation ? 422 : 503;
         say.warn('official-rpc-failed', { channel, code });
         recordDiag?.error({
@@ -1397,12 +1399,14 @@ async function serveBrand(req, res) {
    * 只放行这一组固定前缀，且必须通过编辑器会话校验（与 official-rpc 同一道闸），
    * 不新增信任边界——代理本来就已经认证了这个浏览器。
    */
-  async function servePluginApi(req, res) {
+  function pluginApiHandler(req) {
     const path = (req.url || '').split('?')[0];
-    if (!path.startsWith('/api/no996-openfilm/')) return false;
+    if (!path.startsWith('/api/no996-openfilm/')) return undefined;
     const table = typeof pluginApi === 'function' ? pluginApi() : pluginApi;
-    const handler = table?.[path];
-    if (typeof handler !== 'function') return false;
+    return table && Object.hasOwn(table, path) && typeof table[path] === 'function' ? table[path] : undefined;
+  }
+
+  async function servePluginApi(req, res, handler) {
     if (!permitted(req, false) || !authenticated(req) || !isSameFetchSite(req)) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('PLUGIN_ROUTE_DENIED');
       return true;
@@ -1413,13 +1417,18 @@ async function serveBrand(req, res) {
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
       if (!res.writableEnded) res.end(JSON.stringify({ code: 'PLUGIN_ROUTE_FAILED', message: String(error?.message ?? error).slice(0, 200) }));
     }
-    return true;
   }
 
   const editor = createServer((req, res) => {
-    void servePluginApi(req, res)
-      .then(answered => answered ? undefined : serveBrand(req, res))
-      .catch(() => { try { res.writeHead(500).end(); } catch { /* already sent */ } });
+    const pluginHandler = pluginApiHandler(req);
+    if (pluginHandler) {
+      void servePluginApi(req, res, pluginHandler);
+      return;
+    }
+    if ((req.url || '').split('?')[0] === '/api/no996-openfilm/brand' && req.method === 'POST') {
+      void serveBrand(req, res).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      return;
+    }
     // A project folder is often also a DSH workspace (the project's own
     // conversation). Its watcher keeps Windows from moving the folder to the
     // Recycle Bin, so stop that conversation before Studio tries. Only an

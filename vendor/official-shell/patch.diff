@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 001a31f..d1739cc 100644
+index 001a31f..8611697 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,22 +8,23 @@
@@ -477,7 +477,7 @@ index 001a31f..d1739cc 100644
 +
 +  const openModelSettings = () => {
 +    try { sessionStorage.setItem('openfilm.settings.card', 'local'); } catch { /* ignore */ }
-+    desktopBridge()?.openSettings?.('models');
++    desktopBridge()?.openSettings?.('providers');
 +  };
    const stopping = (active || resumeWaiting) && !followUpFilled;
    /** skills named with the Skills button or `/` (each pill turns into the skill's name, its SKILL.md after the message) */
@@ -633,7 +633,7 @@ index 001a31f..d1739cc 100644
    }), [pickSkill]);
    /* a skill added from the examples (AddSkillDialog, at the chat's root), or turned on or off in them: the list read
       again, and the agents' sessions take it up; "make one with the agent" there: its message put in the composer */
-@@ -590,6 +901,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -590,6 +901,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      window.addEventListener(MAKE_SKILL, make);
      return () => { window.removeEventListener(SKILLS_CHANGED, changed); window.removeEventListener(MAKE_SKILL, make); };
    }, [reloadSkills, skillListing, t]);
@@ -642,15 +642,17 @@ index 001a31f..d1739cc 100644
 +     路径与作用域由 Host 在发送时解析。 */
 +  const [no996Works, setNo996Works] = React.useState<Array<{ batchId: string; workId: string; title: string; state: string }>>([]);
 +  React.useEffect(() => {
-+    let live = true;
++    const request = new AbortController();
++    setNo996Works([]);
++    if (!project.id || editingHost.openfilmHost?.name !== 'DSH') return;
 +    void (async () => {
 +      try {
 +        const response = await fetch('/api/no996-openfilm/batch', {
-+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list' }),
++          method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'list', projectId: project.id, ...(sessionId ? { conversation: sessionId } : {}) }),
 +        });
 +        if (!response.ok) return;
 +        const value = await response.json();
-+        if (!live) return;
++        if (request.signal.aborted) return;
 +        const works = (Array.isArray(value?.batches) ? value.batches : []).flatMap((batch: { batchId?: string; works?: Array<{ workId?: string; title?: string; state?: string }> }) =>
 +          (Array.isArray(batch?.works) ? batch.works : []).map((work) => ({
 +            batchId: String(batch?.batchId ?? ''), workId: String(work?.workId ?? ''), title: String(work?.title ?? '作品'), state: String(work?.state ?? ''),
@@ -658,13 +660,13 @@ index 001a31f..d1739cc 100644
 +        setNo996Works(works.slice(0, 20));
 +      } catch { /* 没有批次时菜单里就是空的，不报错 */ }
 +    })();
-+    return () => { live = false; };
-+  }, []);
++    return () => request.abort();
++  }, [project.id, sessionId]);
 +
    const mentionProviders = React.useMemo<MentionProvider[]>(() => {
      const picked = selection?.refs ?? [];
      const range = selection ? selectionRange(selection) : null;
-@@ -625,30 +960,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -625,30 +962,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            select: () => takeStudioRefs(picked),
          }],
        },
@@ -695,7 +697,7 @@ index 001a31f..d1739cc 100644
        {
          id: 'asset',
          groupLabel: t('mention.groupAssets'),
-@@ -661,60 +972,57 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -661,60 +974,56 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            };
          }),
        },
@@ -709,7 +711,6 @@ index 001a31f..d1739cc 100644
 +            kind: 'thing',
 +            label: work.title,
 +            detail: work.state,
-+            keywords: [work.title, work.workId],
 +            target: { id: work.workId, label: work.title, facts: `批量制片作品：${work.title}（${work.state}）`, workId: work.workId, batchId: work.batchId },
 +          };
 +          return {
@@ -782,7 +783,7 @@ index 001a31f..d1739cc 100644
  
    /* A reference from Studio or the conversation becomes a pill where the cursor is. */
    const insertReference = React.useCallback((pill: PromptReference) => {
-@@ -748,11 +1056,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -748,11 +1057,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -812,7 +813,7 @@ index 001a31f..d1739cc 100644
      });
    }), [takeStudioRefs]);
  
-@@ -801,10 +1123,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -801,10 +1124,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        else if (file.previewUrl) setOpenedFile({ name: file.name, kind: file.kind, url: file.previewUrl, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
        return;
      }
@@ -823,7 +824,7 @@ index 001a31f..d1739cc 100644
      const ref = refFromPill(pill);
      if (ref) app.showInStudio(ref);
    }, [attachmentOf]);
-@@ -905,10 +1223,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -905,10 +1224,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
      } = {},
    ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; markSent: () => void } {
@@ -835,7 +836,7 @@ index 001a31f..d1739cc 100644
      const stopped = previous.map((entry) => waitForRunningLocalTurn(entry.id));
      for (const entry of previous) {
        if (resumeRequests.current.delete(entry.id)) renderResume();
-@@ -972,7 +1287,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -972,7 +1288,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
         what it changed in them is kept with it and shown under its reply. The turn settles first: comparing the files
         is not worth keeping the person waiting for */
      const ready = Promise.all([...stopped, fileComparisons.current.get(id)])
@@ -844,7 +845,7 @@ index 001a31f..d1739cc 100644
      /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
         interrupted, what it did so far shown and the next message going on from there */
      let keeping: ReturnType<typeof setTimeout> | null = null;
-@@ -1045,7 +1360,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1045,7 +1361,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            images,
            turn,
            options: prefs,
@@ -853,7 +854,7 @@ index 001a31f..d1739cc 100644
            onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
            /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
            onStarted: said,
-@@ -1094,25 +1409,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1094,25 +1410,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      notesOfUndo.undone(sessionId, entry.agent ?? agent);
      const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
      const kept = done.kept ?? [];
@@ -881,7 +882,7 @@ index 001a31f..d1739cc 100644
      const studio = new Map<string, Reference>();
      const files: PromptReference[] = [];
      const named: PromptReference[] = [];
-@@ -1131,6 +1429,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1131,6 +1430,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    };
    const undoNow = React.useRef(undoTurn);
    undoNow.current = undoTurn;
@@ -906,7 +907,7 @@ index 001a31f..d1739cc 100644
    /* the last turn's Undo, for the conversation shown and none running: asked on the composer first */
    const [undoAsk, setUndoAsk] = React.useState<ProjectVersion | null>(null);
    const onUndo = React.useMemo(() => (
-@@ -1146,28 +1462,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1146,28 +1463,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
      const soFar = (text: string) => (session?.forkedFrom && !agentSession
        ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
@@ -947,7 +948,7 @@ index 001a31f..d1739cc 100644
          said: kept.said,
        })));
      if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
-@@ -1175,6 +1486,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1175,6 +1487,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    }
  
    function submitFollowUp(): void {
@@ -955,7 +956,7 @@ index 001a31f..d1739cc 100644
      if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1195,15 +1507,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1195,15 +1508,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      }).trim();
      if (!instruction) return;
  
@@ -971,7 +972,7 @@ index 001a31f..d1739cc 100644
      };
      setFollowUpError(null);
      if (assetsOverlay) app.setAssetsOpen(false);
-@@ -1216,59 +1525,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1216,59 +1526,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      setSkillRefs([]);
      const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
      const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
@@ -1031,7 +1032,7 @@ index 001a31f..d1739cc 100644
    const runningHere = React.useMemo(() => allRunning.filter((r) => r.projectId === projectKey), [allRunning, projectKey]);
    const running = React.useMemo(() => new Set(runningHere.map((r) => r.sessionId)), [runningHere]);
    /* those waiting on the person's answer (a question, a permission): the sidebar's light says so */
-@@ -1280,8 +1540,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1280,8 +1541,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      && !followUpFilled);
    const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
      || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
@@ -1046,7 +1047,7 @@ index 001a31f..d1739cc 100644
    const continueTask = () => {
      if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
      const restart = () => {
-@@ -1327,38 +1592,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1327,38 +1593,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      composerRef.current?.setText(latestDraft.current, draft?.references);
      setSessionId(id);
    };
@@ -1085,7 +1086,7 @@ index 001a31f..d1739cc 100644
    /* a new conversation is only shown, not kept: it is on the list (here, the sidebar's, on disk) once a message is sent
       in it (touchSession) */
    const createSession = () => {
-@@ -1390,7 +1623,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1390,7 +1624,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const forked = forkConversation(session, chatTurns(projectKey), { id: fresh.id, now: fresh.createdAt,
        title: title ?? forkTitle(session.title || t('project.untitledSession'), t('projectMenu.forkTitle')) });
      for (const entry of forked.turns) putChatTurn(projectKey, entry);
@@ -1094,7 +1095,7 @@ index 001a31f..d1739cc 100644
      switchSession(fresh.id);
      composerRef.current?.focus();
    };
-@@ -1409,7 +1642,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1409,7 +1643,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const deleting = app.chat.deleteSession(projectKey, id);
      drafts.current.delete(id);
      dropChatTurns(projectKey, id);
@@ -1103,7 +1104,7 @@ index 001a31f..d1739cc 100644
      if (shownSession.current === id) createSession();
      void deleting.then(
        (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
-@@ -1531,28 +1764,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1531,28 +1765,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          }`}
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
@@ -1135,7 +1136,7 @@ index 001a31f..d1739cc 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1565,17 +1779,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1565,17 +1780,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -1177,7 +1178,7 @@ index 001a31f..d1739cc 100644
 +          </Popover>
 +          <WorkModePill projectId={projectKey} conversation={sessionId} agent={agent} disabled={stopping} />
 +          <ContextUsage used={agentContext?.used ?? 0} size={agentContext?.size ?? 0} />
-+          <BatchProgressPill disabled={stopping} projectId={projectKey} />
++          {editingHost.openfilmHost?.name === 'DSH' && <BatchProgressPill key={`${project.id}:${sessionId}`} disabled={stopping} projectId={project.id} conversation={sessionId} />}
 +          <div className="min-w-0 flex-1" />
 +          <input
 +            ref={attachInputRef}
@@ -1215,7 +1216,7 @@ index 001a31f..d1739cc 100644
              <button
                type="button"
                onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-@@ -1584,11 +1856,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1584,11 +1857,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
                aria-label={sendLabel}
              >
@@ -1244,7 +1245,7 @@ index 001a31f..d1739cc 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1597,19 +1885,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1597,19 +1886,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -1265,7 +1266,7 @@ index 001a31f..d1739cc 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1629,8 +1907,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1629,8 +1908,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -1307,7 +1308,7 @@ index 001a31f..d1739cc 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1657,6 +1968,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1657,6 +1969,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onRenameSession={onRenameSession}
                    onPinSession={onPinSession}
                    onArchiveSession={onArchiveSession}
@@ -1315,7 +1316,7 @@ index 001a31f..d1739cc 100644
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
-@@ -1671,11 +1983,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1671,11 +1984,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />
@@ -1332,7 +1333,7 @@ index 001a31f..d1739cc 100644
                            <ProjectFolderContext.Provider value={projectFolder}>
                              <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
                                <LiveConversation
-@@ -1688,6 +2005,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1688,6 +2006,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                                />
                              </ConversationMenuProvider>
                            </ProjectFolderContext.Provider>
@@ -1340,7 +1341,7 @@ index 001a31f..d1739cc 100644
                            </TurnUndoContext.Provider>
                          </PromptPillRevealContext.Provider>
                        </div>
-@@ -1725,7 +2043,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1725,7 +2044,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                        own trouble, the asks waiting on the person, then this conversation's */}
                    {assetsOverlay ? null : banners}
@@ -1357,7 +1358,7 @@ index 001a31f..d1739cc 100644
                    {localTurn?.state.question ? (
                      <LocalAgentQuestionCard
                        key={localTurn.state.question.requestId}
-@@ -1750,6 +2076,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1750,6 +2077,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                        {t('undo.description')}
                      </Notice>
                    ) : null}
@@ -1373,7 +1374,7 @@ index 001a31f..d1739cc 100644
                    {turnError && !closed.has(errorNoticeKey) ? (
                      <Notice tone="error" below onClose={() => close(errorNoticeKey)}
                        actions={<>
-@@ -1773,21 +2108,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1773,21 +2109,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      <Notice onClose={() => setContextNoticeOff(sessionId)}
                        actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
                    ) : null}
@@ -2993,10 +2994,10 @@ index 0000000..ee4fb56
 +}
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..248b84d
+index 0000000..827395f
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,350 @@
 +'use client';
 +
 +import React from 'react';
@@ -3032,6 +3033,8 @@ index 0000000..248b84d
 +  const t = useT();
 +  const state = useAgentWorkMode(projectId, conversation, agent);
 +  const [open, setOpen] = React.useState(false);
++  const [saving, setSaving] = React.useState(false);
++  const [saveFailed, setSaveFailed] = React.useState(false);
 +  /* 模式存在「项目 + 对话」上：没有项目就落不下去，点了也不会生效。
 +     所以这里显式判绑，界面上说清原因，而不是让人以为点坏了。 */
 +  const bound = Boolean(projectId && projectId.trim());
@@ -3056,14 +3059,18 @@ index 0000000..248b84d
 +      ? 'text-[#4fd1a5]'
 +      : 'text-[var(--text-muted)]';
 +
-+  const pick = (mode: WorkMode) => {
-+    setOpen(false);
-+    void setAgentWorkMode(projectId, conversation, agent, mode);
++  const save = async (request: () => ReturnType<typeof setAgentWorkMode>, close: boolean) => {
++    if (saving || !bound) return;
++    setSaving(true);
++    setSaveFailed(false);
++    try {
++      if (await request()) { if (close) setOpen(false); }
++      else setSaveFailed(true);
++    } catch { setSaveFailed(true); }
++    finally { setSaving(false); }
 +  };
-+
-+  const toggleAutoExport = () => {
-+    void setAgentAutoExport(projectId, conversation, agent, !autoExport);
-+  };
++  const pick = (mode: WorkMode) => void save(() => setAgentWorkMode(projectId, conversation, agent, mode), true);
++  const toggleAutoExport = () => void save(() => setAgentAutoExport(projectId, conversation, agent, !autoExport), false);
 +
 +  return (
 +    <Popover
@@ -3095,6 +3102,8 @@ index 0000000..248b84d
 +        <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-[var(--text-faint)]">
 +          {t('workMode.heading')}
 +        </div>
++        {saving ? <p role="status" className="px-2.5 py-1 text-xs">正在保存…</p> : null}
++        {saveFailed ? <p role="alert" className="px-2.5 py-1 text-xs text-[var(--text)]">未能保存当前对话的制片设置。请等会话连接后重试。</p> : null}
 +        {bound ? null : (
 +          <div className="mx-1 mb-1 rounded-[6px] bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] leading-snug text-[var(--text-muted)]" data-work-mode-hint="needs-project">
 +            {t('workMode.needsProject')}
@@ -3107,6 +3116,7 @@ index 0000000..248b84d
 +              key={id}
 +              type="button"
 +              onMouseDown={keepFocus}
++              disabled={!bound || saving}
 +              onClick={() => pick(id)}
 +              className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]"
 +            >
@@ -3134,6 +3144,7 @@ index 0000000..248b84d
 +          role="switch"
 +          aria-checked={autoExport}
 +          onMouseDown={keepFocus}
++          disabled={!bound || saving}
 +          onClick={toggleAutoExport}
 +          data-chat-auto-export-toggle={autoExport ? 'true' : 'false'}
 +          className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]"
@@ -3179,6 +3190,7 @@ index 0000000..248b84d
 +interface WorkView {
 +  workId: string;
 +  title: string;
++  editorReady?: boolean;
 +  state: WorkState;
 +  lastError?: { code?: string; message?: string };
 +}
@@ -3201,10 +3213,11 @@ index 0000000..248b84d
 +  needsAttention: '需要处理',
 +};
 +
-+async function callBatch(body: unknown): Promise<any> {
++async function callBatch(body: unknown, signal?: AbortSignal): Promise<any> {
 +  const response = await fetch('/api/no996-openfilm/batch', {
 +    method: 'POST',
 +    credentials: 'same-origin',
++    signal,
 +    headers: { 'content-type': 'application/json', accept: 'application/json' },
 +    body: JSON.stringify(body),
 +  });
@@ -3213,39 +3226,38 @@ index 0000000..248b84d
 +  return value;
 +}
 +
-+export function BatchProgressPill({ disabled = false, projectId = '' }: { disabled?: boolean; projectId?: string }) {
++export function BatchProgressPill({ disabled = false, projectId, conversation }: { disabled?: boolean; projectId: string; conversation: string }) {
 +  const [batches, setBatches] = React.useState<BatchView[]>([]);
++  const [selectedBatch, setSelectedBatch] = React.useState('');
 +  const [open, setOpen] = React.useState(false);
 +  const [busy, setBusy] = React.useState('');
 +  const [error, setError] = React.useState('');
 +  const anchorRef = React.useRef<HTMLButtonElement>(null);
 +
 +  React.useEffect(() => {
-+    let live = true;
-+    let timer: ReturnType<typeof setInterval> | undefined;
-+    /* 只在第一次成功读取后开始轮询：宿主没挂这条路由时（比如内核换成独立包之前的老壳），
-+       每 10 秒一次的 404 会把诊断日志刷满，也白费请求。失败一次就停，点开胶囊时再试。 */
-+    let stopped = false;
++    const request = new AbortController();
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    setBatches([]);
++    if (!projectId) return;
 +    const tick = async () => {
-+      if (stopped) return;
 +      try {
-+        const value = await callBatch({ action: 'list' });
-+        if (live) { setBatches(Array.isArray(value?.batches) ? value.batches : []); setError(''); }
-+        if (!timer && live) timer = setInterval(tick, 10000);
++        if (document.visibilityState !== 'hidden') {
++          const value = await callBatch({ action: 'list', projectId, ...(conversation ? { conversation } : {}) }, request.signal);
++          if (!request.signal.aborted) setBatches(Array.isArray(value?.batches) ? value.batches : []);
++        }
++        if (!request.signal.aborted) timer = setTimeout(tick, 10000);
 +      } catch {
-+        stopped = true;
-+        if (timer) { clearInterval(timer); timer = undefined; }
-+        if (live) setError('读不到制片进度');
++        if (!request.signal.aborted) setError('读不到制片进度');
 +      }
 +    };
-+    void (async () => { stopped = false; await tick(); })();
-+    return () => { live = false; if (timer) clearInterval(timer); };
-+  }, []);
++    void tick();
++    return () => { request.abort(); if (timer) clearTimeout(timer); };
++  }, [projectId, conversation]);
 +
 +  /* 只属于这一条对话所在的影片：切到别的影片时，这条胶囊不该跟着出现，
 +     否则会让人以为"新开的这个也在批量制片"。 */
 +  const scoped = projectId ? batches.filter(batch => batch.projectId === projectId) : batches;
-+  const latest = scoped[0];
++  const latest = scoped.find(batch => batch.batchId === selectedBatch) ?? scoped[0];
 +  const works = latest?.works ?? [];
 +  if (!latest || works.length === 0) return null;
 +
@@ -3260,7 +3272,12 @@ index 0000000..248b84d
 +    try {
 +      const value = await callBatch({ action: 'open', batchId: latest.batchId, workId: work.workId });
 +      if (!value?.projectId) { setError('这条影片还没准备好'); return; }
-+      window.location.assign(`/projects/${value.projectId}`);
++      const accepted = !window.dispatchEvent(new CustomEvent('no996-openfilm:open-work', {
++        cancelable: true,
++        detail: { projectId: value.projectId, conversation: value.conversation },
++      }));
++      if (!accepted) { setError('无法打开作品编辑器，请重试'); return; }
++      setOpen(false);
 +    } catch (cause) {
 +      setError(cause instanceof Error ? cause.message : '打不开这条影片');
 +    } finally {
@@ -3298,18 +3315,21 @@ index 0000000..248b84d
 +        </button>
 +      )}
 +    >
-+      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`} onKeyDown={keepFocus}>
++      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`}>
 +        <div className="flex items-center justify-between px-1 pb-2 text-[11px] text-[var(--text-muted)]">
 +          <span>{latest.deliveryPolicy === 'reviewFirst' ? '先看草稿' : '自动交付'}</span>
 +          <span className="tabular-nums">{done}/{works.length}</span>
 +        </div>
-+        {error ? <p className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
++        {scoped.length > 1 && <select aria-label="选择制片批次" value={latest.batchId} disabled={Boolean(busy)} onChange={event => { setSelectedBatch(event.currentTarget.value); setError(''); }} className="mb-2 w-full rounded border border-[var(--border)] bg-[var(--bg-panel)] px-1 py-1 text-xs">
++          {scoped.map((batch, index) => <option key={batch.batchId} value={batch.batchId}>{index === 0 ? '最近一批' : `历史批次 ${index}`} · {batch.works[0]?.title ?? '制片'}</option>)}
++        </select>}
++        {error ? <p role="alert" className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
 +        <ul className="flex flex-col">
 +          {works.map(work => (
 +            <li key={work.workId} className="flex items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-[var(--bg-hover)]">
 +              <span className="min-w-0 flex-1 truncate" title={work.title}>{work.title}</span>
 +              <span className="shrink-0 text-[11px] text-[var(--text-muted)]" title={work.lastError?.message}>{LABEL[work.state] ?? work.state}</span>
-+              {work.state === 'queued'
++              {!work.editorReady
 +                ? null
 +                : (
 +                  <button
@@ -3318,7 +3338,7 @@ index 0000000..248b84d
 +                    disabled={Boolean(busy)}
 +                    className="shrink-0 rounded border border-[var(--bg-hover)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
 +                  >
-+                    {busy === work.workId ? '打开中…' : '打开'}
++                    {busy === work.workId ? '打开中…' : '编辑器'}
 +                  </button>
 +                )}
 +            </li>
@@ -4329,7 +4349,7 @@ index 0000000..bad2d13
 +  chat.last ??= typeof kept?.last === 'string' ? kept.last : null;
 +}
 diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
-index a167a47..d5c6ca3 100644
+index a167a47..97ce97f 100644
 --- a/apps/desktop/chat/src/lib/chat-store.ts
 +++ b/apps/desktop/chat/src/lib/chat-store.ts
 @@ -1,19 +1,14 @@
@@ -4519,10 +4539,7 @@ index a167a47..d5c6ca3 100644
 +  // If the initial read failed, leave its read-before-write guard in place:
 +  // only the target was merged here, not the complete project history.
 +  return 'ready';
- }
--/** The project's conversations as held here, the chat drawn again as they change. */
--export function useChatSessions(project: string): ProjectSessionItem[] {
--  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
++}
 +
 +/**
 + * Delete one conversation for good: its record, and every turn it still held.
@@ -4537,7 +4554,10 @@ index a167a47..d5c6ca3 100644
 +  chat.turns = chat.turns.filter((entry) => entry.turn.sessionId !== id);
 +  if (chat.last === id) chat.last = null;
 +  writeSessions(project);
-+}
+ }
+-/** The project's conversations as held here, the chat drawn again as they change. */
+-export function useChatSessions(project: string): ProjectSessionItem[] {
+-  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
 +
 +export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
 +export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
@@ -4559,7 +4579,7 @@ index a167a47..d5c6ca3 100644
  /** A conversation deleted: its turns out of the record held here (the app takes their files, src/chat-store.mjs
   * deleteConversation; the list without it is written as any change to it is). */
  export function dropChatTurns(project: string, sessionId: string) {
-@@ -149,32 +185,29 @@ export function putChatTurn(project: string, entry: SavedTurn) {
+@@ -149,32 +185,25 @@ export function putChatTurn(project: string, entry: SavedTurn) {
    void app.chat.saveTurn(project, entry.turn, entry.items).catch(() => { /* kept for this launch */ });
  }
  
@@ -4579,10 +4599,6 @@ index a167a47..d5c6ca3 100644
 +/* no996 rebase: re-added from upstream v0.5.5 */
 +export function updateChatSessions(project: string, change: (list: ProjectSessionItem[]) => ProjectSessionItem[]) {
 +  setChatSessions(project, change(chatSessions(project)));
-+}
-+
-+export function useChatSessions(project: string): ProjectSessionItem[] {
-+  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
 +}
 +
  export type ProjectChatState =
@@ -4681,6 +4697,19 @@ index 1141cb5..9df2654 100644
      return items.map(({ item }) => item);
    }, [project, thumbnail]);
  
+diff --git a/apps/desktop/chat/src/lib/desktop-bridge.ts b/apps/desktop/chat/src/lib/desktop-bridge.ts
+index 7e3e18f..c78e6aa 100644
+--- a/apps/desktop/chat/src/lib/desktop-bridge.ts
++++ b/apps/desktop/chat/src/lib/desktop-bridge.ts
+@@ -115,6 +115,8 @@ export interface LocalAgentTurnMeta {
+   recoveryItems?: number;
+   /** The agent/model transition shown at the start of the resumed portion. */
+   resumedWith?: string;
++  /** No996 skill references sent with this turn, scoped by the Host. */
++  filmSkillIds?: string[];
+   /** the chat row as it was sent (a Turn) */
+   turn: unknown;
+ }
 diff --git a/apps/desktop/chat/src/lib/dictation.ts b/apps/desktop/chat/src/lib/dictation.ts
 new file mode 100644
 index 0000000..5a7f9b2
@@ -4980,7 +5009,7 @@ index 0000000..5a7f9b2
 +  };
 +}
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index 510ddb8..360d75d 100644
+index 510ddb8..67a3bbc 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -5142,7 +5171,7 @@ index 510ddb8..360d75d 100644
      }
      if (!this.state.thinking) this.state = { ...this.state, thinking: true };
      this.emit();
-@@ -577,13 +669,117 @@ interface LiveSession {
+@@ -577,13 +669,116 @@ interface LiveSession {
  
  const sessions = new Map<string, LiveSession>();
  
@@ -5203,7 +5232,6 @@ index 510ddb8..360d75d 100644
 +        info: started.info,
 +        projectId,
 +        conversation,
-+        needsHistoryCarryOver: Boolean(resume && !(started.info as { activeTurn?: unknown }).activeTurn && (!started.info.resumed || started.info.sessionId !== resume)),
 +      };
 +      sessions.set(sessionKey, session);
 +      const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
@@ -5260,7 +5288,7 @@ index 510ddb8..360d75d 100644
  /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
     the agent's own chat shows it. By session: each conversation has its own. ── */
  
-@@ -605,6 +801,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+@@ -605,6 +800,76 @@ export function useAgentContext(projectId: string, conversation: string, agent:
    );
  }
  
@@ -5274,10 +5302,9 @@ index 510ddb8..360d75d 100644
 +const tellMode = () => { for (const listener of modeListeners) listener(); };
 +
 +function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
-+  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' ? raw.mode : 'auto';
-+  const effective: WorkPhase = raw?.effective === 'design' || raw?.effective === 'produce' || raw?.effective === 'chat'
-+    ? (mode === 'auto' ? raw.effective : mode)
-+    : (mode === 'auto' ? 'chat' : mode);
++  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' || raw?.mode === 'batch' ? raw.mode : 'auto';
++  const effective: WorkPhase = mode === 'design' || mode === 'produce' ? mode
++    : mode === 'auto' && (raw?.effective === 'design' || raw?.effective === 'produce') ? raw.effective : 'chat';
 +  const autoExport = raw?.autoExport === true;
 +  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
 +  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
@@ -5307,31 +5334,7 @@ index 510ddb8..360d75d 100644
 +  agent: LocalAgentId,
 +  mode: WorkMode,
 +): Promise<WorkModeState | null> {
-+  const bridge = desktopBridge()?.localAgents;
-+  if (!bridge?.setOption) return null;
-+  const sessionKey = `${projectId}:${conversation}:${agent}`;
-+  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
-+  if (!target) {
-+    return null;
-+  }
-+  const prev = workModeByKey.get(target.key);
-+  const optimistic = normalizeWorkMode({
-+    mode,
-+    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode,
-+    autoExport: prev?.autoExport ?? false,
-+    updatedAt: Date.now(),
-+  });
-+  workModeByKey.set(target.key, optimistic);
-+  tellMode();
-+  const res = await bridge.setOption(target.key, 'work_mode', mode).catch(() => null);
-+  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
-+  if (res?.ok && settled) {
-+    const normalized = normalizeWorkMode(settled);
-+    workModeByKey.set(target.key, normalized);
-+    tellMode();
-+    return normalized;
-+  }
-+  return optimistic;
++  return saveWorkMode(projectId, conversation, agent, { mode });
 +}
 +
 +export async function setAgentAutoExport(
@@ -5340,29 +5343,29 @@ index 510ddb8..360d75d 100644
 +  agent: LocalAgentId,
 +  autoExport: boolean,
 +): Promise<WorkModeState | null> {
++  return saveWorkMode(projectId, conversation, agent, { autoExport });
++}
++
++async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { mode: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
 +  const bridge = desktopBridge()?.localAgents;
-+  if (!bridge?.setOption) return null;
 +  const sessionKey = `${projectId}:${conversation}:${agent}`;
-+  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!bridge?.setOption || !projectId) return null;
++  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.catch(() => null);
++  const target = sessions.get(sessionKey);
 +  if (!target) return null;
-+  const prev = workModeByKey.get(target.key) ?? DEFAULT_WORK_MODE;
-+  const optimistic = normalizeWorkMode({ ...prev, autoExport, updatedAt: Date.now() });
-+  workModeByKey.set(target.key, optimistic);
-+  tellMode();
-+  const res = await bridge.setOption(target.key, 'work_mode', { autoExport }).catch(() => null);
++  const res = await bridge.setOption(target.key, 'work_mode', patch).catch(() => null);
 +  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
-+  if (res?.ok && settled) {
-+    const normalized = normalizeWorkMode(settled);
-+    workModeByKey.set(target.key, normalized);
-+    tellMode();
-+    return normalized;
-+  }
-+  return optimistic;
++  if (!res?.ok || !settled || sessions.get(sessionKey)?.key !== target.key) return null;
++  const value = normalizeWorkMode(settled);
++  if ((workModeByKey.get(target.key)?.updatedAt ?? 0) > value.updatedAt) return workModeByKey.get(target.key) ?? null;
++  workModeByKey.set(target.key, value);
++  tellMode();
++  return value;
 +}
  /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
     command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
     as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
-@@ -678,6 +969,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+@@ -678,6 +943,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
  
  /** One event from the shell into its turn (live, or replayed after a reload). */
  function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
@@ -5382,7 +5385,7 @@ index 510ddb8..360d75d 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
-@@ -713,7 +1017,7 @@ function listen(): void {
+@@ -713,7 +991,7 @@ function listen(): void {
      }
      if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
        const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
@@ -5464,6 +5467,18 @@ index 0000000..e29acdf
 +  ].filter(Boolean).join('; and ');
 +  return { note: `\n\n<studio_note>Since your last message the person ${said}.</studio_note>`, keep };
 +}
+diff --git a/apps/desktop/chat/src/lib/project-sessions.ts b/apps/desktop/chat/src/lib/project-sessions.ts
+index c972d44..6f893d4 100644
+--- a/apps/desktop/chat/src/lib/project-sessions.ts
++++ b/apps/desktop/chat/src/lib/project-sessions.ts
+@@ -22,6 +22,7 @@ export interface ProjectSessionItem {
+   agentSessions?: Record<string, string>;
+   /** The skills whose SKILL.md each agent's session has had in this conversation (lib/skill-pages), by agent. */
+   skillsGiven?: SkillsGiven;
++  openfilmSkills?: string[];
+   /** The part of the project Studio showed at its last message ('' the project's own; lib/shown-part): another is told. */
+   studioShown?: string;
+   /** The parts its last message was for, when not the one Studio showed (their folders, lib/shown-part partsNote). */
 diff --git a/apps/desktop/chat/src/state/local-agent-store.ts b/apps/desktop/chat/src/state/local-agent-store.ts
 index 57551ba..4fc781c 100644
 --- a/apps/desktop/chat/src/state/local-agent-store.ts
@@ -9280,6 +9295,22 @@ index ad6f7c5..22f1542 100644
  
  /** The agents it finds on the computer, by their marks (Codex's is OpenAI's). */
  const AGENTS: { id: string; name: string }[] = [
+diff --git a/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css b/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css
+index f94eee7..3f49417 100644
+--- a/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css
++++ b/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css
+@@ -104,6 +104,11 @@
+    folder stays a folder. A project is never lit, the conversation shown is */
+ .projectName { flex: 1; display: flex; align-items: center; gap: 10px; align-self: stretch; min-width: 0; padding: 0 8px 0 10px; color: var(--text); text-align: start; }
+ .folder { color: var(--text); }
++.disclosure { flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; }
++.disclosure .triangle { display: none; place-items: center; width: 16px; }
++.projectRow:hover .disclosure .folder, .disclosure:focus-visible .folder { display: none; }
++.projectRow:hover .disclosure .triangle, .disclosure:focus-visible .triangle { display: grid; }
++.disclosure + .projectName { padding-inline-start: 0; }
+ .projectLabel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ 
 diff --git a/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx b/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx
 index 4ad07dd..f50c392 100644
 --- a/packages/openfilm/studio/ui/src/components/DesktopNavigation.tsx
@@ -13092,10 +13123,10 @@ index e52e7af..1ce7176 100644
      setShown(null);
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..03f2a4a
+index 0000000..21d6539
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,852 @@
+@@ -0,0 +1,861 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -13108,6 +13139,7 @@ index 0000000..03f2a4a
 +  ChevronRight,
 +  Receipt,
 +  RefreshCw,
++  Settings,
 +  ShieldCheck,
 +  Sparkles,
 +  UserCheck,
@@ -13313,11 +13345,13 @@ index 0000000..03f2a4a
 +  onSettings,
 +  chromeInbox = false,
 +  controlsHidden = false,
++  sidebarFooter = false,
 +}: {
 +  className?: string;
 +  onSettings?: (section: SettingsSection) => void;
 +  chromeInbox?: boolean;
 +  controlsHidden?: boolean;
++  sidebarFooter?: boolean;
 +}) {
 +  const t = useT();
 +  const language = useLanguage();
@@ -13561,17 +13595,23 @@ index 0000000..03f2a4a
 +        <button
 +          type="button"
 +          data-no996-diag-trigger=""
-+          aria-label={t('workbench.diagnostics')}
++          aria-label={diagAlertCount > 0 ? fill(t('workbench.diagnosticsWithAlerts'), { n: diagAlertCount }) : t('workbench.diagnostics')}
 +          onClick={() => window.dispatchEvent(new CustomEvent('no996:open-diagnostics', { detail: { traceId: '' } }))}
 +          className="relative flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
 +        >
 +          <Bug size={14} strokeWidth={1.9} />
-+          {diagAlertCount > 0 ? (
++          {!sidebarFooter && diagAlertCount > 0 ? (
 +            <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500 ring-1 ring-[var(--bg-panel)]" />
 +          ) : null}
 +        </button>
 +      </Tooltip>
-+      <Tooltip label={language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'} side="top">
++      {sidebarFooter ? <details className="relative order-first">
++        <summary aria-label={t('settings.title')} title={t('settings.title')} className="flex h-[26px] w-[26px] cursor-pointer list-none items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"><Settings size={15} aria-hidden /></summary>
++        <div className="absolute bottom-full right-0 z-10 mb-1 w-max rounded-md border border-[var(--border)] bg-[var(--bg-panel)] p-1 text-xs">
++          <button type="button" className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); onSettings?.('general'); }}>{t('settings.title')}</button>
++          <button type="button" className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setReloadOpen(true); }}>{language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'}</button>
++        </div>
++      </details> : <Tooltip label={language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'} side="top">
 +        <button
 +          type="button"
 +          aria-label={language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'}
@@ -13580,7 +13620,7 @@ index 0000000..03f2a4a
 +        >
 +          <RefreshCw size={14} strokeWidth={1.9} />
 +        </button>
-+      </Tooltip>
++      </Tooltip>}
 +      </div></>}
 +      <ConfirmDialog open={reloadOpen} initialFocus="cancel"
 +        title={language === 'zh-CN' ? '重新加载剪辑台？' : 'Reload the editor?'}
@@ -19627,7 +19667,7 @@ index cf99a38..176bf93 100644
 -export const collectionUrl = (id: string): string => `https://openfilm.dev/collections/${encodeURIComponent(id.toLowerCase())}`;
 +export const collectionUrl = (id: string): string => `/collections/${encodeURIComponent(id.toLowerCase())}`;
 diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
-index 9423da4..56a676e 100644
+index 9423da4..a25f1ab 100644
 --- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 @@ -26,7 +26,6 @@ import { mediaFetch } from '@/lib/media-queue';
@@ -19790,7 +19830,7 @@ index 9423da4..56a676e 100644
  
    /* ── links (lib/links): the workbench that shows the link's file (studio/hub workbenchOpens: what each said it shows,
       `provide`'s `opens`) is shown, unless it is, and told to show it (`show`, kept until it is in the page); a file no
-@@ -393,10 +337,8 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -393,10 +337,26 @@ export function useProjectFrame(projectId: string, front = true) {
    React.useEffect(() => {
      declareOpens(plugins.flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
    }, [plugins]);
@@ -19798,12 +19838,30 @@ index 9423da4..56a676e 100644
 -     else something of the page's own */
 -  const openLink = React.useRef<(link: string, fromApp?: boolean) => void>(() => {});
 -  openLink.current = (link, fromApp = false) => {
++  // A batch work is an explicit in-place editor handoff, not a default-tab change.
++  const appliedWork = React.useRef<number | undefined>(undefined);
++  const applyWork = React.useRef(() => {});
++  applyWork.current = () => {
++    const target = (window as Window & { __no996PendingSession?: { projectId: string; requestId: number; editor?: string } }).__no996PendingSession;
++    if (target?.editor !== 'cut' || target.projectId !== projectId || loaded?.project.id !== projectId ||
++        appliedWork.current === target.requestId || !shown.pluginsRead || !shown.workModes.includes('cut')) return;
++    appliedWork.current = target.requestId;
++    setHideEditor(false);
++    if (shown.nowShown !== 'cut' || shown.newWorkbenchTab === 'active') shown.showWorkbench('cut');
++  };
++  React.useEffect(() => {
++    const receive = () => applyWork.current();
++    receive();
++    window.addEventListener('no996-openfilm:select-session', receive);
++    return () => window.removeEventListener('no996-openfilm:select-session', receive);
++  }, [projectId, loaded?.project.id, shown.pluginsRead, shown.workModes]);
++
 +  const openLink = React.useRef<(link: string) => void>(() => {});
 +  openLink.current = (link) => {
      /* the workbench shown first, then the one whose element shows it (Color is the edit's): one that shows the file
         too keeps the person where they are */
      const { nowShown, showing } = shown;
-@@ -404,15 +346,6 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -404,15 +364,6 @@ export function useProjectFrame(projectId: string, front = true) {
      const rank = (name: string) => (name === nowShown ? 0 : name === showing ? 1 : 2);
      const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
      if (!route) return;
@@ -19819,7 +19877,7 @@ index 9423da4..56a676e 100644
      if ('file' in route) {
        /* one the library lists is pointed out there; one it does not (a video exported to outputs/) is opened */
        const listed = !listing || [...listing.pages, ...listing.files].some((f) => f.path === route.file);
-@@ -425,17 +358,12 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -425,17 +376,12 @@ export function useProjectFrame(projectId: string, front = true) {
    };
    /* openfilm/studio `open`, from any plugin's element */
    React.useEffect(() => setOpener((link) => openLink.current(link)), []);
@@ -19837,7 +19895,7 @@ index 9423da4..56a676e 100644
      if (command.type === 'set-editor-hidden') {
        if (command.projectId !== projectId || (command.hidden && (!chatOpen || !shown.nowShown || rearranging.current))) return;
        if (!hideEditor && command.hidden) wiringStore.get()?.pause?.();
-@@ -443,28 +371,18 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -443,28 +389,18 @@ export function useProjectFrame(projectId: string, front = true) {
        return;
      }
      if (command.type === 'show-workbench') {
@@ -19870,7 +19928,7 @@ index 9423da4..56a676e 100644
        return;
      }
      if (command.type === 'highlight-reference') {
-@@ -475,20 +393,21 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -475,20 +411,21 @@ export function useProjectFrame(projectId: string, front = true) {
      }
      if (command.type === 'draft-references') { draftReferences(command.references); return; }
      const link = linkOfCommand(command);
@@ -19897,7 +19955,7 @@ index 9423da4..56a676e 100644
  
    /* ── references (lib/references), as the app's chat asks of them: what a link names (as the workbench that shows its
       file describes it; a file of the project as the library lists it; else a plain one), and where a reference's
-@@ -499,7 +418,6 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -499,7 +436,6 @@ export function useProjectFrame(projectId: string, front = true) {
      return file ? referenceOf(library.refOfFile(file)) : null;
    };
    React.useEffect(() => {
@@ -19905,7 +19963,7 @@ index 9423da4..56a676e 100644
      studioHost?.serve?.({
        describe: async (links) => {
          const described = await describeLinks(links);
-@@ -520,18 +438,12 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -520,18 +456,12 @@ export function useProjectFrame(projectId: string, front = true) {
          return folder ? { ...referenceOf({ ...own, folder }), ...(reference.image ? { image: reference.image } : {}) } : reference;
        })),
      });
@@ -19927,7 +19985,7 @@ index 9423da4..56a676e 100644
    /* what was asked of a workbench that was not there yet (studio/hub) is not given to one of the next project */
    React.useEffect(() => forgetAsked, [projectId]);
  
-@@ -544,8 +456,8 @@ export function useProjectFrame(projectId: string, front = true) {
+@@ -544,8 +474,8 @@ export function useProjectFrame(projectId: string, front = true) {
    const slotRefs = React.useMemo(() => ({ over: setSlotOver, overLibrary: setSlotOverLibrary }), []);
  
    return {
@@ -19938,7 +19996,7 @@ index 9423da4..56a676e 100644
      filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick, folder, mediaSources, listing,
      mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
      projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
-@@ -571,49 +483,183 @@ const PLACE = { display: 'contents' } as const;
+@@ -571,49 +501,183 @@ const PLACE = { display: 'contents' } as const;
   * loading screen is here, and why it could not be read once it could not, and the page is not shown. The toast is
   * drawn over everything.
   */
@@ -19954,7 +20012,8 @@ index 9423da4..56a676e 100644
 +  if (!response.ok) throw new Error((await response.text()).slice(0, 80));
 +  return response.json() as Promise<T>;
 +}
-+
+ 
+-export function ProjectFrame({ projectId, front = true }: { projectId: string; front?: boolean }) {
 +function useLivePreview(projectId: string) {
 +  const [record, setRecord] = React.useState<{ id: string; state: LiveState | null }>();
 +  const accept = React.useCallback((state: LiveState | null) => {
@@ -20001,8 +20060,7 @@ index 9423da4..56a676e 100644
 +  }, [projectId, accept, Boolean(state)]);
 +  return { state, accept };
 +}
- 
--export function ProjectFrame({ projectId, front = true }: { projectId: string; front?: boolean }) {
++
 +function LiveStage({ projectId, state, accept, style }: { projectId: string; state: LiveState; accept: (state: LiveState) => void; style: React.CSSProperties }) {
 +  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
 +  const [time, setTime] = React.useState(0);
@@ -20146,7 +20204,7 @@ index 9423da4..56a676e 100644
              </div>
            </div>
          </div>
-@@ -621,13 +667,12 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
+@@ -621,13 +685,12 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
          <div ref={slotRefs.over} style={editorDisplay} />
          <PageWindows frame={state} />
          <LibraryPlace frame={state} />
@@ -20511,7 +20569,7 @@ index 94d4117..f708c14 100644
 +  return { loaded, setLoaded, failure, retryProjectRead, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
  }
 diff --git a/packages/openfilm/studio/ui/src/shell/top-bar.tsx b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
-index c913ca3..e8f4f8d 100644
+index c913ca3..95122a3 100644
 --- a/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 +++ b/packages/openfilm/studio/ui/src/shell/top-bar.tsx
 @@ -1,3 +1,4 @@
@@ -21028,7 +21086,7 @@ index c913ca3..e8f4f8d 100644
      className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
      onContextMenu={event => event.preventDefault()}>
      {corner}
-@@ -575,12 +527,19 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -575,12 +527,18 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
        </div>
      )}
      <div className={tabStyles.editorHeader}>{children}</div>
@@ -21043,14 +21101,13 @@ index c913ca3..e8f4f8d 100644
          onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
 -        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
 +        onNewProject={studioHost?.no996 ? () => { dismissPreview(); void newProject(); } : undefined}
-+        footer={studioHost?.no996 ? <>
-+          <WorkbenchAccountControls className="w-full" chromeInbox />
-+          {page ? <button type="button" className={TOP_BTN} aria-label={t('settings.title')} onClick={() => frame.setSettingsOpen('general')}><Settings size={15} aria-hidden /></button> : null}
-+        </> : <><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
++        footer={studioHost?.no996
++          ? <WorkbenchAccountControls className="w-full" chromeInbox sidebarFooter onSettings={frame.setSettingsOpen} />
++          : <><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
        {/* the sidebar's top drags the window, as the rest of the bar does */}
        <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
        {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
-@@ -595,7 +554,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -595,7 +553,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the
       editor (the home's chat too: a page never has the chat beside it. River: "switched to a project, the Community or the library, the chat is surely not shown");
       Esc not taken in the page closes it */
@@ -21059,7 +21116,7 @@ index c913ca3..e8f4f8d 100644
      className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"
      style={{ left: workspaceLeft, right: 0, top: 0, display: page ? undefined : 'none' }}
      onKeyDown={event => {
-@@ -609,35 +568,34 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
+@@ -609,35 +567,34 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
    return <>
      <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
      {createPortal(<>{pageHost}{header}</>, document.body)}
@@ -21106,7 +21163,7 @@ index c913ca3..e8f4f8d 100644
      </>
    );
  }
-@@ -645,8 +603,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
+@@ -645,8 +602,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
  /** The desktop app's dialog, and what an agent asks before it spends: over the page, after everything else on it. */
  export function PageAsks({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
    const { projectId, loaded, failure, desktopOpen, setDesktopOpen } = frame;

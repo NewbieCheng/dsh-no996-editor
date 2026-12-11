@@ -1,4 +1,5 @@
 import { officialModelOptions } from './official-model-catalog.mjs';
+import { EFFECTIVE_PHASES, WORK_MODES } from '../native/work-mode.mjs';
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{6,40}$/;
 const failure = () => Object.assign(new Error('OpenFilm chat request is invalid or unavailable'), { code: 'OFFICIAL_CHAT_UNAVAILABLE' });
@@ -33,8 +34,7 @@ export function createOfficialChatRpc(store, agent, options = {}) {
   // facts; the page owns the words. Absent means the surface is simply not
   // offered, never a guessed set.
   const starters = typeof options.starters === 'function' ? options.starters : null;
-  /* 模式读写的兜底通道：官方聊天门面暂时不可用时（比如项目页把主线程占死），
-     切换仍要能落地。它写的是同一份会话模式存储，不引入第二份真相。 */
+  // Optional adapter for the same work-mode store when the chat agent adapter is absent.
   const workMode = options.workMode && typeof options.workMode === 'object' ? options.workMode : null;
   /* 列表类变更后通知两侧：归档/恢复/保存会话清单都会改变"另一侧该看到什么"。
      通知失败不能让这次操作失败——状态已经写下去了。 */
@@ -184,13 +184,22 @@ export function createOfficialChatRpc(store, agent, options = {}) {
         if (typeof workMode?.get === 'function') return await workMode.get(payload.projectId, conversationOf(payload));
         throw failure();
       }
-      if (channel === 'agent:mode-set' && exact(payload, ['projectId'], ['conversation', 'mode', 'effective', 'autoExport', 'reason']) &&
-          (payload.mode === undefined || (typeof payload.mode === 'string' && ['auto', 'chat', 'design', 'produce'].includes(payload.mode))) &&
-          (payload.effective === undefined || (typeof payload.effective === 'string' && ['chat', 'design', 'produce'].includes(payload.effective))) &&
-          (payload.autoExport === undefined || typeof payload.autoExport === 'boolean') &&
-          (payload.mode !== undefined || payload.effective !== undefined || payload.autoExport !== undefined) &&
-          (typeof agent?.setWorkMode === 'function' || typeof workMode?.set === 'function')) {
-        const apply = agent?.setWorkMode ? agent.setWorkMode.bind(agent) : workMode.set;
+      if (channel === 'agent:mode-set') {
+        if (!exact(payload, ['projectId'], ['conversation', 'mode', 'effective', 'autoExport', 'reason']) ||
+            (payload.conversation !== undefined && payload.conversation !== '' && !conversationOf(payload)) ||
+            (payload.mode !== undefined && !WORK_MODES.includes(payload.mode)) ||
+            (payload.effective !== undefined && !EFFECTIVE_PHASES.includes(payload.effective)) ||
+            (payload.autoExport !== undefined && typeof payload.autoExport !== 'boolean') ||
+            (payload.mode === undefined && payload.effective === undefined && payload.autoExport === undefined)) {
+          throw Object.assign(new Error('Invalid work mode'), { code: 'OFFICIAL_AGENT_INPUT' });
+        }
+        if (state) {
+          const current = await inspect(payload.projectId);
+          if (current.archived) throw archivedFailure();
+          if (!current.available) throw failure();
+        }
+        const apply = typeof agent?.setWorkMode === 'function' ? agent.setWorkMode.bind(agent) : workMode?.set;
+        if (typeof apply !== 'function') throw failure();
         return await apply(payload.projectId, conversationOf(payload), {
           ...(typeof payload.mode === 'string' ? { mode: payload.mode } : {}),
           ...(typeof payload.effective === 'string' ? { effective: payload.effective } : {}),

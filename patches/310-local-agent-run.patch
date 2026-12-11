@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index 510ddb8..360d75d 100644
+index 510ddb8..21bd241 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
@@ -279,7 +279,7 @@ index 510ddb8..360d75d 100644
  /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
     the agent's own chat shows it. By session: each conversation has its own. ── */
  
-@@ -605,6 +801,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+@@ -605,6 +801,76 @@ export function useAgentContext(projectId: string, conversation: string, agent:
    );
  }
  
@@ -293,10 +293,9 @@ index 510ddb8..360d75d 100644
 +const tellMode = () => { for (const listener of modeListeners) listener(); };
 +
 +function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
-+  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' ? raw.mode : 'auto';
-+  const effective: WorkPhase = raw?.effective === 'design' || raw?.effective === 'produce' || raw?.effective === 'chat'
-+    ? (mode === 'auto' ? raw.effective : mode)
-+    : (mode === 'auto' ? 'chat' : mode);
++  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' || raw?.mode === 'batch' ? raw.mode : 'auto';
++  const effective: WorkPhase = mode === 'design' || mode === 'produce' ? mode
++    : mode === 'auto' && (raw?.effective === 'design' || raw?.effective === 'produce') ? raw.effective : 'chat';
 +  const autoExport = raw?.autoExport === true;
 +  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
 +  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
@@ -326,31 +325,7 @@ index 510ddb8..360d75d 100644
 +  agent: LocalAgentId,
 +  mode: WorkMode,
 +): Promise<WorkModeState | null> {
-+  const bridge = desktopBridge()?.localAgents;
-+  if (!bridge?.setOption) return null;
-+  const sessionKey = `${projectId}:${conversation}:${agent}`;
-+  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
-+  if (!target) {
-+    return null;
-+  }
-+  const prev = workModeByKey.get(target.key);
-+  const optimistic = normalizeWorkMode({
-+    mode,
-+    effective: mode === 'auto' ? (prev?.effective ?? 'chat') : mode,
-+    autoExport: prev?.autoExport ?? false,
-+    updatedAt: Date.now(),
-+  });
-+  workModeByKey.set(target.key, optimistic);
-+  tellMode();
-+  const res = await bridge.setOption(target.key, 'work_mode', mode).catch(() => null);
-+  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
-+  if (res?.ok && settled) {
-+    const normalized = normalizeWorkMode(settled);
-+    workModeByKey.set(target.key, normalized);
-+    tellMode();
-+    return normalized;
-+  }
-+  return optimistic;
++  return saveWorkMode(projectId, conversation, agent, { mode });
 +}
 +
 +export async function setAgentAutoExport(
@@ -359,29 +334,29 @@ index 510ddb8..360d75d 100644
 +  agent: LocalAgentId,
 +  autoExport: boolean,
 +): Promise<WorkModeState | null> {
++  return saveWorkMode(projectId, conversation, agent, { autoExport });
++}
++
++async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { mode: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
 +  const bridge = desktopBridge()?.localAgents;
-+  if (!bridge?.setOption) return null;
 +  const sessionKey = `${projectId}:${conversation}:${agent}`;
-+  const target = sessions.get(sessionKey) ?? [...sessions.values()].reverse().find((s) => s.agent === agent);
++  if (!bridge?.setOption || !projectId) return null;
++  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.catch(() => null);
++  const target = sessions.get(sessionKey);
 +  if (!target) return null;
-+  const prev = workModeByKey.get(target.key) ?? DEFAULT_WORK_MODE;
-+  const optimistic = normalizeWorkMode({ ...prev, autoExport, updatedAt: Date.now() });
-+  workModeByKey.set(target.key, optimistic);
-+  tellMode();
-+  const res = await bridge.setOption(target.key, 'work_mode', { autoExport }).catch(() => null);
++  const res = await bridge.setOption(target.key, 'work_mode', patch).catch(() => null);
 +  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
-+  if (res?.ok && settled) {
-+    const normalized = normalizeWorkMode(settled);
-+    workModeByKey.set(target.key, normalized);
-+    tellMode();
-+    return normalized;
-+  }
-+  return optimistic;
++  if (!res?.ok || !settled || sessions.get(sessionKey)?.key !== target.key) return null;
++  const value = normalizeWorkMode(settled);
++  if ((workModeByKey.get(target.key)?.updatedAt ?? 0) > value.updatedAt) return workModeByKey.get(target.key) ?? null;
++  workModeByKey.set(target.key, value);
++  tellMode();
++  return value;
 +}
  /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
     command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
     as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
-@@ -678,6 +969,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+@@ -678,6 +944,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
  
  /** One event from the shell into its turn (live, or replayed after a reload). */
  function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
@@ -401,7 +376,7 @@ index 510ddb8..360d75d 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
-@@ -713,7 +1017,7 @@ function listen(): void {
+@@ -713,7 +992,7 @@ function listen(): void {
      }
      if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
        const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };

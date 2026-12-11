@@ -28,7 +28,7 @@ function createCtx(record) {
         return (async function* () { await new Promise(() => {}); })();
       },
     },
-    agents: { get() { return undefined; } },
+    agents: { get(id) { return record.agents?.get(id); } },
     events: { on() { return () => {}; } },
   };
 }
@@ -66,7 +66,9 @@ test('a work conversation reads and continues its child session, never an ordina
   assert.deepEqual(record.follows[0].address, {
     kind: 'subagent', parentSessionId: 'parent-1', childSessionId: 'child-1', mode: 'continuable',
   });
-  assert.deepEqual(service.projectOfAgent({ session: { id: 'child-1' } }), {
+  const childAgent = { id: 'child-1', session: { id: 'child-1', header: { agentPreset: 'openfilm-video-editing' } } };
+  record.agents = new Map([['child-1', childAgent]]);
+  assert.deepEqual(service.projectOfAgent(childAgent), {
     projectId: film.projectId, path: film.path, conversation: 'conv-work',
   }, 'the child resolves back to the work project');
   assert.deepEqual(record.violations, [], 'no ordinary Session was created, prompted or cancelled');

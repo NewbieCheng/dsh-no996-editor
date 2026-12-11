@@ -20,6 +20,7 @@ import { RELEASE_MINUTES, getStudioBackground, setStudioBackground, subscribeStu
 
 import { areaBus } from '../host/area-bus.mjs';
 import { createCapabilityControls } from './capability-controls.mjs';
+import { createAgentExtensionControls } from './agent-extension-controls.mjs';
 import { createCreationLibraryControls } from './creation-library-controls.mjs';
 import { NO996_SETTINGS_CSS } from './settings/css.mjs';
 import { createCreditChip, formatCachedAt, formatPoints } from './settings/credits.mjs';
@@ -65,6 +66,7 @@ export function createNo996SettingsSection(React, BrandMark) {
   const CreditChip = createCreditChip(React, { Icon });
   const LoginDialog = createLoginDialog(React, kit);
   const CapabilityControls = createCapabilityControls(React);
+  const AgentExtensionControls = createAgentExtensionControls(React);
   const CreationLibraryControls = createCreationLibraryControls(React);
 
   async function postAuth(payload) {
@@ -98,6 +100,14 @@ export function createNo996SettingsSection(React, BrandMark) {
     // environment fixture through the first state slot.
     const [data, setData] = React.useState(null);
     const [tab, setTab] = React.useState('overview');
+    const [focusExtensions, setFocusExtensions] = React.useState(false);
+    const extensionsAnchor = React.useRef(null);
+    React.useEffect(() => {
+      if (tab !== 'tools' || !focusExtensions) return;
+      extensionsAnchor.current?.focus();
+      setFocusExtensions(false);
+    }, [tab, focusExtensions]);
+    const openExtensions = () => { setFocusExtensions(true); setTab('tools'); };
     // 性能页只读快照：打开这一页才取一次，不轮询、不常驻。
     const [perf, setPerf] = React.useState(null);
     const [perfPrefs, setPerfPrefs] = React.useState(null);
@@ -323,10 +333,10 @@ export function createNo996SettingsSection(React, BrandMark) {
             badge: h(Badge, { tone: visionReady ? 'success' : 'idle' }, vision?.managed ? '已安装' : '未安装'),
             detail: vision ? `${vision.managed ? '已安装' : '未安装'} · 运行时 ${vision.runtime?.ready ? '已就绪' : '缺失'}` : '组件状态读取中…',
           }),
-          // The tool catalogue is one number to read here, not a second navigation:
-          // the tabs above already go to it, and per-mode trimming is what the
-          // number actually means now.
-          h(Row, { label: '工具与技能', detail: `${tools.length} 个已注册工具 · ${skills.length} 个内置技能 · 按制片模式发送` }),
+          // A catalogue is not a model request: conditional tools and other
+          // plugins can make the actual step differ from this static directory.
+          h(Row, { label: '工具与技能', detail: '剪辑能力按会话和制片模式提供；工具目录见高级与诊断' },
+            h(Btn, { onClick: openExtensions }, '管理第三方')),
         ),
       )),
 
@@ -441,6 +451,11 @@ export function createNo996SettingsSection(React, BrandMark) {
         h(Card, { title: '创作能力', hint: '管理剪辑对话的技能和能力' },
           h(CapabilityControls, { Row, Badge, Switch }),
         ),
+        h('div', { ref: extensionsAnchor, tabIndex: -1, 'data-no996-extension-anchor': '1' },
+          h(Card, { title: '第三方工具与技能', hint: '只影响剪辑对话；不会修改 DSH 的全局插件配置。' },
+            h(AgentExtensionControls, { Row, Badge }),
+          ),
+        ),
         h(Card, { title: '技能与创作提示词', hint: '本地导入、按轮引用或设为项目默认' },
           h(CreationLibraryControls, {
             Row, Badge, Btn, Input, Textarea, Select, Field, Switch, Icon, EmptyState, Segmented,
@@ -489,7 +504,7 @@ export function createNo996SettingsSection(React, BrandMark) {
       panel('advanced', h(React.Fragment, null,
         h(Card, {
           title: '技能与工具目录',
-          hint: '仅列出剪辑台内置技能，不包含 DSH 全局技能',
+          hint: '列出插件内置能力；不代表模型某一步实际收到的工具或技能。',
         },
           h(Disclosure, {
             title: `内置技能（${skills.length}）`,

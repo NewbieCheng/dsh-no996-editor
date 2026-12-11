@@ -43,7 +43,7 @@ export function visibleToolNames(names, phase) {
 export function toolVisibleForWorkMode(name, state) {
   const mode = typeof state?.mode === 'string' ? state.mode : '';
   if (!mode) return toolVisibleInMode(name, undefined);
-  if (mode === 'batch') return core.has(name) || planning.has(name);
+  if (mode === 'batch') return name === 'no996_batch' || core.has(name) || planning.has(name);
   if (mode === 'auto') return toolVisibleInMode(name, state?.effective || 'chat');
   return toolVisibleInMode(name, mode === 'design' ? 'design' : mode === 'produce' ? 'produce' : 'chat');
 }

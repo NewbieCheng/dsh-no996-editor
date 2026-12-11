@@ -18,7 +18,7 @@ test('a finished child moves its work out of making', () => {
 test('a child that stopped without a draft needs attention, and says why', () => {
   const next = settleWork(doc('making'), { workId: 'work-1', ok: false, reason: '没有产出草稿' });
   assert.equal(next.works[0].state, 'needsAttention');
-  assert.equal(next.works[0].lastError, '没有产出草稿');
+  assert.deepEqual(next.works[0].lastError, { code: 'BATCH_CHILD_FAILED', message: '没有产出草稿' });
 });
 
 test('settling twice is idempotent, not an error', () => {

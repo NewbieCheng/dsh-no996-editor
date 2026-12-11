@@ -35,7 +35,8 @@ export function apply(ctx) {
     try { notifyControllerWalletDirty(reason); } catch { /* ignore */ }
   };
 
-  ctx.effect(() => ctx.tools.register(createDraftTool()), 'openfilm: draft tool');
+  const draftTool = createDraftTool();
+  ctx.effect(() => ctx.tools.register(draftTool), 'openfilm: draft tool');
   const llmReg = registerNo996LlmProvider(ctx, {
     auth: workbenchAuth,
     resolveAttachments: () => ctx.get?.('attachments'),
@@ -60,6 +61,7 @@ export function apply(ctx) {
         llmReg.refresh?.();
       },
       searchProvider: webReg.searchProvider,
+      draftTool,
       registerWalletDirtyListener: (fn) => { notifyControllerWalletDirty = fn; },
     }),
     'openfilm: Studio',

@@ -1,10 +1,9 @@
 - insert:
     - id: no996-editor
       name: '@newbiecheng/dsh-no996-editor'
-    # OpenFilm's editing session: a whitelist, not a denylist. Only the plugins below are mounted, so
-    # only their tools exist for the agent — anything else (codegraph, subagents, goals, Office, image
-    # generation) is absent by construction. Third-party tools are deliberately not mentioned here at
-    # all: someone else installing a plugin must never collide with this preset.
+    # These are preset-scoped contributions, not a global-tool or skill allowlist.
+    # Host-wide registrations can still be visible to this agent; the settings
+    # surface must not claim isolation until the Host policy has been verified.
     #
     # Reading is the point (read/read_image/glob/grep), editing goes through edit/write or the
     # openfilm_* tools, and running is pwsh/bash for the bundled OpenFilm CLI (plus openfilm_cli for
@@ -13,7 +12,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: openfilm-video-editing
-        name: 视频创作台 剪辑与动效
+        name: 视频剪辑
         description: 根据素材和目标剪辑影片，制作动效并验证成片。
         plugins:
           - id: persona

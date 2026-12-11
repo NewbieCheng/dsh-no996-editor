@@ -154,6 +154,32 @@ test('the panel view hides the bindings, and the binding keeps them for opening'
   assert.throws(() => service.read('batch-nope'), error => error.code === 'BATCH_NOT_FOUND');
 });
 
+test('opening a batch work honors its own stored part and never creates another', async () => {
+  const { service, studio, subagents } = await setup();
+  await service.startBatch({ batchId: 'batch-abc123', projectId, sourceSessionId: 'session-1', works: works() });
+  const first = await service.open('batch-abc123', 'work-a');
+  const second = await service.open('batch-abc123', 'work-b');
+  assert.equal(first.conversation, 'work-work-a');
+  assert.equal(second.conversation, 'work-work-b');
+  assert.equal(studio.calls.filter(call => call.kind === 'createPart').length, 2);
+  assert.equal(subagents.started.length, 2);
+});
+
+test('activation results settle exact works without claiming delivery', async () => {
+  const subagents = fakeSubagents();
+  const original = subagents.startActivation;
+  const finish = [];
+  subagents.startActivation = async spec => ({ ...await original(spec), result: new Promise(resolve => finish.push(resolve)) });
+  const { store, service } = await setup({ subagents });
+  const id = 'batch-result-1';
+  await service.startBatch({ batchId: id, projectId, works: works() });
+  finish[1]({ stopReason: 'error' });
+  finish[0]({ stopReason: 'completed' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(store.get(id).works.map(work => work.state), ['checking', 'needsAttention']);
+  assert.equal(store.get(id).works[1].lastError.code, 'BATCH_CHILD_FAILED');
+});
+
 test('each work binds its child session to its own project conversation', async () => {
   const store = fakeStore();
   const bound = [];

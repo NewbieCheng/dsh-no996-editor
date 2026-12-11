@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..248b84d
+index 0000000..827395f
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,350 @@
 +'use client';
 +
 +import React from 'react';
@@ -39,6 +39,8 @@ index 0000000..248b84d
 +  const t = useT();
 +  const state = useAgentWorkMode(projectId, conversation, agent);
 +  const [open, setOpen] = React.useState(false);
++  const [saving, setSaving] = React.useState(false);
++  const [saveFailed, setSaveFailed] = React.useState(false);
 +  /* 模式存在「项目 + 对话」上：没有项目就落不下去，点了也不会生效。
 +     所以这里显式判绑，界面上说清原因，而不是让人以为点坏了。 */
 +  const bound = Boolean(projectId && projectId.trim());
@@ -63,14 +65,18 @@ index 0000000..248b84d
 +      ? 'text-[#4fd1a5]'
 +      : 'text-[var(--text-muted)]';
 +
-+  const pick = (mode: WorkMode) => {
-+    setOpen(false);
-+    void setAgentWorkMode(projectId, conversation, agent, mode);
++  const save = async (request: () => ReturnType<typeof setAgentWorkMode>, close: boolean) => {
++    if (saving || !bound) return;
++    setSaving(true);
++    setSaveFailed(false);
++    try {
++      if (await request()) { if (close) setOpen(false); }
++      else setSaveFailed(true);
++    } catch { setSaveFailed(true); }
++    finally { setSaving(false); }
 +  };
-+
-+  const toggleAutoExport = () => {
-+    void setAgentAutoExport(projectId, conversation, agent, !autoExport);
-+  };
++  const pick = (mode: WorkMode) => void save(() => setAgentWorkMode(projectId, conversation, agent, mode), true);
++  const toggleAutoExport = () => void save(() => setAgentAutoExport(projectId, conversation, agent, !autoExport), false);
 +
 +  return (
 +    <Popover
@@ -102,6 +108,8 @@ index 0000000..248b84d
 +        <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-[var(--text-faint)]">
 +          {t('workMode.heading')}
 +        </div>
++        {saving ? <p role="status" className="px-2.5 py-1 text-xs">正在保存…</p> : null}
++        {saveFailed ? <p role="alert" className="px-2.5 py-1 text-xs text-[var(--text)]">未能保存当前对话的制片设置。请等会话连接后重试。</p> : null}
 +        {bound ? null : (
 +          <div className="mx-1 mb-1 rounded-[6px] bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] leading-snug text-[var(--text-muted)]" data-work-mode-hint="needs-project">
 +            {t('workMode.needsProject')}
@@ -114,6 +122,7 @@ index 0000000..248b84d
 +              key={id}
 +              type="button"
 +              onMouseDown={keepFocus}
++              disabled={!bound || saving}
 +              onClick={() => pick(id)}
 +              className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]"
 +            >
@@ -141,6 +150,7 @@ index 0000000..248b84d
 +          role="switch"
 +          aria-checked={autoExport}
 +          onMouseDown={keepFocus}
++          disabled={!bound || saving}
 +          onClick={toggleAutoExport}
 +          data-chat-auto-export-toggle={autoExport ? 'true' : 'false'}
 +          className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]"
@@ -186,6 +196,7 @@ index 0000000..248b84d
 +interface WorkView {
 +  workId: string;
 +  title: string;
++  editorReady?: boolean;
 +  state: WorkState;
 +  lastError?: { code?: string; message?: string };
 +}
@@ -208,10 +219,11 @@ index 0000000..248b84d
 +  needsAttention: '需要处理',
 +};
 +
-+async function callBatch(body: unknown): Promise<any> {
++async function callBatch(body: unknown, signal?: AbortSignal): Promise<any> {
 +  const response = await fetch('/api/no996-openfilm/batch', {
 +    method: 'POST',
 +    credentials: 'same-origin',
++    signal,
 +    headers: { 'content-type': 'application/json', accept: 'application/json' },
 +    body: JSON.stringify(body),
 +  });
@@ -220,39 +232,38 @@ index 0000000..248b84d
 +  return value;
 +}
 +
-+export function BatchProgressPill({ disabled = false, projectId = '' }: { disabled?: boolean; projectId?: string }) {
++export function BatchProgressPill({ disabled = false, projectId, conversation }: { disabled?: boolean; projectId: string; conversation: string }) {
 +  const [batches, setBatches] = React.useState<BatchView[]>([]);
++  const [selectedBatch, setSelectedBatch] = React.useState('');
 +  const [open, setOpen] = React.useState(false);
 +  const [busy, setBusy] = React.useState('');
 +  const [error, setError] = React.useState('');
 +  const anchorRef = React.useRef<HTMLButtonElement>(null);
 +
 +  React.useEffect(() => {
-+    let live = true;
-+    let timer: ReturnType<typeof setInterval> | undefined;
-+    /* 只在第一次成功读取后开始轮询：宿主没挂这条路由时（比如内核换成独立包之前的老壳），
-+       每 10 秒一次的 404 会把诊断日志刷满，也白费请求。失败一次就停，点开胶囊时再试。 */
-+    let stopped = false;
++    const request = new AbortController();
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    setBatches([]);
++    if (!projectId) return;
 +    const tick = async () => {
-+      if (stopped) return;
 +      try {
-+        const value = await callBatch({ action: 'list' });
-+        if (live) { setBatches(Array.isArray(value?.batches) ? value.batches : []); setError(''); }
-+        if (!timer && live) timer = setInterval(tick, 10000);
++        if (document.visibilityState !== 'hidden') {
++          const value = await callBatch({ action: 'list', projectId, ...(conversation ? { conversation } : {}) }, request.signal);
++          if (!request.signal.aborted) setBatches(Array.isArray(value?.batches) ? value.batches : []);
++        }
++        if (!request.signal.aborted) timer = setTimeout(tick, 10000);
 +      } catch {
-+        stopped = true;
-+        if (timer) { clearInterval(timer); timer = undefined; }
-+        if (live) setError('读不到制片进度');
++        if (!request.signal.aborted) setError('读不到制片进度');
 +      }
 +    };
-+    void (async () => { stopped = false; await tick(); })();
-+    return () => { live = false; if (timer) clearInterval(timer); };
-+  }, []);
++    void tick();
++    return () => { request.abort(); if (timer) clearTimeout(timer); };
++  }, [projectId, conversation]);
 +
 +  /* 只属于这一条对话所在的影片：切到别的影片时，这条胶囊不该跟着出现，
 +     否则会让人以为"新开的这个也在批量制片"。 */
 +  const scoped = projectId ? batches.filter(batch => batch.projectId === projectId) : batches;
-+  const latest = scoped[0];
++  const latest = scoped.find(batch => batch.batchId === selectedBatch) ?? scoped[0];
 +  const works = latest?.works ?? [];
 +  if (!latest || works.length === 0) return null;
 +
@@ -267,7 +278,12 @@ index 0000000..248b84d
 +    try {
 +      const value = await callBatch({ action: 'open', batchId: latest.batchId, workId: work.workId });
 +      if (!value?.projectId) { setError('这条影片还没准备好'); return; }
-+      window.location.assign(`/projects/${value.projectId}`);
++      const accepted = !window.dispatchEvent(new CustomEvent('no996-openfilm:open-work', {
++        cancelable: true,
++        detail: { projectId: value.projectId, conversation: value.conversation },
++      }));
++      if (!accepted) { setError('无法打开作品编辑器，请重试'); return; }
++      setOpen(false);
 +    } catch (cause) {
 +      setError(cause instanceof Error ? cause.message : '打不开这条影片');
 +    } finally {
@@ -305,18 +321,21 @@ index 0000000..248b84d
 +        </button>
 +      )}
 +    >
-+      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`} onKeyDown={keepFocus}>
++      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`}>
 +        <div className="flex items-center justify-between px-1 pb-2 text-[11px] text-[var(--text-muted)]">
 +          <span>{latest.deliveryPolicy === 'reviewFirst' ? '先看草稿' : '自动交付'}</span>
 +          <span className="tabular-nums">{done}/{works.length}</span>
 +        </div>
-+        {error ? <p className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
++        {scoped.length > 1 && <select aria-label="选择制片批次" value={latest.batchId} disabled={Boolean(busy)} onChange={event => { setSelectedBatch(event.currentTarget.value); setError(''); }} className="mb-2 w-full rounded border border-[var(--border)] bg-[var(--bg-panel)] px-1 py-1 text-xs">
++          {scoped.map((batch, index) => <option key={batch.batchId} value={batch.batchId}>{index === 0 ? '最近一批' : `历史批次 ${index}`} · {batch.works[0]?.title ?? '制片'}</option>)}
++        </select>}
++        {error ? <p role="alert" className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
 +        <ul className="flex flex-col">
 +          {works.map(work => (
 +            <li key={work.workId} className="flex items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-[var(--bg-hover)]">
 +              <span className="min-w-0 flex-1 truncate" title={work.title}>{work.title}</span>
 +              <span className="shrink-0 text-[11px] text-[var(--text-muted)]" title={work.lastError?.message}>{LABEL[work.state] ?? work.state}</span>
-+              {work.state === 'queued'
++              {!work.editorReady
 +                ? null
 +                : (
 +                  <button
@@ -325,7 +344,7 @@ index 0000000..248b84d
 +                    disabled={Boolean(busy)}
 +                    className="shrink-0 rounded border border-[var(--bg-hover)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
 +                  >
-+                    {busy === work.workId ? '打开中…' : '打开'}
++                    {busy === work.workId ? '打开中…' : '编辑器'}
 +                  </button>
 +                )}
 +            </li>

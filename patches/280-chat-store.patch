@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
-index a167a47..d5c6ca3 100644
+index a167a47..97ce97f 100644
 --- a/apps/desktop/chat/src/lib/chat-store.ts
 +++ b/apps/desktop/chat/src/lib/chat-store.ts
 @@ -1,19 +1,14 @@
@@ -189,10 +189,7 @@ index a167a47..d5c6ca3 100644
 +  // If the initial read failed, leave its read-before-write guard in place:
 +  // only the target was merged here, not the complete project history.
 +  return 'ready';
- }
--/** The project's conversations as held here, the chat drawn again as they change. */
--export function useChatSessions(project: string): ProjectSessionItem[] {
--  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
++}
 +
 +/**
 + * Delete one conversation for good: its record, and every turn it still held.
@@ -207,7 +204,10 @@ index a167a47..d5c6ca3 100644
 +  chat.turns = chat.turns.filter((entry) => entry.turn.sessionId !== id);
 +  if (chat.last === id) chat.last = null;
 +  writeSessions(project);
-+}
+ }
+-/** The project's conversations as held here, the chat drawn again as they change. */
+-export function useChatSessions(project: string): ProjectSessionItem[] {
+-  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
 +
 +export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
 +export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
@@ -229,7 +229,7 @@ index a167a47..d5c6ca3 100644
  /** A conversation deleted: its turns out of the record held here (the app takes their files, src/chat-store.mjs
   * deleteConversation; the list without it is written as any change to it is). */
  export function dropChatTurns(project: string, sessionId: string) {
-@@ -149,32 +185,29 @@ export function putChatTurn(project: string, entry: SavedTurn) {
+@@ -149,32 +185,25 @@ export function putChatTurn(project: string, entry: SavedTurn) {
    void app.chat.saveTurn(project, entry.turn, entry.items).catch(() => { /* kept for this launch */ });
  }
  
@@ -249,10 +249,6 @@ index a167a47..d5c6ca3 100644
 +/* no996 rebase: re-added from upstream v0.5.5 */
 +export function updateChatSessions(project: string, change: (list: ProjectSessionItem[]) => ProjectSessionItem[]) {
 +  setChatSessions(project, change(chatSessions(project)));
-+}
-+
-+export function useChatSessions(project: string): ProjectSessionItem[] {
-+  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
 +}
 +
  export type ProjectChatState =

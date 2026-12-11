@@ -155,6 +155,9 @@ function createFakeCtx({ holdTurn = false, models } = {}) {
     prompts,
     selectedModels,
     cancelled,
+    async emitLifecycle(event, agent, next, payload = {}) {
+      for (const listener of listeners.get(event) ?? []) await listener({ ...payload, agent }, next);
+    },
   };
 }
 
@@ -201,6 +204,212 @@ test('a reloaded page adopts the turn still running instead of prompting it agai
   assert.ok(events.some(item => item.event.kind === 'done'));
 });
 
+test('replacing a live Agent with the same session id does not erase its project binding', async () => {
+  const project = makeProject();
+  const { ctx, created, emitLifecycle } = createFakeCtx();
+  const service = createDshNativeAgentService({
+    ctx, verifier: async id => id === project.projectId ? project : null,
+    store: createDshSessionStore(), emit: async () => true,
+  });
+  try {
+    await service.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+    const sessionId = created[0].sessionId;
+    const oldAgent = { id: sessionId, session: { id: sessionId, header: { agentPreset: 'openfilm-video-editing' } } };
+    const newAgent = { id: sessionId, session: { id: sessionId, header: { agentPreset: 'openfilm-video-editing' } } };
+    await emitLifecycle('agent/disposed', oldAgent);
+    await emitLifecycle('agent/created', newAgent);
+    assert.equal(service.isProjectAgent(newAgent), true);
+    assert.deepEqual(service.projectOfAgent(newAgent), { projectId: project.projectId, path: project.path, conversation: 'conv-1' });
+    assert.equal(service.isProjectAgent({ id: 'other', session: { id: 'other' } }), false);
+  } finally { await service.close(); }
+});
+
+test('a bound project Agent loses access immediately when its live preset changes', async () => {
+  const project = makeProject();
+  const { ctx, created } = createFakeCtx();
+  let livePreset = 'openfilm-video-editing';
+  ctx.get = name => name === 'agentPresets' ? { presetForSession: () => livePreset } : undefined;
+  const service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
+  try {
+    await service.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+    const id = created[0].sessionId;
+    const agent = { id, session: { id, header: { agentPreset: 'openfilm-video-editing', cwd: project.path } } };
+    ctx.agents = { get: value => value === id ? agent : undefined };
+    assert.equal(service.isProjectAgent(agent), true);
+    livePreset = 'other-preset';
+    assert.equal(service.isProjectAgent(agent), false, 'stale header cannot retain project access');
+    assert.equal(service.projectOfAgent(agent), undefined);
+    assert.equal(await service.ensureAgentBinding(agent), false);
+    livePreset = null;
+    assert.equal(service.isProjectAgent(agent), false, 'an explicitly empty current selection fails closed');
+    livePreset = 'openfilm-video-editing';
+    assert.equal(service.isProjectAgent(agent), true, 'the verified original binding remains usable on returning');
+    ctx.get = () => ({ presetForSession: () => { throw new Error('unavailable'); } });
+    assert.equal(service.isProjectAgent(agent), false, 'a failing live projection never falls back to the stale header');
+  } finally { await service.close(); }
+});
+
+test('a stored binding is not hydrated until its project conversation is opened', async () => {
+  const project = makeProject();
+  const { ctx, created, emitLifecycle } = createFakeCtx();
+  const store = createDshSessionStore();
+  const options = { ctx, verifier: async id => id === project.projectId ? project : null, store, emit: async () => true };
+  const first = createDshNativeAgentService(options);
+  await first.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+  const sessionId = created[0].sessionId;
+  await first.close();
+  const second = createDshNativeAgentService(options);
+  try {
+    const agent = { id: sessionId, session: { id: sessionId, header: { agentPreset: 'openfilm-video-editing' } } };
+    await emitLifecycle('agent/created', agent);
+    assert.equal(second.isProjectAgent(agent), false, 'without verified live-agent and archive state, the stored binding is not trusted');
+    await second.attach(project.projectId, 'conv-1', { key: 'new-key' });
+    assert.equal(second.isProjectAgent(agent), true, 'opening the exact project conversation hydrates it');
+    assert.equal(created.length, 1, 'hydration does not create a duplicate session');
+  } finally { await second.close(); }
+});
+
+test('a verified live native session restores its exact project binding before a step', async () => {
+  const project = makeProject();
+  const { ctx, created, emitLifecycle } = createFakeCtx();
+  const store = createDshSessionStore();
+  let ready = true;
+  const options = { ctx, verifier: async id => ready && id === project.projectId ? project : null,
+    store, emit: async () => true, canRestoreAgent: () => true };
+  const first = createDshNativeAgentService(options);
+  await first.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+  const sessionId = created[0].sessionId;
+  await first.close();
+  const agent = { id: sessionId, session: { id: sessionId, header: { cwd: project.path, agentPreset: 'openfilm-video-editing' } } };
+  ctx.agents = { get: id => id === sessionId ? agent : undefined, list: () => [] };
+  ready = false;
+  const second = createDshNativeAgentService(options);
+  try {
+    await emitLifecycle('agent/created', agent);
+    assert.equal(second.isProjectAgent(agent), false, 'an unavailable project remains unbound');
+    ready = true;
+    assert.equal(await second.ensureAgentBinding(agent), true);
+    assert.deepEqual(second.projectOfAgent(agent), { projectId: project.projectId, path: await (await import('node:fs/promises')).realpath(project.path), conversation: 'conv-1' });
+    assert.equal(created.length, 1, 'no new native session is created');
+  } finally { await second.close(); }
+});
+
+test('native binding restoration refuses wrong cwd, archived state and ambiguous mappings', async () => {
+  const project = makeProject();
+  const other = makeProject();
+  const { ctx, emitLifecycle } = createFakeCtx();
+  const store = createDshSessionStore();
+  const id = 'session-existing';
+  store.setSession(project.projectId, 'conv-1', { sessionId: id, cwd: project.path });
+  const agent = { id, session: { id, header: { cwd: other.path, agentPreset: 'openfilm-video-editing' } } };
+  ctx.agents = { get: () => agent, list: () => [] };
+  let allowed = true;
+  const service = createDshNativeAgentService({ ctx, verifier: async () => project, store,
+    emit: async () => true, canRestoreAgent: () => allowed });
+  try {
+    await emitLifecycle('agent/created', agent);
+    assert.equal(service.isProjectAgent(agent), false, 'a foreign cwd cannot claim the binding');
+    agent.session.header.cwd = project.path;
+    allowed = false;
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.isProjectAgent(agent), false, 'unavailable or archived sessions remain unbound');
+    allowed = true;
+    store.setSession('proj_other', 'conv-2', { sessionId: id, cwd: other.path });
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.isProjectAgent(agent), false, 'ambiguous session ids never pick a project');
+  } finally { await service.close(); }
+});
+
+test('binding removed while project verification is pending cannot be restored', async () => {
+  const project = makeProject();
+  const { ctx, emitLifecycle } = createFakeCtx();
+  const store = createDshSessionStore();
+  const id = 'session-existing';
+  store.setSession(project.projectId, 'conv-1', { sessionId: id, cwd: project.path });
+  const agent = { id, session: { id, header: { cwd: project.path, agentPreset: 'openfilm-video-editing' } } };
+  ctx.agents = { get: () => agent, list: () => [] };
+  let resume;
+  const gate = new Promise(resolve => { resume = resolve; });
+  const service = createDshNativeAgentService({ ctx, verifier: async () => { await gate; return project; },
+    store, emit: async () => true, canRestoreAgent: () => true });
+  try {
+    const pending = emitLifecycle('agent/created', agent);
+    store.removeSession(project.projectId, 'conv-1');
+    resume();
+    await pending;
+    assert.equal(service.isProjectAgent(agent), false);
+  } finally { await service.close(); }
+});
+
+test('explicit Auto requests prepare the right tool phase before the first prompt without altering user text', async () => {
+  const project = makeProject();
+  const { ctx, prompts } = createFakeCtx();
+  const originalPrompt = ctx.sessionController.prompt;
+  const seen = [];
+  let service;
+  ctx.sessionController.prompt = async request => {
+    seen.push(service.getWorkMode(project.projectId, 'conv-1'));
+    return originalPrompt(request);
+  };
+  service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
+  try {
+    await service.send(project.projectId, { conversation: 'conv-1', key: 'one', text: '帮我做一条视频' });
+    assert.equal(seen[0].effective, 'produce');
+    assert.equal(seen[0].autoExport, false, 'phase detection does not authorize export');
+    assert.equal(prompts[0].content.at(-1).text, '帮我做一条视频');
+    service.setWorkMode(project.projectId, 'conv-1', { mode: 'design' });
+    await service.send(project.projectId, { conversation: 'conv-1', key: 'two', text: '帮我做一条视频' });
+    assert.equal(seen[1].mode, 'design', 'manual mode wins over text inference');
+    assert.equal(seen[1].effective, 'design');
+    service.setWorkMode(project.projectId, 'conv-1', { mode: 'auto', effective: 'chat' });
+    await service.send(project.projectId, { conversation: 'conv-1', key: 'three', text: '转写这段口播' });
+    assert.equal(seen[2].effective, 'produce');
+    assert.equal(prompts[2].content.at(-1).text, '转写这段口播');
+    assert.equal(prompts.length, 3, 'each panel submission prompts the session controller exactly once');
+  } finally { await service.close(); }
+});
+
+test('native inbox hints select phase before tool admission without trusting later or mixed messages', async () => {
+  const project = makeProject();
+  const { ctx, created, emitLifecycle, prompts } = createFakeCtx();
+  const service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
+  try {
+    await service.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '看一下项目' });
+    const id = created[0].sessionId;
+    const agent = { id, session: { id, header: { cwd: project.path, agentPreset: 'openfilm-video-editing' } } };
+    let boundary = { lastTurn: 1, openTurnStartSeq: 10, lastStepStartSeq: null };
+    ctx.agents = { get: candidate => candidate === id ? agent : undefined, turnBoundaryOf: () => boundary };
+    const user = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '帮我做一条视频' }] };
+    const context = { ...user, source: { kind: 'runtime-context' } };
+    const claim = message => emitLifecycle('agent/inbox/claimed', agent, undefined, { message, turn: boundary.lastTurn });
+    await claim(context);
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat');
+    boundary = { lastTurn: 2, openTurnStartSeq: 20, lastStepStartSeq: 21 };
+    await claim(user);
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'later steps do not select a phase');
+    boundary = { lastTurn: 3, openTurnStartSeq: 30, lastStepStartSeq: 21 };
+    await claim(user); await claim(user);
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'multiple user messages are ambiguous');
+    boundary = { lastTurn: 4, openTurnStartSeq: 40, lastStepStartSeq: 21 };
+    await claim(context); await claim(user);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'capture alone does not mutate phase');
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'produce');
+    boundary = { lastTurn: 5, openTurnStartSeq: 50, lastStepStartSeq: 45 };
+    await claim({ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '什么是分镜？' }] });
+    await service.ensureAgentBinding(agent);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat');
+    service.setWorkMode(project.projectId, 'conv-1', { mode: 'chat' });
+    boundary = { lastTurn: 6, openTurnStartSeq: 60, lastStepStartSeq: 55 };
+    await claim(user); await service.ensureAgentBinding(agent);
+    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'manual mode prevails');
+    assert.equal(prompts.length, 1, 'no additional model call is introduced');
+  } finally { await service.close(); }
+});
+
 test('native agent creates preset-bound sessions per conversation, streams frames, and authorizes project agents', async () => {
   const project = makeProject();
   const { ctx, created, prompts, selectedModels } = createFakeCtx();
@@ -225,8 +434,8 @@ test('native agent creates preset-bound sessions per conversation, streams frame
     assert.equal(selectedModels.length, 1);
 
     // Native agent authorization without MCP
-    assert.equal(service.isProjectAgent({ session: { id: created[0].sessionId } }), true);
-    assert.deepEqual(service.projectOfAgent({ session: { id: created[0].sessionId } }), {
+    assert.equal(service.isProjectAgent({ id: created[0].sessionId, session: { id: created[0].sessionId, header: { agentPreset: 'openfilm-video-editing' } } }), true);
+    assert.deepEqual(service.projectOfAgent({ id: created[0].sessionId, session: { id: created[0].sessionId, header: { agentPreset: 'openfilm-video-editing' } } }), {
       projectId: project.projectId,
       path: project.path,
       conversation: '',

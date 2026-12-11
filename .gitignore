@@ -18,6 +18,10 @@ node_modules/
 # 发布产物不进 git（用 npm pack 生成到 dist/）
 dist/
 
+# 本机 pnpm 内容寻址缓存（1.5 GB，绝不入库）
+.pnpm-store/
+/tmp-store/
+
 # npm 发布凭据（只放本机，绝不入库）
 .npmrc.gitlab
 .gitlab-npm-token.tmp

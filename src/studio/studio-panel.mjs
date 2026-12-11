@@ -1,3 +1,5 @@
+import { STUDIO_WAIT_MS, STUDIO_WAIT_SECONDS } from './restart-backend.mjs';
+
 /** The video panel: the official OpenFilm desktop shell, full width.
  *
  * The official shell carries its own Studio, its own chat column and its own
@@ -76,6 +78,7 @@ export function createStudioPanel(React) {
           type: 'no996-openfilm:navigate', version: 1,
           projectId: target.projectId, requestId: target.requestId,
           ...(target.sessionId ? { sessionId: target.sessionId } : {}),
+          ...(target.editor === 'cut' ? { editor: 'cut' } : {}),
         }, new URL(urlRef.current).origin);
         return true;
       } catch { return false; }
@@ -162,10 +165,10 @@ export function createStudioPanel(React) {
         clearTimeout(timer);
         timer = setTimeout(() => {
           if (!heardRef.current) {
-            reportPanelDiag({ level: 'error', layer: 'ui', code: 'IFRAME_SILENT_TIMEOUT', location: 'src/studio/studio-panel.mjs:watchNavigation', summary: '工作台 iframe 90 秒未收到 boot 信号' });
+            reportPanelDiag({ level: 'error', layer: 'ui', code: 'IFRAME_SILENT_TIMEOUT', location: 'src/studio/studio-panel.mjs:watchNavigation', summary: `工作台 iframe ${STUDIO_WAIT_SECONDS} 秒未收到 boot 信号` });
             setSilent(true);
           }
-        }, 90000); // 慢机器兜底：真正卡死时也要等足够久，不再 20 秒就判死
+        }, STUDIO_WAIT_MS);
       };
       watchNavigationRef.current = watchNavigation;
       watchNavigation();

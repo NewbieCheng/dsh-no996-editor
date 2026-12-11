@@ -1,8 +1,8 @@
 diff --git a/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx b/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
-index 4d1fa53..b052e8b 100644
+index 4d1fa53..2b14214 100644
 --- a/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
 +++ b/packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx
-@@ -14,9 +14,9 @@
+@@ -14,16 +14,16 @@
   */
  import React from 'react';
  import { createPortal } from 'react-dom';
@@ -14,6 +14,14 @@ index 4d1fa53..b052e8b 100644
  import { customProblem } from './CustomServices';
  import { ProviderMark } from './ProviderMark';
  import { DialogClose, DialogIdentity } from './DialogIdentity';
+ import { SettingsButton, SettingsField, SettingsLinkButton, settingsError, settingsLink } from './ui';
+ 
+ /** Where a new built-in provider is proposed, and what it needs. */
+-const ADDING_PROVIDERS = 'https://github.com/openfilm/openfilm/blob/main/CONTRIBUTING.md#adding-a-media-provider';
++const ADDING_PROVIDERS = 'https://github.com/NewbieCheng/openfilm/blob/main/CONTRIBUTING.md#adding-a-media-provider';
+ 
+ /** Video search: a clip's frame with its play mark, found with a magnifier (as image search finds a picture). */
+ const VideoSearch = createLucideIcon('video-search', [
 @@ -47,37 +47,31 @@ const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5
   */
  export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {

@@ -59,6 +59,30 @@ test('a raw child-process failure is replaced with a clear, non-retryable answer
   assert.doesNotMatch(JSON.stringify(body), /powershell|Command failed/);
 });
 
+test('the same-origin batch handler owns the request even when it answers slowly', async (t) => {
+  const path = '/api/no996-openfilm/batch';
+  let upstream = 0;
+  let local = 0;
+  const studio = await boot((req, res) => { upstream++; res.writeHead(404).end(); }, {
+    pluginApi: { [path]: async (req, res) => {
+      local++;
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      await new Promise(resolve => setTimeout(resolve, 25));
+      res.writeHead(200).end(body);
+    } },
+  });
+  t.after(() => studio.close());
+  const headers = { 'sec-fetch-site': 'same-origin', origin: studio.origin };
+  const reply = await fetch(studio.origin + path, { method: 'POST', headers, body: '{"action":"list"}' });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), { action: 'list' });
+  const denied = await fetch(studio.origin + path, { method: 'POST', headers: { 'sec-fetch-site': 'cross-site', origin: 'https://example.invalid' }, body: '{}' });
+  assert.equal(denied.status, 403);
+  assert.equal(local, 1);
+  assert.equal(upstream, 0);
+});
+
 test('an ordinary upstream error keeps its own message and status', async (t) => {
   const studio = await boot((req, res) => {
     res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });

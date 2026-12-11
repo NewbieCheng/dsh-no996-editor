@@ -1,18 +1,18 @@
 const PROJECT_ID = /^[A-Za-z0-9_-]{6,40}$/;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-export async function readWorkspaceEditingTarget(sessionId, signal, request = globalThis.fetch) {
+export async function readWorkspaceEditingTarget(sessionId, signal, request = globalThis.fetch, open = false) {
   const response = await request('/api/no996-openfilm/editing-session-target', {
     method: 'POST', credentials: 'same-origin', signal,
     headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ sessionId }),
+    body: JSON.stringify({ sessionId, ...(open ? { open: true } : {}) }),
   });
   if (!response.ok) throw new Error('EDITING_TARGET_UNAVAILABLE');
   const { target } = await response.json();
   if (target === null) return null;
   if (typeof target?.projectId !== 'string' || !PROJECT_ID.test(target.projectId) ||
       typeof target?.conversationId !== 'string' || !CONVERSATION_ID.test(target.conversationId) ||
-      typeof target?.archived !== 'boolean') throw new Error('EDITING_TARGET_INVALID');
+      typeof target?.archived !== 'boolean' || (target.editor !== undefined && target.editor !== 'cut')) throw new Error('EDITING_TARGET_INVALID');
   return target;
 }
 
@@ -21,7 +21,8 @@ export async function openWorkspaceEditingTarget({ sessionId, signal, readTarget
   const target = await readTarget(sessionId, signal);
   if (signal.aborted || !target || target.archived) return false;
   selectPanel();
-  navigate(target.projectId, target.conversationId);
+  if (target.editor === 'cut') navigate(target.projectId, target.conversationId, 'cut');
+  else navigate(target.projectId, target.conversationId);
   return true;
 }
 
@@ -47,7 +48,7 @@ export function createWorkspaceEditingAction(React, { t, layout, navigate }) {
     if (state?.sessionId !== sessionId || (!state?.target && !state?.failure)) return null;
     const { opening, failure, target } = state;
     const archived = target?.archived === true;
-    const label = archived ? t('editingTargetArchived') : failure ? t('editingTargetRetry') : t('editingTargetOpen');
+    const label = archived ? t('editingTargetArchived') : failure ? t('editingTargetRetry') : t(target?.editor === 'cut' ? 'editingTargetEditor' : 'editingTargetOpen');
     return h('button', {
       type: 'button', disabled: archived || opening, title: label,
       style: { paddingInline: '6px', minHeight: '24px', color: 'var(--dsw-alias-label-primary)', whiteSpace: 'nowrap' },
@@ -59,7 +60,7 @@ export function createWorkspaceEditingAction(React, { t, layout, navigate }) {
         setState({ sessionId, target, failure, opening: true });
         try {
           const opened = await openWorkspaceEditingTarget({
-            sessionId, signal, readTarget: readWorkspaceEditingTarget,
+            sessionId, signal, readTarget: (id, cancel) => readWorkspaceEditingTarget(id, cancel, globalThis.fetch, true),
             selectPanel: () => layout.selectPanel('no996-openfilm'), navigate,
           });
           if (!controller.signal.aborted) setState({ sessionId, target, failure: !opened });

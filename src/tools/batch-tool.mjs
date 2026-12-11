@@ -11,7 +11,7 @@ const MAX_WORKS = 10;
 
 const fail = (message, code) => Object.assign(new Error(message), { code });
 
-export function createBatchTool({ isProjectAgent, projectOf, service, newBatchId, capability } = {}) {
+export function createBatchTool({ isProjectAgent, projectOf, service, newBatchId, capability, confirmStart } = {}) {
   const id = newBatchId ?? (() => `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
   return {
     name: 'no996_batch',
@@ -84,11 +84,15 @@ export function createBatchTool({ isProjectAgent, projectOf, service, newBatchId
 
       if (action === 'plan') return { text: `方案（尚未创建任何东西）：\n${plan}` };
 
+      if (confirmStart && await confirmStart({ project, works, exec }) !== true) {
+        return { text: '未获得本批制作确认，未创建草稿，也没有派发子智能体。' };
+      }
       const batchId = id();
       const started = await live.startBatch({
         batchId,
         projectId: project.projectId,
-        sourceSessionId: project.sessionId,
+        sourceSessionId: project.sessionId ?? exec?.agent?.session?.id ?? exec?.agent?.id,
+        sourceConversation: project.conversation,
         works,
         deliveryPolicy: policy,
         parent: exec.agent,

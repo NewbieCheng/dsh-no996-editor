@@ -68,7 +68,7 @@ export function createFilmModeControl(React) {
     if (!data?.visible) return null; // 不是剪辑预设：这块位置什么都不占
     const state = data.state ?? {};
     const options = Array.isArray(data.options) ? data.options : [];
-    const tools = data.tools ?? {};
+
 
     return h(React.Fragment, null,
       h('button', {
@@ -105,9 +105,9 @@ export function createFilmModeControl(React) {
         ),
         h('p', { className: 'no996-fm-note' },
           data.scope === 'panel'
-            ? `本轮发送 ${tools.visible ?? 0} / 共 ${tools.total ?? 0} 个剪辑工具`
-            /* 原生会话里这些工具还没注册（要绑影片项目），报个 14/23 是在报它没有的东西 */
-            : '剪辑工具随剪辑区项目启用',
+            ? '剪辑工具按模式启用；实际工具以本轮请求为准。'
+            /* 原生会话需要先核验项目绑定，不能据目录推断实际请求。 */
+            : '绑定剪辑项目后按模式启用剪辑工具。',
         ),
       ),
     );

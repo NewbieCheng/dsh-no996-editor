@@ -25,21 +25,21 @@ export function createFilmModeRoutes({ ctx, register, track, read, write, toolNa
   const agentOf = id => {
     try { return ctx.agents?.get?.(id); } catch { return undefined; }
   };
-  const presetOf = id => presetOfAgent(agentOf(id)) ?? null;
-  // Which surface this session belongs to decides what the tool budget means: a
-  // panel conversation really does trim 23 tools by mode, while a conversation
-  // started in DSH's own composer only has the session-level tools — showing it
-  // “本轮发送 14 / 共 23” there would be a number about tools it never had.
+  const presetOf = id => {
+    try { return presetOfAgent(agentOf(id), ctx.get?.('agentPresets') ?? ctx.agentPresets) ?? null; }
+    catch { return null; }
+  };
+  // This is a mode-filtered static catalog, not a resolved step. Capability
+  // switches, scoped tools and other plugins can change the actual request.
   const scope = id => (typeof scopeOf === 'function' ? scopeOf(id) : 'native');
   const toolsFor = state => {
     const names = typeof toolNames === 'function' ? toolNames() : [];
     const total = names.length;
     const visible = names.filter(name => toolVisibleForWorkMode(name, state)).length;
-    return { visible, total };
+    return { visible, total, measured: false, basis: 'mode-filtered-catalog' };
   };
   const answer = (sessionId, state) => {
-    // The tool budget belongs to the mode the page is about to show: a session
-    // that never chose one is already running 自动 (chat phase), not "unknown".
+    // Compute the estimate for the displayed mode, without calling it a live count.
     const shown = state ?? defaultFilmMode();
     return {
       ok: true,
@@ -86,6 +86,7 @@ export function createFilmModeRoutes({ ctx, register, track, read, write, toolNa
           autoExport: typeof body?.autoExport === 'boolean' ? body.autoExport : undefined,
           reason: typeof body?.reason === 'string' ? body.reason : undefined,
         });
+        if (!saved) { refuse(503, 'FILM_MODE_UNAVAILABLE'); return; }
         try { onChange?.(sessionId, saved); } catch { /* the state is already stored */ }
         res.writeHead(200).end(JSON.stringify(answer(sessionId, saved)));
         return;

@@ -122,10 +122,12 @@ import { registerCreationLibraryRoute } from './studio-controller/routes/creatio
 import { createCapabilitySettings } from '../host/capability-settings.mjs';
 import { createCapabilityPolicy } from '../host/creation-capabilities.mjs';
 import { registerCapabilityRoute } from './studio-controller/routes/capabilities.mjs';
+import { registerAgentExtensionsRoute } from './studio-controller/routes/agent-extensions.mjs';
 import { createBootstrapRoute } from './studio-controller/routes/bootstrap.mjs';
 import { createDiagnoseRoute } from './studio-controller/routes/diagnose.mjs';
 import { createDiagLogsController } from './studio-controller/routes/diag-logs.mjs';
 import { createEnvironmentRoute } from './studio-controller/routes/environment.mjs';
+import { createBackendRestart } from './restart-backend.mjs';
 import { createDiagnosticsRoutes } from './studio-controller/routes/diagnostics.mjs';
 import { createEditingRoutes } from './studio-controller/routes/editing.mjs';
 import { createBatchRoutes } from './studio-controller/routes/batch.mjs';
@@ -165,6 +167,7 @@ export function createStudioController(ctx, createProxy, {
   workbenchAuth: providedAuth = null,
   onAuthChanged = undefined,
   searchProvider = undefined,
+  draftTool = undefined,
   registerWalletDirtyListener = undefined,
 } = {}) {
   const log = createPluginLog();
@@ -398,6 +401,10 @@ export function createStudioController(ctx, createProxy, {
   // The part projects this Host opened for batch works, by id. They exist and can
   // be edited, but the project library deliberately never lists them.
   const partProjects = new Map();
+  const verifyChatTarget = async projectId => {
+    const path = partProjects.get(projectId);
+    return path ? { projectId, path } : verifyOfficialProject(projectId);
+  };
   const batchService = () => {
     if (disposed) return Promise.reject(new Error('Studio disposed'));
     if (!batchServicePromise) {
@@ -423,6 +430,7 @@ export function createStudioController(ctx, createProxy, {
             await nativeAgentService?.bindChildSession?.(input.projectId, input.conversation, {
               childId: input.childId,
               parentSessionId: input.parentSessionId,
+              path: partProjects.get(input.projectId),
             });
             // The left panel lists conversations from the project's own chat
             // store; this is what makes the work's chat appear (and be selected).
@@ -433,16 +441,8 @@ export function createStudioController(ctx, createProxy, {
               title: input.title,
             });
           },
-          // 读时派生：子任务没有完成回调，所以由 Host 回答"这个子会话收工了吗"。
-          // 会话还在跑就是没完；不在跑的时候按有没有产出判定成败。
-          childStatus: ({ projectId }) => {
-            /* 只有"还在跑吗"是可靠的：Host 的 running() 按项目回答。
-               不再跑 = 这个子任务已经收工，作品从「制作中」推进到「待检查」，
-               由人确认产出；不擅自标成已交付。 */
-            const live = nativeAgentService?.running?.(projectId);
-            if (typeof live !== 'boolean') return { done: false };
-            return live ? { done: false } : { done: true, ok: true };
-          },
+          // The batch service records the actual DSH activation result, not an
+          // inference from the panel's unrelated in-flight turn list.
         });
       })();
       batchServicePromise.catch(() => { batchServicePromise = undefined; });
@@ -510,13 +510,7 @@ export function createStudioController(ctx, createProxy, {
         z,
         // Part projects opened by this Host are real chat targets even though the
         // project library never lists them; everything else is verified as before.
-        requireVerifiedProject: async projectId => {
-          if (partProjects.has(projectId)) {
-            const path = partProjects.get(projectId);
-            if (typeof path === 'string' && path) return { projectId, path };
-          }
-          return verifyOfficialProject(projectId);
-        },
+        requireVerifiedProject: verifyChatTarget,
       });
       officialStorePromise.catch(() => { officialStorePromise = undefined; });
     }
@@ -1222,7 +1216,7 @@ export function createStudioController(ctx, createProxy, {
   // trusted window matches upstream, not a new privilege; a signed per-frame
   // scope can replace this later without changing the page.
   const authorizeOfficialProject = async (_req, projectId) => {
-    try { await verifyOfficialProject(projectId); return true; } catch { return false; }
+    try { await verifyChatTarget(projectId); return true; } catch { return false; }
   };
   // Session permission for a project's conversation. Resolved lazily: a page
   // that never opens a project never touches the permission domain.
@@ -1342,10 +1336,17 @@ export function createStudioController(ctx, createProxy, {
     const sid = agent?.session?.id;
     return typeof sid === 'string' ? filmModeStore.get(sid) : undefined;
   };
-  const isFilmPresetAgent = agent => isFilmAgent(agent);
+  const isFilmPresetAgent = agent => {
+    try { return isFilmAgent(agent, ctx.get?.('agentPresets') ?? ctx.agentPresets); } catch { return false; }
+  };
   nativeAgentService = createDshNativeAgentService({
     ctx,
-    verifier: verifyOfficialProject,
+    verifier: verifyChatTarget,
+    restoreVerifier: async projectId => {
+      if (!upstream) await runtime.ensureStarted();
+      return verifyChatTarget(projectId);
+    },
+    canRestoreAgent: agent => archive.state(agent?.id) === 'live',
     store: nativeSessions,
     emit: async (projectId, event) => deliverToPanel(projectId, event),
     prepareProject: prepareProjectInstructions,
@@ -1401,8 +1402,10 @@ export function createStudioController(ctx, createProxy, {
       && toolVisibleForWorkMode(tool.name, toolStateOf(agent))
       && await capabilities.visible(tool.name).catch(() => false),
   });
+  // The pinned registry resolves conditions in registration order. Register the
+  // guide first so its one binding check precedes all project-tool predicates.
   const guideTool = createGuideTool(isProjectAgent);
-  const unregisterGuide = ctx.tools.register(guideTool, { when: ({ agent }) => isProjectAgent(agent) });
+  const unregisterGuide = ctx.tools.register(guideTool, { when: async ({ agent, signal }) => await nativeAgentService.ensureAgentBinding(agent, signal) && isProjectAgent(agent) });
   // One Studio client for every project tool: it resolves the live upstream, adds
   // the key the page must never see, and turns a failure into readable text.
   const studioHttp = () => {
@@ -1464,7 +1467,18 @@ export function createStudioController(ctx, createProxy, {
     createClipTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp }),
     // Batch producing: plan first, start when asked. The service is lazy because it
     // needs the Studio client and the DSH session service assembled below.
-    createBatchTool({ isProjectAgent, projectOf: projectOfAgent, service: batchService }),
+    createBatchTool({
+      isProjectAgent: agent => isProjectAgent(agent) && !partProjects.has(projectOfAgent(agent)?.projectId),
+      projectOf: projectOfAgent, service: batchService,
+      confirmStart: async ({ project, works, exec }) => {
+        const turn = nativeAgentService?.activeToolTurn(exec.agent);
+        if (!turn || turn.projectId !== project.projectId || turn.conversation !== project.conversation || exec.signal?.aborted) return false;
+        const accepted = await approvals.request({ projectId: turn.projectId, key: turn.key, agentId: turn.agentId,
+          toolName: 'no996_batch', callId: exec.callId, signal: exec.signal,
+          displayTitle: `开始批量制片 · ${works.length} 条作品` });
+        return accepted === 'allowed-once' && !exec.signal?.aborted && nativeAgentService?.activeToolTurn(exec.agent)?.token === turn.token;
+      },
+    }),
     createAssetsTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp }),
     createExportTool({
       isProjectAgent,
@@ -1489,9 +1503,9 @@ export function createStudioController(ctx, createProxy, {
    * conversation: in a film-preset conversation started from DSH's composer it
    * is how auto mode moves its own phase. Same contract, two state homes.
    */
-  const isFilmSessionAgent = agent => isFilmAgent(agent);
+  const isFilmSessionAgent = isFilmPresetAgent;
   const isModeSession = agent => isProjectAgent(agent) || isFilmSessionAgent(agent);
-  unregisterFilmTools.push(ctx.tools.register(capabilities.wrap(createModeTool({
+  const modeTool = createModeTool({
     isProjectAgent,
     projectOf: projectOfAgent,
     getMode: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
@@ -1499,11 +1513,13 @@ export function createStudioController(ctx, createProxy, {
     isFilmSession: isFilmSessionAgent,
     getSessionMode: agent => filmModeStore.get(agent?.session?.id),
     setSessionMode: (agent, patch) => filmModeStore.set(agent?.session?.id, mergeFilmMode(filmModeStore.get(agent?.session?.id), patch)),
-  }), isModeSession), {
+  });
+  unregisterFilmTools.push(ctx.tools.register(capabilities.wrap(modeTool, isModeSession), {
     when: async ({ agent }) => isModeSession(agent)
       && await capabilities.visible('no996_mode').catch(() => false),
   }));
-  unregisterFilmTools.push(ctx.tools.register(createRuntimePreviewTool({ preview: runtimePreview, projectOf: agent => isProjectAgent(agent) ? projectOfAgent(agent) : undefined }), {
+  const runtimeEditTool = createRuntimePreviewTool({ preview: runtimePreview, projectOf: agent => isProjectAgent(agent) ? projectOfAgent(agent) : undefined });
+  unregisterFilmTools.push(ctx.tools.register(runtimeEditTool, {
     when: async ({ agent }) => {
       if (!isProjectAgent(agent)) return false;
       const binding = projectOfAgent(agent);
@@ -1545,9 +1561,9 @@ export function createStudioController(ctx, createProxy, {
   const trackRoute = router.track;
   const rollbackRoutes = router.rollback;
   trackRoute(registerCapabilityRoute({ ctx, register: registerRoute, settings: capabilitySettings, policy: capabilities, onChange: searchRouter.syncAllLiveAgents }));
+  trackRoute(registerAgentExtensionsRoute({ ctx, register: registerRoute }));
   trackRoute(registerCreationLibraryRoute({ ctx, register: registerRoute, library: creationLibrary, verifyProject: verifyOfficialProject }));
   const batchRoutes = createBatchRoutes({ ctx, register: registerRoute, track: trackRoute, getService: batchService });
-  trackRoute(batchRoutes);
 
   // Performance numbers the panel records as it mounts, rebuilds and exports.
   // Read-only by design: the page asks for a snapshot, nothing can tune it.
@@ -1568,10 +1584,7 @@ export function createStudioController(ctx, createProxy, {
     const agent = ctx.agents?.get?.(sessionId);
     const binding = agent ? projectOfAgent(agent) : undefined;
     if (binding?.projectId) {
-      try {
-        const saved = nativeAgentService?.setWorkMode?.(binding.projectId, binding.conversation, patch);
-        if (saved) return saved;
-      } catch { /* fall through to the session store */ }
+      return nativeAgentService?.setWorkMode?.(binding.projectId, binding.conversation, patch);
     }
     return filmModeStore.set(sessionId, mergeFilmMode(filmModeStore.get(sessionId), patch));
   };
@@ -1588,8 +1601,8 @@ export function createStudioController(ctx, createProxy, {
   }));
   trackRoute(createBrandRoutes({ ctx, register: registerRoute, track: trackRoute }));
 
-  /* 「重启后台」：卡住时的唯一自救手段——把剪辑台进程与代理全部关掉再起。
-     只结束我们自己的后端，不动 DSH 本身，也不触碰项目文件。 */
+  // Runtime close already drains the attached proxies before closing Studio.
+  const restartBackend = createBackendRestart({ close: () => runtime.close(), start: () => runtime.ensureStarted(), log });
   trackRoute(registerRoute({
     kind: 'exact',
     path: '/api/no996-openfilm/restart-backend',
@@ -1600,18 +1613,8 @@ export function createStudioController(ctx, createProxy, {
       const admission = ctx.connection.admit({ headers: req.headers });
       if ('rejection' in admission) { res.writeHead(admission.rejection).end('{}'); return; }
       if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
-      void log.warn('backend-restart', { by: 'footer' });
-      try {
-        await runtime.close().catch(() => {});
-        const pending = [...proxies.values()];
-        proxies.clear();
-        lastProxy = undefined;
-        await Promise.allSettled(pending.map(item => item.close()));
-        await runtime.ensureStarted();
-        res.writeHead(200).end(JSON.stringify({ ok: true }));
-      } catch (error) {
-        res.writeHead(503).end(JSON.stringify({ ok: false, code: String(error?.code || 'RESTART_FAILED').slice(0, 60) }));
-      }
+      const result = await restartBackend();
+      if (!res.destroyed) res.writeHead(result.ok ? 200 : result.code === 'RESTART_IN_PROGRESS' ? 409 : 503).end(JSON.stringify(result));
     },
   }));
 
@@ -1721,6 +1724,7 @@ export function createStudioController(ctx, createProxy, {
     }
     return async () => {
       upstream = undefined;
+      partProjects.clear();
       if (browserPortal) {
         await browserPortal.setUpstream(null).catch(() => {});
       }
@@ -1900,7 +1904,8 @@ export function createStudioController(ctx, createProxy, {
     register: registerRoute,
     track: trackRoute,
     skillsDir: fileURLToPath(new URL('../../skills', import.meta.url)),
-    filmTools: () => [guideTool, ...filmTools, transcribeTool].map(tool => ({ name: tool?.name, description: tool?.description })),
+    filmTools: () => [guideTool, ...filmTools, transcribeTool, modeTool, runtimeEditTool, draftTool, searchRouter.searchTool]
+      .filter(Boolean).map(tool => ({ name: tool.name, description: tool.description })),
     instructions: describeInstructions,
     projectPathOf,
     activeTemplatesOf: async path => readActiveTemplates(path),
@@ -1944,6 +1949,16 @@ export function createStudioController(ctx, createProxy, {
     register: registerRoute,
     track: trackRoute,
     acpSessions: nativeSessions,
+    resolveBatchChild: async (sessionId, { open }) => {
+      const child = nativeSessions.all().find(row => row.sessionId === sessionId && nativeSessions.childOf(row.projectId, row.conversation));
+      if (!child) return null;
+      const batch = await batchService();
+      const target = batch.findByChild(sessionId);
+      if (!target || target.projectId !== child.projectId || target.conversationId !== child.conversation) return null;
+      const archived = archive.isArchived(sessionId) === true;
+      if (open && !archived) await batch.open(target.batchId, target.workId);
+      return { projectId: target.projectId, conversationId: target.conversationId, archived, editor: 'cut' };
+    },
     archive,
     archiveBatch: createEditingArchiveBatch({
       file: join(dshFilmDir, 'editing-archive-receipt.json'), bindings: nativeSessions, archive,

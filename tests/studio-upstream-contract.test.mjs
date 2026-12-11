@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { studioContract, adaptStudioInstance, matchesStudioHealth } from '../src/studio/studio-upstream-contract.mjs';
 
 test('upstream entry and page origin are selected only for verified versions', () => {
-  assert.deepEqual(studioContract('0.4.0'), { entry: 'openfilm/studio', originField: 'filmOrigin' });
-  assert.deepEqual(studioContract('0.5.2'), { entry: 'openfilm/server', originField: 'pagesOrigin' });
+  assert.deepEqual(studioContract('0.4.0'), { entry: 'openfilm/studio', originField: 'filmOrigin', filmRoutePrefix: '/api' });
+  for (const version of ['0.5.2', '0.5.5']) {
+    assert.deepEqual(studioContract(version), { entry: 'openfilm/server', originField: 'pagesOrigin', filmRoutePrefix: '/api/plugins/film' });
+  }
   assert.throws(() => studioContract('0.6.0'), /Unsupported/);
 });
 

@@ -30,7 +30,7 @@ test('restart messages require the current frame and origin; navigation rearms w
   const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout, realClear = globalThis.clearTimeout;
   let watchdog;
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ studio: { running: true } }) });
-  globalThis.setTimeout = (fn, ms, ...args) => ms === 90000 ? (watchdog = fn, 123456) : realTimeout(fn, ms, ...args);
+  globalThis.setTimeout = (fn, ms, ...args) => ms === 45_000 ? (watchdog = fn, 123456) : realTimeout(fn, ms, ...args);
   globalThis.clearTimeout = id => { if (id !== 123456) realClear(id); };
   let calls = 0;
   const panel = mount(createStudioPanel, { t: key => key, startStudio: async () => { calls++; return { editorOrigin: 'http://127.0.0.1:47822' }; } });

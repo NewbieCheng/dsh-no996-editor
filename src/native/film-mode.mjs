@@ -19,10 +19,16 @@ export const FILM_PRESET = 'openfilm-video-editing';
  *
  * A session records its preset in the header when DSH creates it, but a person
  * can switch preset on a live session (`agent-preset/selected`) — the header is
- * readonly, so the header alone can be stale. The projection is what the client
- * itself reads for the composer, so prefer it and fall back to the header.
+ * readonly, so the header alone can be stale. Prefer the Host's documented
+ * agentPresets.presetForSession; its null or error never falls back to a stale header.
  */
-export function presetOfAgent(agent) {
+export function presetOfAgent(agent, presets) {
+  if (typeof presets?.presetForSession === 'function') {
+    try {
+      const id = presets.presetForSession(agent?.session);
+      return typeof id === 'string' && id ? id : undefined;
+    } catch { return undefined; }
+  }
   const live = agent?.session?.projections?.faceOf?.('agentPreset')?.getSnapshot?.();
   if (typeof live === 'string' && live) return live;
   const header = agent?.session?.header?.agentPreset;
@@ -30,8 +36,8 @@ export function presetOfAgent(agent) {
 }
 
 /** Is this agent the film preset's? The one predicate every entry point shares. */
-export function isFilmAgent(agent) {
-  return presetOfAgent(agent) === FILM_PRESET;
+export function isFilmAgent(agent, presets) {
+  return presetOfAgent(agent, presets) === FILM_PRESET;
 }
 
 /** Order shown in the composer menu: the honest workflow order. */

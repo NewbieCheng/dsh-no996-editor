@@ -64,13 +64,14 @@ function normalizeError(raw) {
 /** One work, as stored. Unknown fields are refused so a wrong producer is loud. */
 function normalizeWork(raw, { now }) {
   if (!raw || typeof raw !== 'object') throw invalid('a work must be an object');
-  const allowed = new Set(['workId', 'title', 'styleRef', 'state', 'workProjectId', 'childId', 'conversation', 'chatUnbound', 'draftRev', 'deliveryIds', 'lastError', 'createdAt', 'updatedAt']);
+  const allowed = new Set(['workId', 'title', 'styleRef', 'state', 'workProjectId', 'partFolder', 'childId', 'conversation', 'chatUnbound', 'draftRev', 'deliveryIds', 'lastError', 'createdAt', 'updatedAt']);
   for (const key of Object.keys(raw)) if (!allowed.has(key)) throw invalid(`unknown work field: ${key}`);
   if (!WORK_ID.test(raw.workId ?? '')) throw invalid('a work needs an id');
   if (!WORK_STATES.includes(raw.state)) throw invalid(`unknown work state: ${raw.state}`);
   if (!isText(raw.title, 120)) throw invalid('a work needs a title');
   if (!optionalText(raw.styleRef, /^[A-Za-z0-9_./-]{1,120}$/)) throw invalid('styleRef must be a short token');
   if (!optionalText(raw.workProjectId, PROJECT_ID)) throw invalid('workProjectId must be an OpenFilm project id');
+  if (!optionalText(raw.partFolder, /^parts\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/)) throw invalid('partFolder must name one part');
   if (!optionalText(raw.childId, SESSION_ID)) throw invalid('childId must be a session id');
   if (!optionalText(raw.conversation, CONVERSATION_ID)) throw invalid('conversation must be a conversation id');
   if (raw.draftRev !== undefined && raw.draftRev !== null && (typeof raw.draftRev !== 'string' || !/^[a-f0-9]{8,64}$/.test(raw.draftRev))) {
@@ -86,6 +87,7 @@ function normalizeWork(raw, { now }) {
     state: raw.state,
     ...(raw.styleRef ? { styleRef: raw.styleRef } : {}),
     ...(raw.workProjectId ? { workProjectId: raw.workProjectId } : {}),
+    ...(raw.partFolder ? { partFolder: raw.partFolder } : {}),
     ...(raw.childId ? { childId: raw.childId } : {}),
     ...(raw.conversation ? { conversation: raw.conversation } : {}),
     ...(raw.chatUnbound === true ? { chatUnbound: true } : {}),
@@ -109,6 +111,7 @@ export function createBatchDocument(input = {}) {
   if (!BATCH_ID.test(input.batchId ?? '')) throw invalid('a batch needs an id');
   if (!PROJECT_ID.test(input.projectId ?? '')) throw invalid('a batch needs the project it belongs to');
   if (input.sourceSessionId !== undefined && !SESSION_ID.test(input.sourceSessionId)) throw invalid('sourceSessionId must be a session id');
+  if (!optionalText(input.sourceConversation, CONVERSATION_ID)) throw invalid('sourceConversation must be a conversation id');
   const deliveryPolicy = input.deliveryPolicy ?? 'autoDeliver';
   if (!DELIVERY_POLICIES.includes(deliveryPolicy)) throw invalid('deliveryPolicy must be autoDeliver or reviewFirst');
   if (!Array.isArray(input.works) || input.works.length === 0) throw invalid('a batch needs at least one work');
@@ -121,6 +124,7 @@ export function createBatchDocument(input = {}) {
     batchId: input.batchId,
     projectId: input.projectId,
     ...(input.sourceSessionId ? { sourceSessionId: input.sourceSessionId } : {}),
+    ...(input.sourceConversation ? { sourceConversation: input.sourceConversation } : {}),
     deliveryPolicy,
     ...(input.templateRef ? { templateRef: input.templateRef } : {}),
     ...(input.outputRoot ? { outputRoot: input.outputRoot } : {}),
@@ -138,6 +142,7 @@ export function parseBatchDocument(raw) {
   if (!BATCH_ID.test(raw.batchId ?? '')) throw invalid('a batch needs an id');
   if (!PROJECT_ID.test(raw.projectId ?? '')) throw invalid('a batch needs the project it belongs to');
   if (raw.sourceSessionId !== undefined && !SESSION_ID.test(raw.sourceSessionId)) throw invalid('sourceSessionId must be a session id');
+  if (!optionalText(raw.sourceConversation, CONVERSATION_ID)) throw invalid('sourceConversation must be a conversation id');
   const deliveryPolicy = raw.deliveryPolicy ?? 'autoDeliver';
   if (!DELIVERY_POLICIES.includes(deliveryPolicy)) throw invalid('deliveryPolicy must be autoDeliver or reviewFirst');
   if (!Array.isArray(raw.works) || raw.works.length === 0) throw invalid('a batch needs at least one work');
@@ -151,6 +156,7 @@ export function parseBatchDocument(raw) {
     batchId: raw.batchId,
     projectId: raw.projectId,
     ...(raw.sourceSessionId ? { sourceSessionId: raw.sourceSessionId } : {}),
+    ...(raw.sourceConversation ? { sourceConversation: raw.sourceConversation } : {}),
     deliveryPolicy,
     ...(raw.templateRef ? { templateRef: String(raw.templateRef).slice(0, 200) } : {}),
     ...(raw.outputRoot ? { outputRoot: String(raw.outputRoot).slice(0, 500) } : {}),
@@ -181,7 +187,11 @@ export function applyWorkChange(doc, change = {}) {
   const now = Number.isFinite(change.now) ? change.now : Date.now();
   const next = { ...work };
   const patch = change.patch ?? {};
-  const allowedPatch = new Set(['workProjectId', 'childId', 'conversation', 'chatUnbound', 'draftRev', 'lastError']);
+  const allowedPatch = new Set(['workProjectId', 'partFolder', 'childId', 'conversation', 'chatUnbound', 'draftRev', 'lastError']);
+  if (patch.partFolder !== undefined) {
+    if (!/^parts\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(patch.partFolder)) throw invalid('invalid partFolder');
+    next.partFolder = patch.partFolder;
+  }
   for (const key of Object.keys(patch)) if (!allowedPatch.has(key)) throw invalid(`a work change may not set ${key}`);
   if (patch.workProjectId !== undefined) {
     if (!PROJECT_ID.test(patch.workProjectId)) throw invalid('workProjectId must be an OpenFilm project id');
@@ -248,7 +258,7 @@ export function settleWork(doc, { workId, ok, reason, now = Date.now() } = {}) {
     throw Object.assign(invalid(`a ${work.state} work cannot settle to ${target}`), { code: 'BATCH_TRANSITION' });
   }
   const works = doc.works.map((entry) => entry.workId === work.workId
-    ? { ...entry, state: target, updatedAt: now, ...(ok ? {} : { lastError: String(reason ?? 'the child stopped without a draft').slice(0, 300) }) }
+    ? { ...entry, state: target, updatedAt: now, ...(ok ? {} : { lastError: { code: 'BATCH_CHILD_FAILED', message: String(reason ?? 'the child stopped without a draft').slice(0, 300) } }) }
     : entry);
   return { ...doc, works, revision: doc.revision + 1, updatedAt: now };
 }
@@ -286,6 +296,7 @@ export function publicBatchView(doc) {
       ...(work.draftRev ? { draftRev: work.draftRev } : {}),
       /* 这条作品对应的会话：侧栏要按它打「批量」标识，页面不该去猜标题。 */
       ...(work.conversation ? { conversation: work.conversation } : {}),
+      ...(work.workProjectId ? { editorReady: true } : {}),
       deliveryIds: [...work.deliveryIds],
       ...(work.lastError ? { lastError: { ...work.lastError } } : {}),
     })),

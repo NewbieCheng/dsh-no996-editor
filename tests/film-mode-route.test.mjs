@@ -45,7 +45,7 @@ function harness({ preset = PRESET, scope = 'native' } = {}) {
     ctx.connection.admit = () => ({ peer: { id: 'browser-1' } });
     return { status: result.status, json: (() => { try { return JSON.parse(result.body); } catch { return null; } })() };
   };
-  return { call, store };
+  return { call, store, ctx };
 }
 
 test('a film-preset session can read its default mode and the tool budget', async () => {
@@ -55,7 +55,7 @@ test('a film-preset session can read its default mode and the tool budget', asyn
   assert.equal(answer.json.visible, true);
   assert.equal(answer.json.state.mode, 'auto');
   assert.equal(answer.json.state.phase, 'chat');
-  assert.deepEqual(answer.json.tools, { visible: 1, total: 4 });
+  assert.deepEqual(answer.json.tools, { visible: 1, total: 4, measured: false, basis: 'mode-filtered-catalog' });
   assert.equal(answer.json.options.length, 5);
 });
 
@@ -69,13 +69,22 @@ test('a session on another preset is answered as not visible and cannot be writt
   assert.equal(store.get('s1'), undefined, 'nothing is stored for a conversation that cannot read it');
 });
 
+test('the Host live preset overrides a stale film-preset header', async () => {
+  const { call, ctx, store } = harness();
+  ctx.get = name => name === 'agentPresets' ? { presetForSession: () => 'default' } : undefined;
+  assert.equal((await call({ action: 'get', sessionId: 's1' })).json.visible, false);
+  assert.equal((await call({ action: 'set', sessionId: 's1', mode: 'produce' })).status, 403);
+  assert.equal(store.get('s1'), undefined);
+});
+
 test('writing a mode answers with the new state and persists it', async () => {
   const { call, store } = harness();
   const written = await call({ action: 'set', sessionId: 's1', mode: 'batch' });
   assert.equal(written.status, 200);
   assert.equal(written.json.state.mode, 'batch');
   assert.equal(written.json.state.phase, 'chat', 'batch talks the scripts through first');
-  assert.equal(written.json.tools.visible, 2, 'batch sends the planning tools too');
+  assert.equal(written.json.tools.visible, 3, 'the mode-filtered catalog includes planning and batch');
+  assert.equal(written.json.tools.measured, false, 'the estimate must not be confused with the actual request');
   assert.equal(store.get('s1').mode, 'batch');
   const read = await call({ action: 'get', sessionId: 's1' });
   assert.equal(read.json.state.mode, 'batch');

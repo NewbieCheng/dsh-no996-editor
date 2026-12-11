@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CORE_TOOL_NAMES, PLANNING_TOOL_NAMES, toolVisibleInMode, visibleToolNames } from '../src/studio/tool-exposure.mjs';
+import { CORE_TOOL_NAMES, PLANNING_TOOL_NAMES, toolVisibleForWorkMode, toolVisibleInMode, visibleToolNames } from '../src/studio/tool-exposure.mjs';
 
 // 每轮请求都带全部 schema，这是最容易被忽视的固定开销：一张只问问题的对话不该背着
 // 批量制片、视觉分析、音效这些制作期工具。这里钉住"哪些模式发哪些工具"的契约。
@@ -16,6 +16,13 @@ test('a chat turn does not carry production-only tools', () => {
   for (const name of ['no996_batch', 'no996_vision', 'no996_rhythm', 'no996_sfx', 'no996_transcribe', 'no996_cli']) {
     assert.equal(toolVisibleInMode(name, 'chat'), false, `${name} must not be sent while chatting`);
   }
+});
+
+test('batch mode exposes batch planning without unrelated production tools', () => {
+  const batch = { mode: 'batch', effective: 'chat' };
+  assert.equal(toolVisibleForWorkMode('no996_batch', batch), true);
+  assert.equal(toolVisibleForWorkMode('no996_storyboard', batch), true);
+  assert.equal(toolVisibleForWorkMode('no996_vision', batch), false);
 });
 
 test('planning keeps the tools a plan actually needs', () => {
@@ -42,6 +49,8 @@ test('a chat turn sends far fewer tools than a producing one', () => {
 test('the controller applies the decision through the tool registration predicate', () => {
   const source = readFileSync(new URL('../src/studio/studio-controller.mjs', import.meta.url), 'utf8');
   assert.match(source, /when: async \(\{ agent \}\) => isProjectAgent\(agent\)[\s\S]{0,120}toolVisibleForWorkMode\(tool\.name, toolStateOf\(agent\)\)/);
+  assert.match(source, /const unregisterGuide = ctx\.tools\.register\(guideTool, \{ when: async \(\{ agent, signal \}\) => await nativeAgentService\.ensureAgentBinding\(agent, signal\)/);
+  assert.ok(source.indexOf('const unregisterGuide') < source.indexOf('filmTools.map(registerProjectTool)'), 'the guide check is registered before project predicates');
   assert.match(source, /const toolStateOf[\s\S]{0,400}getWorkMode/, 'the state the predicate reads is the live one');
   assert.doesNotMatch(source, /getWorkMode\?\.\(binding\.projectId, binding\.conversation\)\?\.phase/,
     '`phase` was never a field: that expression silently sent every tool in every mode');

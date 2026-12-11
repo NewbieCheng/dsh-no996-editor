@@ -7,8 +7,7 @@ import assert from 'node:assert/strict';
 import { apply } from '../src/native/openfilm-prompt.mjs';
 
 const promptText = () => {
-  // 预设拆成两个 section：常驻规则 + 制作态手艺。这里只要常驻那一份，
-  // 手艺段是按工具可见性动态返回的函数，不属于"每一轮都发"的承诺。
+  // 预设拆成两个 section；这里只核对基础规则，手艺段单独测试。
   let text = '';
   apply({
     tools: { get: () => ({}) },
@@ -17,31 +16,18 @@ const promptText = () => {
   return text;
 };
 
-test('the craft section only ships when the production tools are actually visible', () => {
-  // 手工段（动效标准、可编辑交付、批量协议）只在「这一轮看得到 no996_batch」时发。
-  // 这条以前形同虚设：工具按模式裁剪是坏的（永远全发），所以这里永远是"看得到"。
-  const craftSection = tools => {
-    let craft = '';
-    apply({
-      tools,
-      systemPrompt: { section: (section) => { if (section.name.endsWith(':craft')) craft = section.text; } },
-    });
-    return craft;
-  };
-  const withTools = craftSection({ get: () => ({}) });
-  assert.equal(typeof withTools, 'function', 'craft 段是动态函数，不是常量');
-  assert.match(withTools({ scope: {} }), /MANDATORY MOTION STANDARD/);
-  assert.equal(withTools({ scope: {} }).length > 2000, true, '制作态这一段是实打实的几千字符');
-
-  const withoutTools = craftSection({ get: () => undefined });
-  assert.equal(withoutTools({ scope: {} }), '', '看不到制作工具时整段不发，省下的就是这几十行');
+test('craft rules fail safe when step-admission timing is unknown', () => {
+  let craft;
+  apply({ tools: { get: () => undefined }, systemPrompt: { section: section => { if (section.name.endsWith(':craft')) craft = section.text; } } });
+  assert.match(craft({ scope: {} }), /MANDATORY MOTION STANDARD/);
+  assert.match(craft({}), /MANDATORY MOTION STANDARD/, 'an unknown scope keeps craft rules');
 });
 
 test('the prompt asks for an audience first, then effects', () => {
   const text = promptText();
   assert.match(text, /AUDIENCE FIRST/, 'the emotion/hook rule is on every turn');
   assert.match(text, /must be paid off by a later shot/i, 'a promised hook has to be paid off');
-  // 动效标准已下沉到制作态的 craft section：顺序改在"两段合并后的完整提示词"里核对。
+  // 动效标准位于 craft section；顺序在合并后的完整提示词里核对。
   let craft = '';
   apply({
     tools: { get: () => ({}) },

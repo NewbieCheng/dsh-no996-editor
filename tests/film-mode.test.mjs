@@ -35,7 +35,7 @@ test('auto sends the core set, design and batch add planning, produce sends ever
   assert.deepEqual(pick({ mode: 'chat' }), ['no996_guide']);
   assert.deepEqual(pick({ mode: 'auto', effective: 'design' }), ['no996_guide', 'no996_storyboard']);
   assert.deepEqual(pick({ mode: 'design' }), ['no996_guide', 'no996_storyboard']);
-  assert.deepEqual(pick({ mode: 'batch' }), ['no996_guide', 'no996_storyboard'], 'batch needs planning tools');
+  assert.deepEqual(pick({ mode: 'batch' }), ['no996_guide', 'no996_storyboard', 'no996_batch'], 'batch needs its own confirmed dispatch tool');
   assert.deepEqual(pick({ mode: 'produce' }), names);
   assert.deepEqual(pick(undefined), names, 'unknown state never hides a tool');
 });

@@ -1,9 +1,9 @@
 /** Version-specific upstream API contracts. Unknown versions fail closed. */
 export function studioContract(version) {
-  if (version === '0.4.0') return Object.freeze({ entry: 'openfilm/studio', originField: 'filmOrigin' });
-  if (version === '0.5.2') return Object.freeze({ entry: 'openfilm/server', originField: 'pagesOrigin' });
-  // 0.5.3–0.5.5 keep the 0.5.2 server surface (./server, pagesOrigin); 0.28 pins 0.5.5.
-  if (version === '0.5.5') return Object.freeze({ entry: 'openfilm/server', originField: 'pagesOrigin' });
+  if (version === '0.4.0') return Object.freeze({ entry: 'openfilm/studio', originField: 'filmOrigin', filmRoutePrefix: '/api' });
+  if (version === '0.5.2' || version === '0.5.5') {
+    return Object.freeze({ entry: 'openfilm/server', originField: 'pagesOrigin', filmRoutePrefix: '/api/plugins/film' });
+  }
   throw new Error('Unsupported Studio contract');
 }
 

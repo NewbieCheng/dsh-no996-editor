@@ -140,6 +140,7 @@ export async function startFilmChild({
     childId,
     name: textOf(activation?.name),
     messageId: textOf(activation?.messageId),
+    ...(typeof activation?.result?.then === 'function' ? { result: activation.result } : {}),
     dispose: typeof activation?.dispose === 'function' ? activation.dispose : null,
   };
 }

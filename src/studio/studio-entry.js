@@ -1,3 +1,4 @@
+import { STUDIO_WAIT_SECONDS } from './restart-backend.mjs';
 import { createStudioPanel } from './studio-panel.mjs';
 import { startDesktopStudio } from './panel-failure.mjs';
 import { createNo996SettingsSection, injectSettingsCss } from '../ui/settings-section.mjs';
@@ -27,7 +28,7 @@ window.__ModuleLoader__.load({
     const en = {
       panel: 'Video Workbench', recoverEmbedded: 'Switch to embedded mode to regain DSH controls',
       envTitle: 'Editing environment',
-      editingTargetOpen: 'Continue in Video studio', editingTargetRetry: 'Retry editing conversation',
+      editingTargetOpen: 'Continue in Video studio', editingTargetEditor: 'Editor', editingTargetRetry: 'Retry editing conversation',
       editingTargetOpening: 'Locating conversation…', editingTargetArchived: 'Restore this conversation before editing',
       studioLoading: 'Starting No996 Studio…',
       studioLoadingDesc: 'Preparing your creative workspace. Please wait…',
@@ -45,7 +46,7 @@ window.__ModuleLoader__.load({
       studioFailureHint: 'The editing workspace did not start or could not be reached. Try again; if it still fails, fully quit and restart DeepSeek Harness, then contact the developer.',
       studioServiceHint: 'Please fully quit and restart DeepSeek Harness (including the tray), then open it again. If it still fails, copy the diagnostic below and contact the developer.',
       studioShellMismatch: 'The installed studio interface does not match the runtime. Verify the plugin installation or send the diagnostic to the developer.',
-      studioSilentHint: 'The studio did not respond within 20 seconds. Retrying reloads the page and may discard unsaved edits.',
+      studioSilentHint: `The studio did not respond within ${STUDIO_WAIT_SECONDS} seconds. Retrying reloads the page and may discard unsaved edits.`,
       studioUpdateHint: 'The workbench was updated while DSH was running, so the components in this process no longer match the files on disk and Studio cannot start from them.',
       studioRestartHint: 'The workbench files were updated, but DSH is still running the previous version;\nfully quit DSH (including the tray) and open it again.',
       studioCopyDiagnostic: 'Copy diagnostic log', studioDiagnosticLog: 'Diagnostic log', studioCopied: 'Diagnostic copied.', studioCopyFallback: 'Clipboard unavailable. Select the text below to copy it.', studioFailureDetails: 'View diagnostic log', studioFailureDetailsHide: 'Hide diagnostic log', studioErrorCode: 'Error code', studioContact: 'Contact the developer', studioContactHint: 'Still stuck? Bring the diagnostic above when you reach out.',
@@ -59,7 +60,7 @@ window.__ModuleLoader__.load({
     const zh = {
       panel: '视频创作台', recoverEmbedded: '切到嵌入模式以恢复 DSH 操作',
       envTitle: '剪辑环境',
-      editingTargetOpen: '在剪辑区续聊', editingTargetRetry: '重试定位剪辑会话',
+      editingTargetOpen: '在剪辑区续聊', editingTargetEditor: '编辑器', editingTargetRetry: '重试定位剪辑会话',
       editingTargetOpening: '正在定位会话…', editingTargetArchived: '恢复会话后可在剪辑区续聊',
       studioLoading: '正在启动视频创作台…',
       studioLoadingDesc: '正在准备创作环境，请稍候…',
@@ -77,7 +78,7 @@ window.__ModuleLoader__.load({
       studioFailureHint: '剪辑工作台未能启动或连接。请先重试；仍然失败时完全退出并重启 DeepSeek Harness，再联系开发者。',
       studioServiceHint: '请完全退出 DeepSeek Harness（含托盘）后重新打开，再次进入视频创作台。如果仍然无效，请复制下面的诊断信息联系开发者。',
       studioShellMismatch: '安装的剪辑台界面与运行组件不匹配，请检查插件安装，或复制诊断发给开发者。',
-      studioSilentHint: '剪辑台在 20 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。',
+      studioSilentHint: `剪辑台在 ${STUDIO_WAIT_SECONDS} 秒内没有回应。重试会重新加载页面，未保存的内容可能丢失。`,
       studioUpdateHint: '工作台在 DSH 运行期间被更新，当前进程里的组件与新文件已经不一致，无法从这里启动。',
       studioRestartHint: '工作台文件已更新，但 DSH 还在用更新前的版本；\n完全退出 DSH（含托盘）后重新打开即可。',
       studioCopyDiagnostic: '复制诊断日志', studioDiagnosticLog: '诊断信息', studioCopied: '已复制诊断。', studioCopyFallback: '无法使用剪贴板，请选中下方文本手动复制。', studioFailureDetails: '查看诊断日志', studioFailureDetailsHide: '收起诊断日志', studioErrorCode: '错误码', studioContact: '联系开发者', studioContactHint: '还没解决？带上上面的诊断信息，开发者能更快定位。',

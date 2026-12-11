@@ -49,6 +49,7 @@ test('the settings section factory builds a component without a browser', () => 
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: initial => [initial, () => {}],
     useEffect: () => {},
+    useRef: initial => ({ current: initial }),
     useSyncExternalStore: (_subscribe, read) => read(),
     useCallback: fn => fn,
   };
@@ -77,6 +78,7 @@ test('settings show No996 branding instead of exposing legacy identifiers', () =
       return [initial, () => {}];
     },
     useEffect: () => {},
+    useRef: initial => ({ current: initial }),
     useSyncExternalStore: (_subscribe, read) => read(),
     useCallback: fn => fn,
   };
@@ -159,6 +161,14 @@ test('the settings page is split into tabs with a componentized kit', () => {
   assert.match(NO996_SETTINGS_CSS, /\[data-no996-settings="credit-chip"\]/);
 });
 
+test('third-party status is between creation capabilities and the local library', () => {
+  const section = read('src/ui/settings-section.mjs');
+  const capability = section.indexOf("title: '创作能力'");
+  const thirdParty = section.indexOf("title: '第三方工具与技能'");
+  const library = section.indexOf("title: '技能与创作提示词'");
+  assert.ok(capability >= 0 && capability < thirdParty && thirdParty < library);
+});
+
 test('the creation library replaces the native project select with the combobox', () => {
   const library = codeOf('src/ui/creation-library-controls.mjs');
   assert.doesNotMatch(library, /h\('select'/);
@@ -228,7 +238,8 @@ test('设置页不再有两套驻留控件，也不再重复导航（本轮合�
   // 三个按钮只是 setTab 的另一种写法，顶上已经有页签。
   assert.doesNotMatch(source, /'管理技能'/, '运行状态不再塞跳转按钮');
   assert.doesNotMatch(source, /'管理模型组件'/, '运行状态不再塞跳转按钮');
-  assert.match(source, /按制片模式发送/, '工具目录要说明它按模式裁剪');
+  assert.match(source, /剪辑能力按会话和制片模式提供/, '总览区分工具目录与请求的实际工具');
+  assert.doesNotMatch(source, /个已注册工具/, '总览不把静态目录说成实际注册数');
 });
 
 test('every handler passed to a JSX prop is actually declared in the module', async () => {

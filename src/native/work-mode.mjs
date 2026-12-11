@@ -1,5 +1,5 @@
 /**
- * Session-scoped 4-tier work mode state machine for OpenFilm conversations.
+ * Session-scoped work mode state machine for OpenFilm conversations.
  *
  * Keeps ONE stable DSH agent preset (`openfilm-video-editing`) so tool/skill isolation
  * and conversation context are never torn down across mode transitions. The Host

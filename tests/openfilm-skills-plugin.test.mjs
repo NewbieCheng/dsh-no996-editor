@@ -33,9 +33,10 @@ test('openfilm-skills plugin registers only this package skills and disposes the
   assert.equal(disposed.length, 4);
 });
 
-test('cordis.patch.yml links preset-openfilm-video-editing with persona, root markers, and isolated skills', () => {
+test('the bundle keeps one video preset with its original ID and bundled skill provider', () => {
   const yaml = readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8');
-  assert.match(yaml, /id: openfilm-video-editing/);
+  assert.equal([...yaml.matchAll(/name: '@deepseek-ai\/dsh-agent-preset'/g)].length, 1);
+  assert.match(yaml, /^ {8}id: openfilm-video-editing\r?\n {8}name: 视频剪辑\r?$/m);
   assert.match(yaml, /@deepseek-ai\/dsh-persona/);
   assert.match(yaml, /剪辑与动效搭档/);
   assert.match(yaml, /projectRootMarkers:/);
