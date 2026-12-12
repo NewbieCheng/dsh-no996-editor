@@ -34,6 +34,9 @@ export function diagnosticSnapshotEntry(entry) {
     upstreamStatus: entry?.channel === 'template:market-refresh' ? status(entry?.detail?.upstreamStatus) : null,
     durationMs: ms(entry?.durationMs), phase: phases.has(entry?.detail?.phase) ? entry.detail.phase : '',
     upstreamHeadersMs: ms(entry?.detail?.upstreamHeadersMs),
+    ...(entry?.detail?.resultCode && /^[A-Z0-9_]{2,48}$/.test(String(entry.detail.resultCode)) ? { resultCode: String(entry.detail.resultCode) } : {}),
+    ...(entry?.detail?.outcome && /^(?:ok|denied|error|cancelled)$/.test(String(entry.detail.outcome)) ? { outcome: String(entry.detail.outcome) } : {}),
+    ...(entry?.detail?.tool && /^no996_[a-z0-9_]{1,40}$/.test(String(entry.detail.tool)) ? { tool: String(entry.detail.tool) } : {}),
   };
 }
 

@@ -220,7 +220,7 @@ node scripts/build-motion-market-packages.mjs 'F:/Dev/motion文件解析/模板�
 - `packages/openfilm/studio/ui/src/components/No996TemplateLibrary.tsx`（固定版源码）：工具条加「卡片 / 列表」切换，选择写进 `localStorage('no996.market.view')`；卡片视图加封面图与分类；列表视图是表格——缩略图、标题+描述、分类、画幅、时长、下载按钮。
 - Host 侧配套：`src/host/preferences.mjs` 与 `src/studio/template-recipe-rpc.mjs` 把 `cover_url`（只接受 https 绝对地址）、`category`、`duration_sec` 透传到市场缓存和前端。
 - 验证：`node --test tests/template-recipe-rpc.test.mjs tests/preferences.test.mjs` 20/20 通过；`.upstream/runtime-026` 在固定提交上重放 108 个补丁后 `pnpm --filter @openfilm/desktop build:shell` 成功，产物 `top-bar-e0Xww5DK.js` 里含 `no996.market.view`。
-- 改动已导出为可复用补丁：[`docs/topics/template-market-list-view.patch`](docs/topics/template-market-list-view.patch)。
+- [历史列表视图补丁](https://github.com/NewbieCheng/dsh-no996-editor/blob/46ecad6c17e6bda9de82ef0836e3fd5a8082b844/docs/topics/template-market-list-view.patch)仅作对照，当前构建以[补丁清单](patches/series.json)为准。
 
 **没有换装的原因**：换装要重写 `vendor/official-shell`（347 个文件）、重算 `patch.diff` 与 `patches/series.json`，再做一次 npm 发布。演示前夜把没被真机看过的壳顶替当前可用的 0.26.4，风险大于收益。补丁与步骤都在，验收完随时可以发 0.26.5。
 

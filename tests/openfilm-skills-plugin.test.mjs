@@ -36,7 +36,7 @@ test('openfilm-skills plugin registers only this package skills and disposes the
 test('the bundle keeps one video preset with its original ID and bundled skill provider', () => {
   const yaml = readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8');
   assert.equal([...yaml.matchAll(/name: '@deepseek-ai\/dsh-agent-preset'/g)].length, 1);
-  assert.match(yaml, /^ {8}id: openfilm-video-editing\r?\n {8}name: 视频剪辑\r?$/m);
+  assert.match(yaml, /^ {8}id: openfilm-video-editing\r?\n {8}name: 不加班剪辑\r?$/m);
   assert.match(yaml, /@deepseek-ai\/dsh-persona/);
   assert.match(yaml, /剪辑与动效搭档/);
   assert.match(yaml, /projectRootMarkers:/);

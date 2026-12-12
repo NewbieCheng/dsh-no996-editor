@@ -32,8 +32,10 @@ let studio;
 try {
   const runtime = await import(pathToFileURL(join(pkgDir, 'src/studio/studio-runtime.mjs')).href);
   const { createBlankOfficialProject } = await import(pathToFileURL(join(pkgDir, 'src/official/official-templates.mjs')).href);
+  const { resolveOfficialShell } = await import(pathToFileURL(join(pkgDir, 'src/official/official-shell.mjs')).href);
   const start = await runtime.loadPinnedStudio();
-  studio = await start({ port: 0, advertise: false, stays: true, openBrowser: () => {} });
+  const editorDir = await resolveOfficialShell();
+  studio = await start({ port: 0, advertise: false, stays: true, editorDir, openBrowser: () => {} });
   const call = (path, body) => fetch(`http://127.0.0.1:${studio.port}${path}`, {
     headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' },
     signal: AbortSignal.timeout(15000),

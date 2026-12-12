@@ -55,8 +55,8 @@ test('a film-preset session can read its default mode and the tool budget', asyn
   assert.equal(answer.json.visible, true);
   assert.equal(answer.json.state.mode, 'auto');
   assert.equal(answer.json.state.phase, 'chat');
-  assert.deepEqual(answer.json.tools, { visible: 1, total: 4, measured: false, basis: 'mode-filtered-catalog' });
-  assert.equal(answer.json.options.length, 5);
+  assert.deepEqual(answer.json.tools, { total: 4, measured: false, basis: 'static-catalog' });
+  assert.equal(answer.json.options.length, 4);
 });
 
 test('a session on another preset is answered as not visible and cannot be written', async () => {
@@ -79,29 +79,29 @@ test('the Host live preset overrides a stale film-preset header', async () => {
 
 test('writing a mode answers with the new state and persists it', async () => {
   const { call, store } = harness();
-  const written = await call({ action: 'set', sessionId: 's1', mode: 'batch' });
+  const written = await call({ action: 'set', sessionId: 's1', mode: 'design' });
   assert.equal(written.status, 200);
-  assert.equal(written.json.state.mode, 'batch');
-  assert.equal(written.json.state.phase, 'chat', 'batch talks the scripts through first');
-  assert.equal(written.json.tools.visible, 3, 'the mode-filtered catalog includes planning and batch');
+  assert.equal(written.json.state.mode, 'design');
+  assert.equal(written.json.state.phase, 'design');
   assert.equal(written.json.tools.measured, false, 'the estimate must not be confused with the actual request');
-  assert.equal(store.get('s1').mode, 'batch');
+  assert.equal(store.get('s1').choice, 'design');
   const read = await call({ action: 'get', sessionId: 's1' });
-  assert.equal(read.json.state.mode, 'batch');
+  assert.equal(read.json.state.mode, 'design');
 });
 
-test('auto can move its phase, and a manual mode refuses to be moved from the server', async () => {
+test('direct client writes to effective phase or reason are rejected with 400 INVALID_MODE_PATCH', async () => {
   const { call } = harness();
   const moved = await call({ action: 'set', sessionId: 's1', mode: 'auto', effective: 'produce' });
-  assert.equal(moved.json.state.effective, 'produce');
-  assert.equal(moved.json.tools.visible, 4);
-  const manual = await call({ action: 'set', sessionId: 's1', mode: 'design', effective: 'produce' });
+  assert.equal(moved.status, 400);
+  assert.equal(moved.json.code, 'INVALID_MODE_PATCH');
+  const manual = await call({ action: 'set', sessionId: 's1', mode: 'design' });
+  assert.equal(manual.status, 200);
   assert.equal(manual.json.state.mode, 'design');
   assert.equal(manual.json.state.effective, 'design', 'the mode owns the phase when it is not auto');
 });
 
 test('the answer says which surface it is about, so the page never quotes tools it does not have', async () => {
-  // 面板会话真的按模式裁 23 个工具；DSH 自己开的会话只有会话级工具，
+  // 面板会话真的按模式裁工具；DSH 自己开的会话只有会话级工具，
   // 在那里显示「本轮发送 14 / 共 23」是在报它没有的东西。
   const native = harness({ scope: 'native' });
   const nativeAnswer = await native.call({ action: 'get', sessionId: 's1' });
@@ -111,7 +111,7 @@ test('the answer says which surface it is about, so the page never quotes tools 
   assert.equal(panelAnswer.json.scope, 'panel');
   // 两种surface 都带同一份模式选项与工具预算，差别只在页面怎么念它
   assert.equal(panelAnswer.json.tools.total, 4);
-  assert.equal(panelAnswer.json.options.length, 5);
+  assert.equal(panelAnswer.json.options.length, 4);
 });
 
 test('the route refuses anything that is not a POST or has no session, and rejects a foreign peer', async () => {

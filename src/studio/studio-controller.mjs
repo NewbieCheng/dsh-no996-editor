@@ -49,10 +49,13 @@ import { isReleasePackage } from '../host/distribution.mjs';
 import { createDshAskAgent } from '../host/dsh-ai.mjs';
 import { reportPresetStatus } from '../host/preset-report.mjs';
 import { createGuideTool } from '../tools/guide-tool.mjs';
-import { toolVisibleForWorkMode } from './tool-exposure.mjs';
-import { FILM_PRESET, isFilmAgent, mergeFilmMode } from '../native/film-mode.mjs';
+import { FILM_PRESET, isFilmAgent } from '../native/film-mode.mjs';
 import { phaseOfWorkMode } from '../native/work-mode.mjs';
-import { createFilmModeStore } from '../host/film-mode-store.mjs';
+import { createModeService } from '../native/mode-service.mjs';
+import { summarizeCatalogForMode } from '../native/step-policy.mjs';
+import { createFilmToolRegistrar } from './register-film-tools.mjs';
+import { CHAT_DIAG_EVENTS, TOOL_MODE_DIAG_EVENTS, WORKBENCH_DIAG_EVENTS, createFilmTrace } from '../host/film-trace.mjs';
+const CHAT_DIAG_EVENT_SET = new Set([...CHAT_DIAG_EVENTS, ...TOOL_MODE_DIAG_EVENTS, ...WORKBENCH_DIAG_EVENTS]);
 import { createStoryboardTool } from '../tools/storyboard-tool.mjs';
 import { createTemplateTool } from '../tools/template-tool.mjs';
 import { createBrandTool } from '../tools/brand-tool.mjs';
@@ -617,6 +620,19 @@ export function createStudioController(ctx, createProxy, {
       if (event === 'dictation-mic-failed') {
         const code = micFailureCode(payload);
         if (code) void log.warn('dictation-mic-failed', { code });
+        return { ok: true };
+      }
+      if (CHAT_DIAG_EVENT_SET.has(event)) {
+        const rawDetail = payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail) ? payload.detail : {};
+        const fields = {
+          ...rawDetail,
+          ...(typeof payload?.sessionHash === 'string' && payload.sessionHash ? { sessionHash: payload.sessionHash.slice(0, 16) } : {}),
+          ...(typeof payload?.requestHash === 'string' && payload.requestHash ? { requestHash: payload.requestHash.slice(0, 16) } : {}),
+          ...(typeof payload?.durationMs === 'number' && Number.isFinite(payload.durationMs) ? { durationMs: payload.durationMs } : {}),
+        };
+        const level = event === 'CHAT_UI_STALL' || event === 'CHAT_OVERLAY_BLOCKED' || event === 'CHAT_ATTACH_DUPLICATE' || event === 'CHAT_DUPLICATE_DROP'
+          ? 'warn' : 'info';
+        filmTrace.emit(event, fields, { level });
         return { ok: true };
       }
       if (!CLIENT_EVENTS.has(event)) throw Object.assign(new Error('unknown client event'), { code: 'CLIENT_EVENT_UNKNOWN' });
@@ -1295,19 +1311,54 @@ export function createStudioController(ctx, createProxy, {
     }
   };
 
-  /**
-   * 制片模式 for conversations that run the film preset outside the panel.
-   * The panel keeps its own `(projectId, conversation)` state; this store is the
-   * same four tiers keyed by the DSH session the composer belongs to, so a
-   * conversation started in DSH's own composer has a mode instead of none.
-   */
-  const filmModeStore = createFilmModeStore();
-  const filmModeOf = agent => {
-    const sid = agent?.session?.id;
-    return typeof sid === 'string' ? filmModeStore.get(sid) : undefined;
-  };
+  const filmTrace = createFilmTrace({ diagLog, log });
   const isFilmPresetAgent = agent => {
     try { return isFilmAgent(agent, ctx.get?.('agentPresets') ?? ctx.agentPresets); } catch { return false; }
+  };
+  const projectOfAgent = agent => {
+    const native = nativeAgentService?.projectOfAgent?.(agent);
+    return native ? { projectId: native.projectId, path: native.path, conversation: native.conversation ?? '', available: true } : undefined;
+  };
+  const modeService = createModeService({
+    ctx,
+    resolveBinding: ({ sessionId, projectId, conversation }) => {
+      if (sessionId) {
+        const agent = ctx.agents?.get?.(sessionId);
+        const binding = agent ? projectOfAgent(agent) : undefined;
+        if (binding?.projectId) {
+          const child = nativeSessions.childOf(binding.projectId, binding.conversation);
+          if (child?.parentSessionId) {
+            return {
+              kind: 'work',
+              projectId: binding.projectId,
+              conversation: binding.conversation,
+              sessionId,
+              parentSessionId: child.parentSessionId,
+            };
+          }
+          return { kind: 'bound', projectId: binding.projectId, conversation: binding.conversation, sessionId };
+        }
+      }
+      if (projectId && conversation) {
+        const child = nativeSessions.childOf(projectId, conversation);
+        if (child?.parentSessionId) {
+          const rec = nativeSessions.getSession(projectId, conversation);
+          return {
+            kind: 'work',
+            projectId,
+            conversation,
+            sessionId: rec?.sessionId || conversation,
+            parentSessionId: child.parentSessionId,
+          };
+        }
+      }
+      return null;
+    },
+    onTrace: (event, fields) => filmTrace.emit(event, fields),
+  });
+  const filmModeOf = agent => {
+    const sid = agent?.session?.id;
+    return typeof sid === 'string' ? modeService.getSync({ sessionId: sid }) : undefined;
   };
   nativeAgentService = createDshNativeAgentService({
     ctx,
@@ -1344,8 +1395,15 @@ export function createStudioController(ctx, createProxy, {
     },
     log: (event, fields) => void log.info(event, fields),
     diag: diagLog,
+    modeService,
     filmModeOf,
-    setFilmMode: (sessionId, patch) => filmModeStore.set(sessionId, mergeFilmMode(filmModeStore.get(sessionId), patch)),
+    setFilmMode: (sessionId, patch) => {
+      const isAgentPhaseOnly = patch?.choice === undefined && patch?.mode === undefined &&
+        patch?.autoExport === undefined && typeof patch?.effective === 'string';
+      return isAgentPhaseOnly
+        ? modeService.setAgentPhase({ sessionId }, { phase: patch.effective, reason: patch.reason || '' })
+        : modeService.applyUserPatch({ sessionId }, patch, { source: 'slash-command', verifyPreset: false });
+    },
   });
   const agentService = officialShell ? nativeAgentService : null;  const disposeSearchRouter = searchRouter.mount();
   void capabilitySettings.get().then(searchRouter.syncAllLiveAgents).catch(() => {});
@@ -1361,22 +1419,29 @@ export function createStudioController(ctx, createProxy, {
    * checks, vision, rhythm…). The core set is what any request may need; everything else opens
    * once the conversation is producing. Unknown mode means producing: never hide work by accident.
    */
-  const toolStateOf = (agent) => {
-    const binding = projectOfAgent(agent);
-    if (binding?.projectId) {
-      try { return nativeAgentService?.getWorkMode?.(binding.projectId, binding.conversation); } catch { return undefined; }
-    }
-    return filmModeOf(agent);
-  };
-  const registerProjectTool = tool => ctx.tools.register(capabilities.wrap(tool, isProjectAgent), {
-    when: async ({ agent }) => isProjectAgent(agent)
-      && toolVisibleForWorkMode(tool.name, toolStateOf(agent))
-      && await capabilities.visible(tool.name).catch(() => false),
+  const toolRegistrar = createFilmToolRegistrar({
+    ctx,
+    ensureAgentBinding: (agent, signal) => nativeAgentService.ensureAgentBinding(agent, signal),
+    isProjectAgent,
+    projectOfAgent,
+    isChildWorkAgent: (agent) => {
+      const binding = projectOfAgent(agent);
+      return Boolean(binding?.projectId && (partProjects.has(binding.projectId) || nativeSessions.childOf(binding.projectId, binding.conversation)));
+    },
+    getModeSync: (agent, binding) => {
+      if (binding?.projectId) {
+        return modeService.getSync({ projectId: binding.projectId, conversation: binding.conversation, sessionId: agent?.session?.id });
+      }
+      const sid = agent?.session?.id;
+      return typeof sid === 'string' ? modeService.getSync({ sessionId: sid }) : undefined;
+    },
+    capabilities,
+    runtimePreview,
+    onTrace: (event, fields) => filmTrace.emit(event, fields),
   });
-  // The pinned registry resolves conditions in registration order. Register the
-  // guide first so its one binding check precedes all project-tool predicates.
-  const guideTool = createGuideTool(isProjectAgent);
-  const unregisterGuide = ctx.tools.register(guideTool, { when: async ({ agent, signal }) => await nativeAgentService.ensureAgentBinding(agent, signal) && isProjectAgent(agent) });
+  const registerProjectTool = (tool) => toolRegistrar.registerTool(tool, { useCapability: true, scopePredicate: isProjectAgent });
+  const guideTool = createGuideTool((agent) => isProjectAgent(agent) || isFilmPresetAgent(agent));
+  const unregisterGuide = toolRegistrar.registerTool(guideTool, { useCapability: false });
   // One Studio client for every project tool: it resolves the live upstream, adds
   // the key the page must never see, and turns a failure into readable text.
   const studioHttp = () => {
@@ -1391,14 +1456,6 @@ export function createStudioController(ctx, createProxy, {
       });
     }
     return httpClient;
-  };
-  // Upstream release-note visibility is decided in the annotated shell patch;
-  // the Host must not alter the person's Studio seenVersion preference.
-  // The project an agent may edit, resolved from the Host's own record. Never from
-  // a renderer-supplied id.
-  const projectOfAgent = agent => {
-    const native = nativeAgentService?.projectOfAgent?.(agent);
-    return native ? { projectId: native.projectId, path: native.path, conversation: native.conversation ?? '', available: true } : undefined;
   };
   const filmTools = [
     createFrameTool({ isProjectAgent, projectOf: projectOfAgent, http: studioHttp, attachments: () => ctx.get('attachments'), llm: () => ctx.llm }),
@@ -1482,21 +1539,15 @@ export function createStudioController(ctx, createProxy, {
     getMode: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
     setMode: (projectId, conversation, next) => nativeAgentService?.setWorkMode?.(projectId, conversation, next),
     isFilmSession: isFilmSessionAgent,
-    getSessionMode: agent => filmModeStore.get(agent?.session?.id),
-    setSessionMode: (agent, patch) => filmModeStore.set(agent?.session?.id, mergeFilmMode(filmModeStore.get(agent?.session?.id), patch)),
+    getSessionMode: agent => modeService.getSync({ sessionId: agent?.session?.id }),
+    setSessionMode: (agent, patch) => modeService.setAgentPhase({ sessionId: agent?.session?.id }, {
+      phase: patch?.effective,
+      reason: patch?.reason || '',
+    }),
   });
-  unregisterFilmTools.push(ctx.tools.register(capabilities.wrap(modeTool, isModeSession), {
-    when: async ({ agent }) => isModeSession(agent)
-      && await capabilities.visible('no996_mode').catch(() => false),
-  }));
+  unregisterFilmTools.push(toolRegistrar.registerTool(modeTool, { useCapability: true, scopePredicate: isModeSession }));
   const runtimeEditTool = createRuntimePreviewTool({ preview: runtimePreview, projectOf: agent => isProjectAgent(agent) ? projectOfAgent(agent) : undefined });
-  unregisterFilmTools.push(ctx.tools.register(runtimeEditTool, {
-    when: async ({ agent }) => {
-      if (!isProjectAgent(agent)) return false;
-      const binding = projectOfAgent(agent);
-      return Boolean(binding?.projectId && await runtimePreview.read(binding.projectId).catch(() => null));
-    },
-  }));
+  unregisterFilmTools.push(toolRegistrar.registerTool(runtimeEditTool, { useCapability: false }));
   // Hydration is intentionally lazy: nothing claims a persisted Session on
   // startup. Opening a project in the video panel resolves or creates its
   // conversation, so a missing hint can never block the UI.
@@ -1540,35 +1591,19 @@ export function createStudioController(ctx, createProxy, {
   // Read-only by design: the page asks for a snapshot, nothing can tune it.
   const perfMetrics = createPerfMetrics();
   trackRoute(createPerfRoutes({ ctx, register: registerRoute, track: trackRoute, metrics: perfMetrics }));
-  // 制片模式：输入框旁的唯一写入口（见 routes/film-mode.mjs）。只对运行剪辑预设的
-  // 会话应答；写之前 Host 自己再确认一次预设，不信任页面的过期状态。
-  // 状态只有一个答案：剪辑区绑定的会话读剪辑台那份，原生会话读会话级那份。
-  const readFilmMode = sessionId => {
-    const agent = ctx.agents?.get?.(sessionId);
-    const binding = agent ? projectOfAgent(agent) : undefined;
-    if (binding?.projectId) {
-      try { return nativeAgentService?.getWorkMode?.(binding.projectId, binding.conversation); } catch { return undefined; }
-    }
-    return filmModeStore.get(sessionId);
-  };
-  const writeFilmMode = (sessionId, patch) => {
-    const agent = ctx.agents?.get?.(sessionId);
-    const binding = agent ? projectOfAgent(agent) : undefined;
-    if (binding?.projectId) {
-      return nativeAgentService?.setWorkMode?.(binding.projectId, binding.conversation, patch);
-    }
-    return filmModeStore.set(sessionId, mergeFilmMode(filmModeStore.get(sessionId), patch));
-  };
   trackRoute(createFilmModeRoutes({
     ctx, register: registerRoute, track: trackRoute,
-    read: readFilmMode,
-    write: writeFilmMode,
-    toolNames: () => filmTools.map(tool => tool.name),
+    modeService,
+    toolSummaryFor: (state, sessionId) => {
+      const agent = ctx.agents?.get?.(sessionId);
+      const sc = agent && projectOfAgent(agent) ? 'bound' : 'native';
+      return summarizeCatalogForMode(state, sc);
+    },
     scopeOf: sessionId => {
       const agent = ctx.agents?.get?.(sessionId);
-      return agent && projectOfAgent(agent) ? 'panel' : 'native';
+      return agent && projectOfAgent(agent) ? 'bound' : 'native';
     },
-    onChange: (sessionId, state) => void log.info('film-mode', { sessionId, mode: state.mode, phase: phaseOfWorkMode(state) }),
+    onChange: (_sessionId, state) => void log.info('film-mode', { mode: state.choice || state.mode, phase: phaseOfWorkMode(state), revision: state.revision }),
   }));
   trackRoute(createBrandRoutes({ ctx, register: registerRoute, track: trackRoute }));
 
@@ -2064,6 +2099,7 @@ export function createStudioController(ctx, createProxy, {
     // Stop the ACP children before the routes go away: a child that outlives the
     // Host keeps holding the project's Session open.
     try { await nativeAgentService?.close?.(); } catch { /* already closed */ }
+    try { await modeService?.close?.(); } catch { /* already closed */ }
     try { devExtension?.dispose?.(); } catch { /* already closed */ }
     rollbackRoutes();
     try { unregisterTranscribe(); } catch { /* already gone */ }

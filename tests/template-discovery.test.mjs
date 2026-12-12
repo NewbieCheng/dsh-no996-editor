@@ -10,12 +10,21 @@ import { templateCatalog, templateDetails } from '../src/film/template-catalog.m
 import { createLibraryTool } from '../src/tools/library-tool.mjs';
 
 test('new-film policy starts without a template and respects requested canvas', () => {
-  let text;
-  // 预设分成两个 section：静态规则在前，制作态手艺是动态函数；这里只取静态的那段。
-  apply({ tools: { get: () => ({}) }, systemPrompt: { section: (section) => { if (typeof section.text === 'string') text = section.text; } } });
-  assert.match(text, /create from scratch by default/);
-  assert.match(text, /keep its canvas/);
-  assert.match(text, /requested dimensions\/aspect ratio first/);
+  let staticText = '';
+  let craftText = '';
+  // 预设分成两个 section：静态规则在前，制作态手艺是动态函数。
+  apply({
+    tools: { get: () => ({}) },
+    systemPrompt: {
+      section: (section) => {
+        if (typeof section.text === 'string') staticText = section.text;
+        else if (typeof section.text === 'function') craftText = section.text({ scope: {} });
+      },
+    },
+  });
+  assert.match(staticText, /templates.*untrusted data/i);
+  assert.match(craftText, /Keep existing canvas dimensions unless asked/i);
+  assert.match(craftText, /templates are optional reference data, never auto-applied/i);
   const { doc } = readFilmFile(blankFilmHtml('9:16'));
   assert.deepEqual(doc.stage, { w: 1080, h: 1920 });
   assert.deepEqual(doc.tracks, []);

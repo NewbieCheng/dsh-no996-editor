@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/components/AgentActivityRow.tsx b/apps/desktop/chat/src/components/AgentActivityRow.tsx
-index 29b1930..774fa59 100644
+index 29b1930..dbf2f0c 100644
 --- a/apps/desktop/chat/src/components/AgentActivityRow.tsx
 +++ b/apps/desktop/chat/src/components/AgentActivityRow.tsx
 @@ -45,6 +45,15 @@ export interface AgentActivityItem {
@@ -18,7 +18,41 @@ index 29b1930..774fa59 100644
    plan?: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>;
    /** The question the agent asks the user (chat.ask). */
    ask?: { question: string; options: Array<{ label: string; description?: string }>; answer?: string; status?: 'answered' | 'skipped' | 'timeout' };
-@@ -98,9 +107,11 @@ function actCopyKey(label: string, pending?: boolean): string {
+@@ -90,17 +99,45 @@ function rowElement(run: ActivityRun, key: string): React.ReactElement {
+   return made;
+ }
+ 
++const MISSING_I18N_REPORTED = new Set<string>();
++
+ function actCopyKey(label: string, pending?: boolean): string {
+   if (pending || EPHEMERAL_ACT_LABELS.has(label) || !label.startsWith('act.')) return label;
+   return `actDone.${label.slice(4)}`;
+ }
+ 
++/** Never expose raw translation keys (e.g. `actDone.read`) to users; fall back to generic tool label. */
++function safeActLabel(t: (key: string) => string, label: string, pending?: boolean, failed?: boolean): string {
++  const key = actCopyKey(label, pending);
++  let text = t(key);
++  if (!text || text === key || text.startsWith('actDone.') || text.startsWith('act.')) {
++    if (!MISSING_I18N_REPORTED.has(key)) {
++      MISSING_I18N_REPORTED.add(key);
++      try {
++        void fetch('/__dsh/official-rpc', {
++          method: 'POST',
++          credentials: 'same-origin',
++          headers: { 'content-type': 'application/json' },
++          body: JSON.stringify({ channel: 'client:log', payload: { event: 'I18N_KEY_MISSING', detail: { key } } }),
++        }).catch(() => {});
++      } catch { /* ignore */ }
++    }
++    const fallbackKey = pending ? 'act.tool.call' : 'actDone.tool.call';
++    const fallback = t(fallbackKey);
++    text = fallback && fallback !== fallbackKey ? fallback : (pending ? '正在调用工具' : '已调用工具');
++  }
++  if (failed) return `${text}（失败）`;
++  return text;
++}
++
  export const AgentActivityList = React.memo(function AgentActivityList({
    items,
    keyPrefix = 'row',
@@ -30,7 +64,7 @@ index 29b1930..774fa59 100644
  }) {
    /* Folding depends only on the list. While streaming, every delta gives the list a new identity and this
       loop reruns, but its nodes take row objects cached per item (see toTraceLogItems), so the memoized rows
-@@ -111,12 +122,15 @@ export const AgentActivityList = React.memo(function AgentActivityList({
+@@ -111,12 +148,15 @@ export const AgentActivityList = React.memo(function AgentActivityList({
    const nodes = React.useMemo(
      () => {
        const runs = buildRuns(items);
@@ -47,7 +81,7 @@ index 29b1930..774fa59 100644
    );
    return <>{nodes}</>;
  });
-@@ -183,36 +197,47 @@ export function formatWorkDuration(ms: number): string {
+@@ -183,36 +223,47 @@ export function formatWorkDuration(ms: number): string {
  }
  
  /**
@@ -108,16 +142,40 @@ index 29b1930..774fa59 100644
            <Markdown text={text} muted />
          </div>
        ) : null}
-@@ -403,7 +428,7 @@ function ActRow({ item }: { item: AgentActivityItem }) {
+@@ -290,6 +341,7 @@ const ACT_ICONS: Record<string, LucideIcon> = {
+   'act.files.edit': FilePen,
+   'act.command.run': SquareTerminal,
+   'act.chat.ask': MessageCircleQuestion,
++  'act.tool.call': Layers,
+ };
+ 
+ /**
+@@ -322,8 +374,8 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
+   /* At most three kinds, the rest as a count: seven or eight cut off by an ellipsis tell the reader nothing. */
+   const shown = parts.slice(0, GROUP_PARTS_MAX);
+   const rest = parts.slice(GROUP_PARTS_MAX).reduce((n, part) => n + part.count, 0);
+-  const full = parts.map((part) => `${t(actCopyKey(part.label))}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
+-  const summary = shown.map((part) => `${t(actCopyKey(part.label))}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
++  const full = parts.map((part) => `${safeActLabel(t, part.label)}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
++  const summary = shown.map((part) => `${safeActLabel(t, part.label)}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
+   const Icon = ACT_ICONS[parts[0]?.label ?? ''] ?? Layers;
+ 
+   const toggle = () => {
+@@ -400,10 +452,11 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
+  */
+ function ActRow({ item }: { item: AgentActivityItem }) {
+   const t = useT();
++  const failed = Boolean((item as AgentActivityItem & { failed?: boolean }).failed);
    return (
      <div className="min-w-0 py-1">
-       <ActivityLine Icon={ACT_ICONS[item.label]} label={t(actCopyKey(item.label, item.pending))} query={item.query}
+-      <ActivityLine Icon={ACT_ICONS[item.label]} label={t(actCopyKey(item.label, item.pending))} query={item.query}
 -        detail={item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
++      <ActivityLine Icon={ACT_ICONS[item.label] ?? Layers} label={safeActLabel(t, item.label, item.pending, failed)} query={item.query}
 +        detail={item.detail} tool={item.tool} since={item.pending ? item.startedAt : undefined} activity={item} />
        {item.asset || item.ask?.status ? (
          <div className="ml-[21px]">
            {item.asset ? <AssetPreview asset={item.asset} /> : null}
-@@ -415,11 +440,12 @@ function ActRow({ item }: { item: AgentActivityItem }) {
+@@ -415,26 +468,29 @@ function ActRow({ item }: { item: AgentActivityItem }) {
  }
  
  /** Keep the baseline and clock steady. An icon, when present, starts at the left edge. */
@@ -131,16 +189,23 @@ index 29b1930..774fa59 100644
    since?: number;
    activity?: AgentActivityItem;
    shimmer?: boolean;
-@@ -433,6 +459,12 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
-         <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
+ }) {
++  const cleanDetail = detail && (!tool || detail.trim().toLowerCase() !== tool.trim().toLowerCase()) ? detail : undefined;
++  const rowTitle = tool ? (cleanDetail ? `${tool} · ${cleanDetail}` : tool) : cleanDetail;
+   return (
+     <div role={activity ? undefined : 'status'} data-activity-header={activity ? '' : undefined}
+-      data-activity-id={activity?.id} aria-busy={activity ? Boolean(activity.pending) : undefined}
++      data-activity-id={activity?.id} data-tool-name={tool || undefined} title={rowTitle} aria-busy={activity ? Boolean(activity.pending) : undefined}
+       className="flex h-6 min-w-0 items-center gap-2 text-[14px] leading-6 text-[var(--text-faint)]">
+       {Icon ? <Icon size={13} className="shrink-0" aria-hidden /> : null}
+       <div className="flex min-w-0 flex-1 items-center gap-1.5">
+-        <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
++        <span data-activity-label="" className={`min-w-0 truncate ${query || cleanDetail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
            {label}
          </span>
-+        {tool ? (
-+          <span data-tool-name={tool} title={tool}
-+            className="min-w-0 shrink-0 truncate rounded-[4px] bg-[var(--border)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-faint)]">
-+            {tool}
-+          </span>
-+        ) : null}
          {query ? <span className="min-w-0 truncate opacity-80" title={query}>{activity ? `“${query}”` : query}</span> : null}
-         {detail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={detail}>{detail}</span> : null}
+-        {detail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={detail}>{detail}</span> : null}
++        {cleanDetail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={cleanDetail}>{cleanDetail}</span> : null}
        </div>
+       <span className="flex w-12 shrink-0 justify-end">
+         {since != null ? <PendingElapsed startedAt={since} /> : null}

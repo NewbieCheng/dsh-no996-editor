@@ -5,7 +5,7 @@ import { createBatchTool } from '../src/tools/batch-tool.mjs';
 const agent = { sessionId: 'lead' };
 const project = { projectId: 'proj123', sessionId: 'session-1', conversation: 'conv-1' };
 
-function tool({ ok = true, startBatch, confirmStart } = {}) {
+function tool({ ok = true, startBatch, confirmStart = async () => true } = {}) {
   const calls = [];
   const service = async () => ({
     describe: () => (ok ? { ok: true } : { ok: false, code: 'SUBAGENT_PROVIDER_MISSING', reason: '这台 DSH 没有可用的本地子智能体，批量制片不可用；单条剪辑不受影响' }),
@@ -112,6 +112,12 @@ test('works are validated and given stable ids before anything is created', asyn
   const ids = calls[0].works.map(work => work.workId);
   assert.equal(new Set(ids).size, 2, 'two works with the same name still get their own id');
   assert.match(ids[0], /^work-1-/);
+});
+
+test('starting without a confirmation gate fails closed with BATCH_CONFIRM_REQUIRED', async () => {
+  const { spec, calls } = tool({ confirmStart: null });
+  await assert.rejects(spec.execute({ action: 'start', works: [{ title: 'A' }] }, exec), error => error.code === 'BATCH_CONFIRM_REQUIRED');
+  assert.equal(calls.length, 0);
 });
 
 test('a work that fails to start is reported instead of looking finished', async () => {

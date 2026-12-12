@@ -1,9 +1,9 @@
 diff --git a/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
 new file mode 100644
-index 0000000..ec0398f
+index 0000000..75c40fd
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,751 @@
 +/**
 + * In-app Error & Diagnostic Log Center for 不加班剪辑台 / OpenFilm.
 + *
@@ -151,6 +151,49 @@ index 0000000..ec0398f
 +  ].filter(Boolean).join('\n');
 +}
 +
++type ChatHealthSnapshot = {
++  sessionStatus: 'idle' | 'draft' | 'connecting' | 'connected' | 'error';
++  historyStatus: 'idle' | 'loading' | 'ready' | 'error';
++  activeConnections: number;
++  inflightConnections: number;
++  sseSubscriptions: number;
++  duplicateAttachBlocked: number;
++  duplicateMessagesBlocked: number;
++  staleResponsesDropped: number;
++  inputStatus: 'ready' | 'blocked';
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++};
++
++function readChatHealth(): ChatHealthSnapshot | null {
++  try {
++    const fn = (window as unknown as { __no996ChatHealth?: () => ChatHealthSnapshot }).__no996ChatHealth;
++    return typeof fn === 'function' ? fn() : null;
++  } catch {
++    return null;
++  }
++}
++
++function formatSessionStatus(status: ChatHealthSnapshot['sessionStatus']): string {
++  switch (status) {
++    case 'connected': return '已连接';
++    case 'draft': return '草稿';
++    case 'connecting': return '连接中';
++    case 'error': return '异常';
++    default: return '空闲';
++  }
++}
++
++function formatHistoryStatus(status: ChatHealthSnapshot['historyStatus']): string {
++  switch (status) {
++    case 'ready': return '完成';
++    case 'loading': return '加载中';
++    case 'error': return '失败';
++    default: return '空闲';
++  }
++}
++
 +export function DiagnosticLogsDrawer({
 +  open,
 +  initialTraceId = '',
@@ -166,6 +209,7 @@ index 0000000..ec0398f
 +  const [items, setItems] = React.useState<DiagEntry[]>([]);
 +  const [total, setTotal] = React.useState(0);
 +  const [stats, setStats] = React.useState<DiagStats | null>(null);
++  const [chatHealth, setChatHealth] = React.useState<ChatHealthSnapshot | null>(() => readChatHealth());
 +  const [busy, setBusy] = React.useState(false);
 +  const [loadError, setLoadError] = React.useState('');
 +  const [expandedId, setExpandedId] = React.useState<string>('');
@@ -173,6 +217,7 @@ index 0000000..ec0398f
 +  const [manualText, setManualText] = React.useState<string>('');
 +
 +  const load = React.useCallback(async (overrideSearch?: string) => {
++    setChatHealth(readChatHealth());
 +    setBusy(true);
 +    setLoadError('');
 +    const query = overrideSearch !== undefined ? overrideSearch : search;
@@ -196,8 +241,29 @@ index 0000000..ec0398f
 +        return true;
 +      });
 +      const merged = new Map<string, DiagEntry>();
++      const byTrace = new Map<string, string>();
 +      for (const entry of [...hostItems, ...pageItems]) {
-+        if (entry && typeof entry.id === 'string') merged.set(entry.id, entry);
++        if (!entry || typeof entry.id !== 'string') continue;
++        // Merge multi-layer records sharing the same traceId + code so one failed RPC
++        // does not appear as multiple duplicate error rows.
++        const traceKey = entry.traceId && entry.code ? `${entry.traceId}\0${entry.code}` : '';
++        if (traceKey && byTrace.has(traceKey)) {
++          const primaryId = byTrace.get(traceKey)!;
++          const prev = merged.get(primaryId);
++          if (prev) {
++            const layers = new Set<string>([
++              ...(Array.isArray(prev.detail?.mergedLayers) ? (prev.detail.mergedLayers as string[]) : [prev.layer]),
++              entry.layer,
++            ]);
++            merged.set(primaryId, {
++              ...prev,
++              detail: { ...(prev.detail ?? {}), mergedLayers: [...layers], mergedCount: layers.size },
++            });
++          }
++          continue;
++        }
++        if (traceKey) byTrace.set(traceKey, entry.id);
++        merged.set(entry.id, entry);
 +      }
 +      const list = [...merged.values()].sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
 +      setItems(list);
@@ -404,6 +470,32 @@ index 0000000..ec0398f
 +              </label>
 +            </div>
 +          </div>
++
++          {chatHealth ? (
++            <div
++              data-no996-session-health
++              className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-[11px]"
++            >
++              <div className="mb-1.5 flex items-center justify-between border-b border-[var(--border)] pb-1">
++                <span className="font-semibold text-[var(--text)]">会话健康状态</span>
++                <span className="text-[10.5px] text-[var(--text-muted)]">
++                  {chatHealth.lastError ? `最近异常：${chatHealth.lastError}` : '最近异常：无'}
++                </span>
++              </div>
++              <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">当前会话</span><span className="font-medium text-[var(--text)]">{formatSessionStatus(chatHealth.sessionStatus)}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">历史加载</span><span className="font-medium text-[var(--text)]">{formatHistoryStatus(chatHealth.historyStatus)}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">活动连接</span><span className="font-mono text-[var(--text)]">{chatHealth.activeConnections}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">进行中的连接</span><span className="font-mono text-[var(--text)]">{chatHealth.inflightConnections}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">实时流订阅</span><span className="font-mono text-[var(--text)]">{chatHealth.sseSubscriptions}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">重复连接拦截</span><span className="font-mono text-[var(--text)]">{chatHealth.duplicateAttachBlocked}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">重复消息拦截</span><span className="font-mono text-[var(--text)]">{chatHealth.duplicateMessagesBlocked}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">过期请求丢弃</span><span className="font-mono text-[var(--text)]">{chatHealth.staleResponsesDropped}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">输入框状态</span><span className="font-medium text-[var(--text)]">{chatHealth.inputStatus === 'ready' ? '可用' : `受限 (${chatHealth.inputBlockReason || 'blocked'})`}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">最近切换耗时</span><span className="font-mono text-[var(--text)]">{chatHealth.lastSwitchDurationMs != null ? `${chatHealth.lastSwitchDurationMs} ms` : '—'}</span></div>
++              </div>
++            </div>
++          ) : null}
 +
 +          <div className="flex flex-wrap items-center gap-1.5">
 +            {(

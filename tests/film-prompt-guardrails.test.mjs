@@ -19,15 +19,13 @@ const promptText = () => {
 test('craft rules fail safe when step-admission timing is unknown', () => {
   let craft;
   apply({ tools: { get: () => undefined }, systemPrompt: { section: section => { if (section.name.endsWith(':craft')) craft = section.text; } } });
-  assert.match(craft({ scope: {} }), /MANDATORY MOTION STANDARD/);
-  assert.match(craft({}), /MANDATORY MOTION STANDARD/, 'an unknown scope keeps craft rules');
+  assert.match(craft({ scope: {} }), /Motion standard:/);
+  assert.match(craft({}), /Motion standard:/, 'an unknown scope keeps craft rules');
 });
 
 test('the prompt asks for an audience first, then effects', () => {
   const text = promptText();
-  assert.match(text, /AUDIENCE FIRST/, 'the emotion/hook rule is on every turn');
-  assert.match(text, /must be paid off by a later shot/i, 'a promised hook has to be paid off');
-  // 动效标准位于 craft section；顺序在合并后的完整提示词里核对。
+  // 动效标准与受众原则位于 craft section；顺序在合并后的完整提示词里核对。
   let craft = '';
   apply({
     tools: { get: () => ({}) },
@@ -35,8 +33,10 @@ test('the prompt asks for an audience first, then effects', () => {
   });
   const full = `${text}
 ${craft}`;
-  const audience = full.indexOf('AUDIENCE FIRST');
-  const motion = full.indexOf('MANDATORY MOTION STANDARD');
+  assert.match(full, /Audience first:/, 'the audience/emotion rule is stated');
+  assert.match(full, /emotionArc \(opening hook, turn, payoff\)/i, 'a promised hook has to be paid off');
+  const audience = full.indexOf('Audience first:');
+  const motion = full.indexOf('Motion standard:');
   assert.ok(audience >= 0 && motion >= 0 && audience < motion, 'the audience comes before the effect vocabulary');
 });
 
@@ -44,7 +44,6 @@ test('the prompt keeps the agent off the packaged CLI and out of film.html under
   const text = promptText();
   assert.match(text, /never run the packaged openfilm cli/i);
   assert.match(text, /openfilm film look/, 'the verb is named, not implied');
-  assert.match(text, /no996_frame/, 'the supported way to see the film is named');
-  assert.match(text, /do not rewrite film\.html/i);
-  assert.match(text, /no996_clip \/ no996_draft/, 'the safe writers are named');
+  assert.match(text, /no996_\*/, 'the supported no996_* tools are named');
+  assert.match(text, /do not rewrite `film\.html`/i);
 });

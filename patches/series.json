@@ -5,7 +5,7 @@
   },
   "generatedFrom": {
     "file": "patch.diff",
-    "sha256": "2111a7188444ecb5e90daabbd89fbe499d8b746ebeb4d41472acbe63f13b75c4"
+    "sha256": "bb1964d5b580dd29de9344084a5e436fd12b29fccf59851ea1696d78092b10ba"
   },
   "patches": [
     {
@@ -13,8 +13,8 @@
       "file": "010-App.patch",
       "source": "apps/desktop/chat/src/App.tsx",
       "group": "chat",
-      "sha256": "1158f82abcea3c8df3bb52aa5f457a175f7a31a69928f76adacec9324afaae01",
-      "bytes": 109761
+      "sha256": "300ee4d6675936da11a656235bfc4a082b8ccdfb170c52d5cb19a6f64ab78d1f",
+      "bytes": 121829
     },
     {
       "id": "020-app-bridge",
@@ -29,8 +29,8 @@
       "file": "030-AgentActivityRow.patch",
       "source": "apps/desktop/chat/src/components/AgentActivityRow.tsx",
       "group": "chat",
-      "sha256": "57319e6c3531414685ea4ae370aec4acffeaf96169165cd210497b765247a7a2",
-      "bytes": 7415
+      "sha256": "e19e1d062128862f5bb452efbbe3a92e871b7dc8f07645a176409e9278c1f34a",
+      "bytes": 11153
     },
     {
       "id": "040-BrandLogo",
@@ -101,8 +101,8 @@
       "file": "120-Popover.patch",
       "source": "apps/desktop/chat/src/components/Popover.tsx",
       "group": "chat",
-      "sha256": "bb6f923920ecb2cf4b1d2574e3c6ceb3153bf60ba07f2925b7e6edc66be8263c",
-      "bytes": 2195
+      "sha256": "fac145e3a7b7a0964e9fb90249db9ab7085598e577c3e6615ad86b90949ee91c",
+      "bytes": 2585
     },
     {
       "id": "130-ProjectConversation",
@@ -133,8 +133,8 @@
       "file": "160-WorkModePill.patch",
       "source": "apps/desktop/chat/src/components/WorkModePill.tsx",
       "group": "chat",
-      "sha256": "112cbcb06c8e792926dc6b807497eb7b820c68f57f34c3622b21504255ff3d33",
-      "bytes": 16053
+      "sha256": "fe5b90ff5dcc1d57b059503ad0481f2bc769652e86145cd5e9b0f7103e8db3b2",
+      "bytes": 16373
     },
     {
       "id": "170-MentionMenuPlugin",
@@ -189,8 +189,8 @@
       "file": "230-zh-CN.patch",
       "source": "apps/desktop/chat/src/i18n/locales/zh-CN.ts",
       "group": "i18n",
-      "sha256": "b807be869d7a6acc343bf4ac3b82253c1de476b6e381b3934a4fe864b4912c63",
-      "bytes": 8293
+      "sha256": "efdcf097a3e0fdae4f8434ddd3330900f99c8b7b9c3159a383ae82e5c247d547",
+      "bytes": 9270
     },
     {
       "id": "240-agent-activity-runs",
@@ -213,8 +213,8 @@
       "file": "260-agent-transcript.patch",
       "source": "apps/desktop/chat/src/lib/agent-transcript.ts",
       "group": "chat",
-      "sha256": "6391cd94b361ebae03019d7aa48d7ad64c7fb899665fd616f814f9da9a39bccb",
-      "bytes": 5299
+      "sha256": "6f80fb7c9fcfa0c56672cc0345778c031b8d5c872ce8643c48a44304a5fd1637",
+      "bytes": 8166
     },
     {
       "id": "270-chat-kept",
@@ -229,8 +229,8 @@
       "file": "280-chat-store.patch",
       "source": "apps/desktop/chat/src/lib/chat-store.ts",
       "group": "chat",
-      "sha256": "703e71f67325e637a232fef884c2b32b60df614053ad1b7d3ca2c3870a58c4d2",
-      "bytes": 12681
+      "sha256": "1b5b482afaa87837d9b4b2ae29422b95d79f9aa1a9545f967ff000c15faa7b0f",
+      "bytes": 18028
     },
     {
       "id": "290-desktop-attachments",
@@ -261,8 +261,8 @@
       "file": "320-local-agent-run.patch",
       "source": "apps/desktop/chat/src/lib/local-agent-run.ts",
       "group": "chat",
-      "sha256": "5e0cfebfb94316d1eacf2e929db16449af2ca480cec26241dacf7395e9d7660c",
-      "bytes": 21692
+      "sha256": "065b577290904b3676aa4c2898fec495be599155c02c86623a6006a35e6c16e4",
+      "bytes": 41206
     },
     {
       "id": "330-local-sessions",
@@ -509,8 +509,8 @@
       "file": "630-DiagnosticLogsDrawer.patch",
       "source": "packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx",
       "group": "chat",
-      "sha256": "1f0adee551f1f7d1be66b12ca5c06ec4213959007ac9f17e5b08fac567e5a75c",
-      "bytes": 28257
+      "sha256": "ad8b9777d3214c94124251dbfae1a532675387f9bdf3e47744a51fe99d7794e2",
+      "bytes": 33867
     },
     {
       "id": "640-LibraryPage",
@@ -985,128 +985,144 @@
       "bytes": 1488
     },
     {
-      "id": "1230-ProjectFrame",
-      "file": "1230-ProjectFrame.patch",
+      "id": "1230-workbench-start",
+      "file": "1230-workbench-start.patch",
+      "source": "packages/openfilm/studio/ui/src/lib/workbench-start.ts",
+      "group": "chat",
+      "sha256": "95f54ae5fd8f9a910a0d9a5269fda8e58b5a3509722d5433df30b034099c745a",
+      "bytes": 4304
+    },
+    {
+      "id": "1240-ProjectFrame",
+      "file": "1240-ProjectFrame.patch",
       "source": "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx",
       "group": "chat",
       "sha256": "7528dd41a5312d296f770af7464a2ba70523f726b0ec85509dde1d2a47fb8bc3",
       "bytes": 40413
     },
     {
-      "id": "1240-desktop-home",
-      "file": "1240-desktop-home.patch",
+      "id": "1250-desktop-home",
+      "file": "1250-desktop-home.patch",
       "source": "packages/openfilm/studio/ui/src/shell/desktop-home.tsx",
       "group": "chat",
       "sha256": "6669d7aac9acbc7bb13afe2b0957d3d138c9b5a91009a03b3ae298ff2047b803",
       "bytes": 2754
     },
     {
-      "id": "1250-layout",
-      "file": "1250-layout.patch",
+      "id": "1260-layout",
+      "file": "1260-layout.patch",
       "source": "packages/openfilm/studio/ui/src/shell/layout.tsx",
       "group": "chat",
       "sha256": "2af6dfd64f5f892787c54ea9c5a097eb189becf79e0b99ff34fba655e29f9bfe",
       "bytes": 16299
     },
     {
-      "id": "1260-project-read",
-      "file": "1260-project-read.patch",
+      "id": "1270-project-read",
+      "file": "1270-project-read.patch",
       "source": "packages/openfilm/studio/ui/src/shell/project-read.ts",
       "group": "chat",
       "sha256": "f1896d3aeff32a67ca55a2b788e68cf97a81ba8975246903a67c50fbf86e2a6d",
       "bytes": 7886
     },
     {
-      "id": "1270-top-bar",
-      "file": "1270-top-bar.patch",
+      "id": "1280-top-bar",
+      "file": "1280-top-bar.patch",
       "source": "packages/openfilm/studio/ui/src/shell/top-bar.tsx",
       "group": "chat",
       "sha256": "b6f6e91d15b46271c6cba54d01198ca53d59ca6d77ba433c41ae2d6c63689071",
       "bytes": 41425
     },
     {
-      "id": "1280-workbenches",
-      "file": "1280-workbenches.patch",
+      "id": "1290-workbenches",
+      "file": "1290-workbenches.patch",
+      "source": "packages/openfilm/studio/ui/src/shell/workbenches.tsx",
+      "group": "chat",
+      "sha256": "0218f9682bced72f4858ff8718ccbc1a7b3418566d42f16bf407126949e609de",
+      "bytes": 18413
+    },
+    {
+      "id": "1300-workbenches",
+      "file": "1300-workbenches.patch",
       "source": "packages/openfilm/studio/ui/workbenches.ts",
       "group": "chat",
       "sha256": "48d2cf8419cc883996e5a99feeb818a18fb7906084bc427749c9f2c476ed927e",
       "bytes": 1961
     },
     {
-      "id": "1290-agent-activity",
-      "file": "1290-agent-activity.patch",
+      "id": "1310-agent-activity",
+      "file": "1310-agent-activity.patch",
       "source": "packages/shared/src/agent-activity.ts",
       "group": "shared",
       "sha256": "1e8b0d0ceea79f3efa4c41b2c569d492becaaf30616f8b71d7682bc9d024f9a0",
       "bytes": 491
     },
     {
-      "id": "1300-contract",
-      "file": "1300-contract.patch",
+      "id": "1320-contract",
+      "file": "1320-contract.patch",
       "source": "packages/shared/src/contract.ts",
       "group": "shared",
       "sha256": "05f9759a1e433a16d0c1678d6eeda3a277484158a1d0f2500ac6047a507dad3e",
       "bytes": 2649
     },
     {
-      "id": "1310-markdown-blocks",
-      "file": "1310-markdown-blocks.patch",
+      "id": "1330-markdown-blocks",
+      "file": "1330-markdown-blocks.patch",
       "source": "packages/shared/src/markdown-blocks.ts",
       "group": "shared",
       "sha256": "243c34cd0c7d5002d57c479fd62cbc6e7933a3ccdb6d7a69310a76d51f191bae",
       "bytes": 1354
     },
     {
-      "id": "1320-no996-brand",
-      "file": "1320-no996-brand.patch",
+      "id": "1340-no996-brand",
+      "file": "1340-no996-brand.patch",
       "source": "packages/shared/src/no996-brand.ts",
       "group": "shared",
       "sha256": "3b9b877300b30d77fdf96c47a1760677933a13bb566ddcd67f315235aac72610",
       "bytes": 4846
     },
     {
-      "id": "1330-ProjectView",
-      "file": "1330-ProjectView.patch",
+      "id": "1350-ProjectView",
+      "file": "1350-ProjectView.patch",
       "source": "plugins/cut/src/components/ProjectView.tsx",
       "group": "chat",
       "sha256": "61da2af3779ed93a5f3901e76d63e9b054db992f3078bdc2f0fa532e684045d8",
       "bytes": 97321
     },
     {
-      "id": "1340-CoverDesigner",
-      "file": "1340-CoverDesigner.patch",
+      "id": "1360-CoverDesigner",
+      "file": "1360-CoverDesigner.patch",
       "source": "plugins/cut/src/components/cover/CoverDesigner.tsx",
       "group": "chat",
       "sha256": "fb6f6df5566ae143c0a97713a624cfead1c75b451e6613f9dd42e0cf3d528d02",
       "bytes": 1898
     },
     {
-      "id": "1350-CoverInspector",
-      "file": "1350-CoverInspector.patch",
+      "id": "1370-CoverInspector",
+      "file": "1370-CoverInspector.patch",
       "source": "plugins/cut/src/components/cover/CoverInspector.tsx",
       "group": "chat",
       "sha256": "e7b57d4f501d12156ab43f7dd2c118b9a4a21c85e6fcc9831b67a47df9241038",
       "bytes": 1175
     },
     {
-      "id": "1360-No996CoverDraft",
-      "file": "1360-No996CoverDraft.patch",
+      "id": "1380-No996CoverDraft",
+      "file": "1380-No996CoverDraft.patch",
       "source": "plugins/cut/src/components/cover/No996CoverDraft.tsx",
       "group": "chat",
       "sha256": "0a6804ed5d42c08307b04d2f2785419872e241b92933c2fffc6ae7a1f7fc7734",
       "bytes": 3405
     },
     {
-      "id": "1370-ExportTimeInput",
-      "file": "1370-ExportTimeInput.patch",
+      "id": "1390-ExportTimeInput",
+      "file": "1390-ExportTimeInput.patch",
       "source": "plugins/cut/src/components/export/ExportTimeInput.tsx",
       "group": "chat",
       "sha256": "308b0f1f274f4cdf8d131a09dba9d506bd9dcba378b3c3d1476af7c7fa9eb328",
       "bytes": 3504
     },
     {
-      "id": "1380-RangePicker",
-      "file": "1380-RangePicker.patch",
+      "id": "1400-RangePicker",
+      "file": "1400-RangePicker.patch",
       "source": "plugins/cut/src/components/export/RangePicker.tsx",
       "group": "chat",
       "sha256": "4f8b67fb333f9c1003284230296ac1c34fee2b04979ac417dc04db04c01138d5",

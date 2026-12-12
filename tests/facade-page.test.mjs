@@ -106,16 +106,9 @@ test('OpenFilm 0.4 can register its command listener without an OS link or a Hos
 
 test('the injected page code builds the three menu rows from the RPC layer', async () => {
   const page = createPage();
-  const probed = await page.native.localAgents.probe('deepseek', 'preview-model-val');
-  assert.equal(probed.ok, true);
-  assert.deepEqual(plain(probed.info.configOptions.map(option => option.id)), ['model', 'thinking', 'permission']);
-  const probeModels = page.calls.find(call => call.channel === 'agent:models');
-  const probeThinking = page.calls.find(call => call.channel === 'agent:thinking');
-  assert.equal(probeModels?.payload?.model, 'preview-model-val');
-  assert.equal(probeThinking?.payload?.model, 'preview-model-val');
-  const permission = probed.info.configOptions.at(-1);
-  assert.equal(permission.currentValue, 'danger-full-access');
-  assert.deepEqual(plain(permission.options.map(option => option.value)), ['danger-full-access', 'workspace-write']);
+  const early = await page.native.localAgents.probe('deepseek', 'preview-model-val');
+  assert.equal(early.ok, true);
+  assert.deepEqual(plain(early.info.configOptions.map(option => option.id)), ['permission'], 'before attach, probe skips session-scoped model/thinking RPCs');
 
   const started = await page.native.localAgents.start('deepseek', 'C:\\fake', 'session-1', { projectId: PROJECT });
   assert.equal(started.ok, true);
@@ -123,6 +116,17 @@ test('the injected page code builds the three menu rows from the RPC layer', asy
   assert.deepEqual(plain(started.info.configOptions.map(option => option.id)), ['model', 'thinking', 'permission']);
   assert.deepEqual(plain(started.info.usage), { used: 4096, size: 128000 });
   assert.ok(page.events.some(e => e.kind === 'update' && e.update?.sessionUpdate === 'usage_update' && e.update?.used === 4096));
+
+  const probed = await page.native.localAgents.probe('deepseek', 'preview-model-val');
+  assert.equal(probed.ok, true);
+  assert.deepEqual(plain(probed.info.configOptions.map(option => option.id)), ['model', 'thinking', 'permission']);
+  const probeModels = page.calls.findLast(call => call.channel === 'agent:models');
+  const probeThinking = page.calls.findLast(call => call.channel === 'agent:thinking');
+  assert.equal(probeModels?.payload?.model, 'preview-model-val');
+  assert.equal(probeThinking?.payload?.model, 'preview-model-val');
+  const permission = probed.info.configOptions.at(-1);
+  assert.equal(permission.currentValue, 'danger-full-access');
+  assert.deepEqual(plain(permission.options.map(option => option.value)), ['danger-full-access', 'workspace-write']);
   // The Host said this conversation continues: the shell must not show its
   // "could not open the previous session" hand-over.
   assert.equal(started.info.resumed, true);

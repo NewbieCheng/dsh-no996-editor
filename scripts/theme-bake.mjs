@@ -30,6 +30,12 @@ export function bake({ shellRoot = SHELL, themeDir = THEME, brand = getBrand } =
   const index = join(shellRoot, 'ui', 'index.html');
   const manifestPath = join(shellRoot, 'manifest.json');
   const html = readFileSync(index, 'utf8');
+  // A theme bake is not a Vite snapshot. Never bless a replaced entry point
+  // under the previous build's manifest, even if the old assets still exist.
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (manifest.files?.['ui/index.html'] !== sha(html)) {
+    throw new Error('ui/index.html differs from manifest; regenerate the snapshot with build-official-shell.mjs before baking');
+  }
   const css = composeThemeCss({ themeDir, brand });
   if (/<\/style/i.test(css)) throw new Error('theme CSS contains </style>; refusing to bake');
 
@@ -42,8 +48,6 @@ export function bake({ shellRoot = SHELL, themeDir = THEME, brand = getBrand } =
   writeFileSync(index, next);
   writeFileSync(join(shellRoot, ...FILE.split('/')), css);
 
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  manifest.files = { ...(manifest.files ?? {}) };
   manifest.files['ui/index.html'] = sha(next);
   manifest.files[FILE] = sha(css);
   manifest.overrides = {

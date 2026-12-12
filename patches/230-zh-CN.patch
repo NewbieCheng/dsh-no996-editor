@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9bf2e65..50ce289 100644
+index 9bf2e65..7ccb0e8 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -25,7 +25,7 @@ index 9bf2e65..50ce289 100644
    banner: {
      studioFailed: 'Studio 没有启动：{error}',
      ffmpegMissing: 'Studio 需要 ffmpeg 来显示视频画面、声音波形和导出。安装后重新打开 OpenFilm：',
-@@ -58,6 +74,7 @@ export const zhCN: Words = {
+@@ -58,21 +74,22 @@ export const zhCN: Words = {
      chat: {
        ask: '正在询问你',
      },
@@ -33,14 +33,51 @@ index 9bf2e65..50ce289 100644
      command: {
        run: '正在运行命令',
      },
-@@ -104,6 +121,7 @@ export const zhCN: Words = {
+     connecting: '正在重新连接',
+     files: {
+-      edit: '正在编辑文件',
++      edit: '正在修改文件',
+       read: '正在读取文件',
+-      search: '正在搜索文件',
++      search: '正在查找文件',
+     },
+     film: {
+-      arrange: '正在编排时间轴',
++      arrange: '正在调整片段',
+       check: '正在检查影片',
+       frames: '正在查看画面',
+       hear: '正在回听',
+-      review: '正在预览影片',
++      review: '正在读取影片',
+     },
+     planning: '正在思考',
+     research: {
+@@ -104,20 +121,21 @@ export const zhCN: Words = {
      chat: {
        ask: '已询问你',
      },
-+    tool: { call: '工具调用' },
++    tool: { call: '已调用工具' },
      command: {
        run: '已运行命令',
      },
+     files: {
+-      edit: '已编辑文件',
++      edit: '已修改文件',
+       read: '已读取文件',
+-      search: '已搜索文件',
++      search: '已查找文件',
+     },
+     film: {
+-      arrange: '已编排时间轴',
++      arrange: '已调整片段',
+       check: '已检查影片',
+       frames: '已查看画面',
+       hear: '已回听',
+-      review: '已预览影片',
++      review: '已读取影片',
+     },
+     research: {
+       read: '已阅读网页',
 @@ -148,6 +166,10 @@ export const zhCN: Words = {
      previewFailed: '无法读取此文件',
    },
@@ -97,30 +134,30 @@ index 9bf2e65..50ce289 100644
      unpin: '取消置顶',
    },
 +  workMode: {
-+    tooltip: '切换 AI 工作模式',
++    tooltip: '切换工作模式',
 +    needsProject: '接通项目后才能切模式：先在剪辑台打开这个项目，或点顶部的「重新定位剪辑会话」。',
 +    heading: '工作模式',
 +    shortAuto: '自动',
-+    shortDesign: '设计',
-+    shortProduce: '制片',
++    shortDesign: '出方案',
++    shortProduce: '动手剪辑',
 +    short_auto: '自动',
-+    short_chat: '对话',
-+    short_design: '设计',
-+    short_batch: '批量',
-+    short_produce: '制片',
-+    label_auto: '智能自动',
-+    label_chat: '快速对话',
-+    label_design: '导演设计',
-+    label_batch: '批量制片',
-+    label_produce: '制片执行',
-+    desc_auto: '按需求复杂度与素材状态自动切换设计或直接执行',
-+    desc_chat: '轻量问答、改单句字幕或微调，不开重分镜流程',
-+    desc_design: '先盘点素材出视觉设计卡与分镜，确认后再执行',
-+    desc_batch: '先说清做几条、每条差在哪，先出剧本，确认后逐条成片',
-+    desc_produce: '按分镜全速出片，过连续生长与 100 分自检后交付预览',
++    short_chat: '仅讨论',
++    short_design: '出方案',
++    short_batch: '出方案',
++    short_produce: '动手剪辑',
++    label_auto: '自动',
++    label_chat: '仅讨论',
++    label_design: '出方案',
++    label_batch: '出方案',
++    label_produce: '动手剪辑',
++    desc_auto: '根据本次需求选择讨论、方案或剪辑。',
++    desc_chat: '查看影片、回答问题、提供建议，不修改影片。',
++    desc_design: '分析素材、规划分镜，确认后再剪辑。',
++    desc_batch: '分析素材、规划分镜，确认后再剪辑。',
++    desc_produce: '根据要求修改影片，完成后提供预览。',
 +    shortExport: '导出',
 +    autoExportLabel: '完成后自动导出',
-+    autoExportDesc: '默认关闭：停在预览态，满意后在左侧手动导出成片',
++    autoExportDesc: '满足交付条件后自动导出，默认关闭。',
 +  },
    starter: {
 -    subtitle: '描述你想要的影片，智能体来做；也可以先放素材。',

@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/components/Popover.tsx b/apps/desktop/chat/src/components/Popover.tsx
-index 0349db0..a843641 100644
+index 0349db0..587000e 100644
 --- a/apps/desktop/chat/src/components/Popover.tsx
 +++ b/apps/desktop/chat/src/components/Popover.tsx
 @@ -43,6 +43,7 @@ export function Popover({
@@ -46,3 +46,11 @@ index 0349db0..a843641 100644
  
    React.useLayoutEffect(() => {
      if (!open) {
+@@ -169,6 +177,7 @@ export function Popover({
+       <div
+         ref={panelRef}
+         data-popover-panel="true"
++        data-popover-bare={bare ? 'true' : undefined}
+         /* not bare: the popup menu's card (Studio's globals.css .of-menu) */
+         className={bare ? undefined : 'of-menu'}
+         style={bare ? panelStyle : { minWidth: 140, ...panelStyle, overflowY: 'auto' }}

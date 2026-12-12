@@ -1,0 +1,554 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
+index 9423da4..a25f1ab 100644
+--- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
++++ b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
+@@ -26,7 +26,6 @@ import { mediaFetch } from '@/lib/media-queue';
+ import { mediaProbeTargets } from '@/lib/media-probes';
+ import { useHoverOpen } from '@/lib/hover-open';
+ import { leaveProject } from '@/lib/navigate';
+-import { FrontContext, pageFront } from '@/lib/page-front';
+ import { useSidePageShown } from '@/lib/side-page';
+ import { recycleRefusalOf } from '@/lib/recycle';
+ import { factsOfProbe, mediaListingOf, srcHitsAsset, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
+@@ -34,8 +33,7 @@ import type { ImportProgress } from '@/components/MediaPool';
+ import { Toast, useToast } from '@/components/Toast';
+ import { BrandLoadingScreen } from '@/components/BrandLoadingScreen';
+ import { NewWorkbenchPage } from '@/components/NewWorkbenchPage';
+-import { completeReference, declareOpens, describeLinks, draftReferences, forgetAsked, frameOf, holderNameOf, hoverReference, revealReference, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
+-import { ownWindow, shownHere } from '@/lib/workbench-windows';
++import { completeReference, declareOpens, describeLinks, draftReferences, forgetAsked, frameOf, hoverReference, revealReference, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
+ import { usePlugins } from '@/lib/plugins';
+ import { usePublishFrame, wiringStore } from './frame';
+ import { Arrangement } from './arrangement';
+@@ -43,78 +41,37 @@ import { LayoutOver, useLayout } from './layout';
+ import { LibraryPlace, useLibraryShown } from './library';
+ import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
+ import { useProjectRead } from './project-read';
+-import { useWindowProject } from '@/lib/workbench-start';
+ import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
+ import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
+ 
+-/* the app's commands go to the frame in front (lib/page-front), of the frames kept in the window: the app takes one
+-   listener, so the page gives it once, and each frame says while it is there what it does with them */
+-const frameCommands = new Map<string, (command: StudioCommand) => void>();
+-let commandsTaken = false;
+-function takeCommands(projectId: string, handle: (command: StudioCommand) => void): () => void {
+-  frameCommands.set(projectId, handle);
+-  if (!commandsTaken && studioHost?.onCommand) {
+-    commandsTaken = true;
+-    studioHost.onCommand((command) => {
+-      const front = pageFront.get();
+-      (front != null ? frameCommands.get(front) : [...frameCommands.values()].at(-1))?.(command);
+-    });
+-  }
+-  return () => { if (frameCommands.get(projectId) === handle) frameCommands.delete(projectId); };
+-}
+-
+-/**
+- * What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`).
+- * `front`: whether its page is the one in front (lib/page-front); behind, it tells the app nothing.
+- */
+-export function useProjectFrame(projectId: string, front = true) {
++/** What the shell holds of the project `projectId`: every name a workbench is given of it (shell/frame's `Frame`). */
++export function useProjectFrame(projectId: string, livePreview = false) {
+   const t = useT();
+   const toast = useToast();
+-  const navigation = React.useRef({ front, projectsOpen: false });
+ 
+   /* ── the project and its files, as the folder has them (shell/project-read) ── */
+-  const read = useProjectRead(projectId, navigation);
++  const read = useProjectRead(projectId);
+   const { loaded, setLoaded, filesTick, rawListing, setRawListing } = read;
+   const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>>(new Map());
+ 
+   /* media facts (length, size, sound) of the project's videos, stills and sounds and its web pages, probed once each: a
+      page without a duration has no end, and is dropped on the timeline with a length of its own; a picture's size
+      gives its clip a box in its own shape */
+-  /* each file's probe (by path and version): asked for behind everything else, asked for first, or known */
+-  const probed = React.useRef(new Map<string, 'background' | 'visible' | 'known'>());
++  const probed = React.useRef(new Set<string>());
+   /* the answers handed on a few times a second, not one by one (lib/batch-map) */
+   const factsIn = React.useMemo(() => batchMap<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>((batch) => {
+     setFacts((m) => { const next = new Map(m); for (const [path, f] of batch) next.set(path, f); return next; });
+   }, 250), []);
+   React.useEffect(() => () => factsIn.cancel(), [factsIn]);
+-  /* a video's or a sound's facts as the listing has them (probed before, on import): known at once, nothing asked. A
+-     video dropped on the timeline shows its sound as it lands, not once its probe has waited behind the thumbnails */
+-  React.useEffect(() => {
+-    const known: [string, ReturnType<typeof factsOfProbe> & { audio?: boolean }][] = [];
+-    for (const f of [...(rawListing?.files ?? []), ...(rawListing?.others ?? [])]) {
+-      if (!f.facts) continue;
+-      const key = `${f.path}@${f.mtime}`;
+-      if (probed.current.get(key) === 'known') continue;
+-      probed.current.set(key, 'known');
+-      known.push([f.path, { ...factsOfProbe(f.facts), audio: f.facts.audio }]);
+-    }
+-    if (known.length) setFacts((m) => { const next = new Map(m); for (const [path, f] of known) next.set(path, f); return next; });
+-  }, [rawListing]);
+-  /* `sources`: the film's files, asked for first (the timeline waits on them to draw a clip's length and sound); the
+-     project's other files behind everything else */
+   const probeMedia = React.useCallback((sources: readonly string[]) => {
+-    const first = new Set(sources.map((src) => src.split(/[?#]/)[0]));
+     for (const { path, page, version } of mediaProbeTargets(rawListing, sources, filesTick)) {
+       const key = `${path}@${version}`;
+-      const priority = first.has(path) ? 'visible' : 'background';
+-      const had = probed.current.get(key);
+-      if (had === 'known' || had === 'visible' || had === priority) continue;
+-      probed.current.set(key, priority);
+-      void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, priority)
++      if (probed.current.has(key)) continue;
++      probed.current.add(key);
++      void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, 'background')
+         .then((r) => (r.ok ? r.json() : null))
+         .then((probe) => {
+           if (!probe) return;
+-          probed.current.set(key, 'known');
+           const facts = {
+             ...factsOfProbe(probe), audio: Boolean(probe.audio),
+             ...(page && !(probe.duration > 0) ? { endless: true } : {}),
+@@ -207,8 +164,7 @@ export function useProjectFrame(projectId: string, front = true) {
+     return () => { alive = false; window.clearTimeout(timer); window.clearTimeout(filmTimer); stopFilm(); askProxies.current = null; };
+   }, [rawListing, projectId, prefsTick]);
+   const listing = React.useMemo<MediaListing | null>(
+-    /* a part of a project (a timeline) lists its project's media, named from it: from the folder it names them in */
+-    () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made, rawListing.assets ?? 'assets') : null),
++    () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made) : null),
+     [rawListing, facts, proxies],
+   );
+   React.useEffect(() => { if (listing) warmProjectMedia(projectId, listing, mediaSources); }, [projectId, listing, mediaSources]);
+@@ -235,7 +191,6 @@ export function useProjectFrame(projectId: string, front = true) {
+   }, []);
+   const onPick = React.useCallback(async (title: string, folder: boolean): Promise<string[] | 'no-dialog'> => {
+     if (folder && studioHost?.folders?.pick) { const path = await studioHost.folders.pick({ title }); return path ? [path] : []; }
+-    if (!folder && studioHost?.folders?.pickFiles) return studioHost.folders.pickFiles({ title });
+     const { ok, status, answer } = await postJson(folder ? '/api/pick-folder' : '/api/pick-files', { title });
+     if (status === 501) return 'no-dialog';
+     if (!ok) return [];
+@@ -358,32 +313,21 @@ export function useProjectFrame(projectId: string, front = true) {
+   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
+   const rearranging = React.useRef(false);
+   const [hideEditor, setHideEditor] = React.useState(false);
+-  /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar), from
+-     before the page is read (lib/workbench-start useWindowProject) */
+-  const windowProjectId = useWindowProject(projectId, loaded && loaded.project.id === projectId ? (loaded.outer?.kind === 'timeline' ? loaded.outer.id : null) : undefined);
+-  const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor, front, windowProjectId);
++  const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor);
+ 
+   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
+-  const projectSidebar = useHoverOpen();
++  /* 不加班剪辑台（DSH 嵌入）：侧边收缩栏直接不要，始终收起。 */
++  const projectSidebar = useHoverOpen({ disabled: studioHost?.no996 === true });
+   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
+-  const layout = useLayout({ dockSidebar: projectSidebar.docked && !ownWindow(), keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, front,
+-    where: loaded ? { page: projectId, window: loaded.outer?.kind === 'timeline' ? loaded.outer.id : projectId } : null });
++  const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, livePreview });
+   const chatOpen = layout.chat?.open;
+   React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
+-  /* every workbench of the main window's gone into windows of their own: the chat alone in it, while it is open (the
+-     editor shown again, the new tab); one of them back while none is shown, the editor shown again with it */
+-  const chatAlone = React.useCallback((alone: boolean) => {
+-    if (alone && !chatOpen) return;
+-    if (alone) wiringStore.get()?.pause?.();
+-    setHideEditor(alone);
+-  }, [chatOpen]);
+ 
+   /* ── the library: what its pane shows of the project, whichever workbench is shown (shell/library) ── */
+   const library = useLibraryShown(projectId, { listing, mediaSources, mediaMade, toast, showing: shown.showing, openLibrary: layout.openLibrary });
+ 
+   /* ── the page's own windows (the projects, Settings, the desktop app's dialog), and the project's name (shell/top-bar) ── */
+-  const windows = usePageWindows(loaded, front);
+-  navigation.current = { front, projectsOpen: windows.projectsOpen };
++  const windows = usePageWindows(loaded);
+ 
+   /* ── links (lib/links): the workbench that shows the link's file (studio/hub workbenchOpens: what each said it shows,
+      `provide`'s `opens`) is shown, unless it is, and told to show it (`show`, kept until it is in the page); a file no
+@@ -393,10 +337,26 @@ export function useProjectFrame(projectId: string, front = true) {
+   React.useEffect(() => {
+     declareOpens(plugins.flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
+   }, [plugins]);
+-  /* `fromApp`: the app's chat asked (every page of the project is asked: each shows what is shown in it, lib/workbench-windows),
+-     else something of the page's own */
+-  const openLink = React.useRef<(link: string, fromApp?: boolean) => void>(() => {});
+-  openLink.current = (link, fromApp = false) => {
++  // A batch work is an explicit in-place editor handoff, not a default-tab change.
++  const appliedWork = React.useRef<number | undefined>(undefined);
++  const applyWork = React.useRef(() => {});
++  applyWork.current = () => {
++    const target = (window as Window & { __no996PendingSession?: { projectId: string; requestId: number; editor?: string } }).__no996PendingSession;
++    if (target?.editor !== 'cut' || target.projectId !== projectId || loaded?.project.id !== projectId ||
++        appliedWork.current === target.requestId || !shown.pluginsRead || !shown.workModes.includes('cut')) return;
++    appliedWork.current = target.requestId;
++    setHideEditor(false);
++    if (shown.nowShown !== 'cut' || shown.newWorkbenchTab === 'active') shown.showWorkbench('cut');
++  };
++  React.useEffect(() => {
++    const receive = () => applyWork.current();
++    receive();
++    window.addEventListener('no996-openfilm:select-session', receive);
++    return () => window.removeEventListener('no996-openfilm:select-session', receive);
++  }, [projectId, loaded?.project.id, shown.pluginsRead, shown.workModes]);
++
++  const openLink = React.useRef<(link: string) => void>(() => {});
++  openLink.current = (link) => {
+     /* the workbench shown first, then the one whose element shows it (Color is the edit's): one that shows the file
+        too keeps the person where they are */
+     const { nowShown, showing } = shown;
+@@ -404,15 +364,6 @@ export function useProjectFrame(projectId: string, front = true) {
+     const rank = (name: string) => (name === nowShown ? 0 : name === showing ? 1 : 2);
+     const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
+     if (!route) return;
+-    /* an editor's own window shows what its workbench shows, and in front; the rest is the main window's (the files, the
+-       other workbenches), where one of its own links goes. The main window leaves what is shown in such a window to it */
+-    const own = ownWindow();
+-    if (own && ('file' in route || route.workbench !== own.workbench)) {
+-      if (!fromApp) studioHost?.windows?.toMain({ type: 'open', link });
+-      return;
+-    }
+-    if (!('file' in route) && !shownHere(windowProjectId, route.workbench)) return;
+-    if (own) studioHost?.windows?.raise();
+     if ('file' in route) {
+       /* one the library lists is pointed out there; one it does not (a video exported to outputs/) is opened */
+       const listed = !listing || [...listing.pages, ...listing.files].some((f) => f.path === route.file);
+@@ -425,17 +376,12 @@ export function useProjectFrame(projectId: string, front = true) {
+   };
+   /* openfilm/studio `open`, from any plugin's element */
+   React.useEffect(() => setOpener((link) => openLink.current(link)), []);
+-  /* the app's: the same, from its chat */
+-  const openFromApp = (link: string) => openLink.current(link, true);
+ 
+   /* ── the app's commands (lib/host.ts StudioCommand): what the page shows is done here; one that names a thing a link
+      names (a clip, a moment, a stretch, a canvas's node, a file) is opened as that link, and the rest are told to
+      whoever listens (openfilm/studio onCommand: the edit) ── */
+   const appCommand = React.useRef<(command: StudioCommand) => void>(() => {});
+   appCommand.current = (command) => {
+-    /* in an editor's own window: only what its workbench shows (the app asks every page of the project) */
+-    const own = ownWindow();
+-    if (own && (command.type === 'set-editor-hidden' || command.type === 'show-workbench' || command.type === 'settings' || command.type === 'show-examples')) return;
+     if (command.type === 'set-editor-hidden') {
+       if (command.projectId !== projectId || (command.hidden && (!chatOpen || !shown.nowShown || rearranging.current))) return;
+       if (!hideEditor && command.hidden) wiringStore.get()?.pause?.();
+@@ -443,28 +389,18 @@ export function useProjectFrame(projectId: string, front = true) {
+       return;
+     }
+     if (command.type === 'show-workbench') {
+-      /* the app names the project of the window's tab (an agent driving its browser: src/browser-door.mjs), which a
+-         timeline of it in front is still the page of */
+-      const ours = command.projectId === projectId || (loaded?.outer?.kind === 'timeline' && command.projectId === loaded.outer.id);
+-      if (ours && shown.workModes.includes(command.workbench)) {
+-        /* one in a window of its own: that window in front, the main window as it is */
+-        if (!shownHere(windowProjectId, command.workbench)) { studioHost?.windows?.show(windowProjectId, command.workbench); return; }
++      if (command.projectId === projectId && shown.workModes.includes(command.workbench)) {
+         setHideEditor(false);
+         if (shown.nowShown !== command.workbench || shown.newWorkbenchTab === 'active') shown.showWorkbench(command.workbench);
+       }
+       return;
+     }
+-    if (command.type === 'open') { if (typeof command.link === 'string') openFromApp(command.link); return; }
++    if (command.type === 'open') { if (typeof command.link === 'string') openLink.current(command.link); return; }
+     /* the app's chat, of a reference: Studio's own things as its code knows them (a file lit by every workbench that
+        shows one, `highlight`); a plugin's by the workbenches it is a thing of (studio/hub) */
+     if (command.type === 'show-reference') {
+-      const ours = studioRefOf(command.reference);
+-      if (ours) { appCommand.current(commandOfOwn(ours)); return; }
+-      /* a thing of a workbench: the page that shows that workbench shows it (none here: an editor's window leaves it) */
+-      const holder = holderNameOf(command.reference);
+-      if (holder ? !shownHere(windowProjectId, holder) : own) return;
+-      if (own) studioHost?.windows?.raise();
+-      revealReference(command.reference);
++      const own = studioRefOf(command.reference);
++      if (own) appCommand.current(commandOfOwn(own)); else revealReference(command.reference);
+       return;
+     }
+     if (command.type === 'highlight-reference') {
+@@ -475,20 +411,21 @@ export function useProjectFrame(projectId: string, front = true) {
+     }
+     if (command.type === 'draft-references') { draftReferences(command.references); return; }
+     const link = linkOfCommand(command);
+-    if (link) { openFromApp(link); return; }
+-    if (own) return;
++    if (link) { openLink.current(link); return; }
+     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
+     if (command.type === 'show-examples') {
+-      /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
++      /* no996-editor: this build has no Community, so the chat's "Start from an example" opens the template chooser
++         (the built-in shapes and this computer's templates) instead of a window that is not there. */
+       const open = command.open;
+-      if (open?.kind === 'plugins' || open?.kind === 'discover' || open?.kind === 'skill' || open?.kind === 'community') {
++      if (!open || open.kind === 'examples') { windows.requestProjectCreation(); return; }
++      if (open.kind === 'plugins' || open.kind === 'discover' || open.kind === 'skill' || open.kind === 'community') {
+         openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
+       } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
+       return;
+     }
+     tellCommand(command);
+   };
+-  React.useEffect(() => takeCommands(projectId, (command) => appCommand.current(command)), [projectId]);
++  React.useEffect(() => { studioHost?.onCommand?.((command) => appCommand.current(command)); }, []);
+ 
+   /* ── references (lib/references), as the app's chat asks of them: what a link names (as the workbench that shows its
+      file describes it; a file of the project as the library lists it; else a plain one), and where a reference's
+@@ -499,7 +436,6 @@ export function useProjectFrame(projectId: string, front = true) {
+     return file ? referenceOf(library.refOfFile(file)) : null;
+   };
+   React.useEffect(() => {
+-    if (!front) return;
+     studioHost?.serve?.({
+       describe: async (links) => {
+         const described = await describeLinks(links);
+@@ -520,18 +456,12 @@ export function useProjectFrame(projectId: string, front = true) {
+         return folder ? { ...referenceOf({ ...own, folder }), ...(reference.image ? { image: reference.image } : {}) } : reference;
+       })),
+     });
+-  }, [front]); // eslint-disable-line react-hooks/exhaustive-deps
++  }, []);
+   React.useEffect(() => {
+-    if (front && shown.pluginsRead && loaded?.project.id === projectId) {
++    if (shown.pluginsRead && loaded?.project.id === projectId) {
+       studioHost?.workbenchChanged?.({ projectId, current: shown.nowShown, available: shown.workModes, hidden: layout.editorHidden });
+     }
+-  }, [front, projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes, layout.editorHidden]);
+-  /* going behind: what plays in its workbench stops (the wiring is still its own this moment: shell/frame) */
+-  const wasFront = React.useRef(front);
+-  React.useLayoutEffect(() => {
+-    if (wasFront.current && !front) wiringStore.get()?.pause?.();
+-    wasFront.current = front;
+-  }, [front]);
++  }, [projectId, loaded?.project.id, shown.pluginsRead, shown.nowShown, shown.workModes, layout.editorHidden]);
+   /* what was asked of a workbench that was not there yet (studio/hub) is not given to one of the next project */
+   React.useEffect(() => forgetAsked, [projectId]);
+ 
+@@ -544,8 +474,8 @@ export function useProjectFrame(projectId: string, front = true) {
+   const slotRefs = React.useMemo(() => ({ over: setSlotOver, overLibrary: setSlotOverLibrary }), []);
+ 
+   return {
+-    projectId, windowProjectId, chatAlone, toast, showToast, slots, slotRefs,
+-    loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
++    projectId, toast, showToast, slots, slotRefs,
++    loaded, setLoaded, failure: read.failure, retryProjectRead: read.retryProjectRead, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
+     filesTick, rawListing, facts, probeMedia, proxies, onUndecoded, prefsTick, folder, mediaSources, listing,
+     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
+     projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
+@@ -571,49 +501,183 @@ const PLACE = { display: 'contents' } as const;
+  * loading screen is here, and why it could not be read once it could not, and the page is not shown. The toast is
+  * drawn over everything.
+  */
+-/* a page kept behind the one in front (lib/page-front): laid out as it would be, unseen, untouched */
+-const FRONT_LAYER: React.CSSProperties = { display: 'contents' };
+-const BEHIND_LAYER: React.CSSProperties = { position: 'fixed', inset: 0, zIndex: -1, visibility: 'hidden', pointerEvents: 'none' };
++type LiveState = { kind: 'no996-live-demo/1'; title: string; speed: number; duration: number; revision: number; canUndo: boolean;
++  caption: { text: string; start: number; end: number } | null };
++
++async function liveRpc<T>(channel: string, payload: unknown, signal?: AbortSignal): Promise<T> {
++  const response = await fetch('/__dsh/official-rpc', { method: 'POST', credentials: 'same-origin', signal,
++    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, payload }) });
++  if (!response.ok) throw new Error((await response.text()).slice(0, 80));
++  return response.json() as Promise<T>;
++}
+ 
+-export function ProjectFrame({ projectId, front = true }: { projectId: string; front?: boolean }) {
++function useLivePreview(projectId: string) {
++  const [record, setRecord] = React.useState<{ id: string; state: LiveState | null }>();
++  const accept = React.useCallback((state: LiveState | null) => {
++    setRecord(previous => previous?.id === projectId && previous.state && (!state || previous.state.revision > state.revision)
++      ? previous : { id: projectId, state });
++  }, [projectId]);
++  const state = record?.id === projectId ? record.state : undefined;
++  React.useEffect(() => {
++    const controller = new AbortController();
++    let retry = 0;
++    let attempts = 0;
++    const read = () => void liveRpc<LiveState | null>('runtime:read', { projectId }, controller.signal)
++      .then(value => { if (!controller.signal.aborted) { attempts = 0; accept(value); } })
++      .catch(() => { if (!controller.signal.aborted && attempts++ < 2) { clearTimeout(retry); retry = window.setTimeout(read, 400); } });
++    read();
++    return () => { controller.abort(); clearTimeout(retry); };
++  }, [projectId, accept]);
++  React.useEffect(() => {
++    if (!state) return;
++    const controller = new AbortController();
++    const stream = new EventSource('/__dsh/official-events?projectId=' + encodeURIComponent(projectId));
++    let pending = false;
++    let again = false;
++    let retry = 0;
++    const sync = async () => {
++      if (controller.signal.aborted) return;
++      if (pending) { again = true; return; }
++      pending = true;
++      clearTimeout(retry);
++      try {
++        const value = await liveRpc<LiveState | null>('runtime:read', { projectId }, controller.signal);
++        if (!controller.signal.aborted) accept(value);
++      } catch { if (!controller.signal.aborted) retry = window.setTimeout(sync, 1000); }
++      finally { pending = false; if (again) { again = false; void sync(); } }
++    };
++    stream.onopen = () => void sync();
++    stream.onmessage = event => {
++      try { if (JSON.parse(event.data)?.type === 'runtime_revision') void sync(); } catch { /* ignore unrelated frames */ }
++    };
++    const focus = () => void sync();
++    window.addEventListener('focus', focus);
++    return () => { controller.abort(); stream.close(); clearTimeout(retry); window.removeEventListener('focus', focus); };
++  // Only reopen the stream when entering/leaving a runtime project, not on revisions.
++  }, [projectId, accept, Boolean(state)]);
++  return { state, accept };
++}
++
++function LiveStage({ projectId, state, accept, style }: { projectId: string; state: LiveState; accept: (state: LiveState) => void; style: React.CSSProperties }) {
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const [time, setTime] = React.useState(0);
++  const timeRef = React.useRef(0);
++  const [playing, setPlaying] = React.useState(false);
++  const [draft, setDraft] = React.useState(state.title);
++  const [error, setError] = React.useState(false);
++  const [busy, setBusy] = React.useState(false);
++  const request = React.useRef<AbortController | null>(null);
++  React.useEffect(() => () => request.current?.abort(), []);
++  React.useEffect(() => { setDraft(state.title); }, [state.title]);
++  const seek = (next: number) => { timeRef.current = next; setTime(next); };
++  React.useEffect(() => {
++    if (!playing) return;
++    const origin = performance.now() - timeRef.current * 1000;
++    let frame = 0;
++    const step = (now: number) => {
++      const elapsed = Math.min(state.duration, Math.max(0, (now - origin) / 1000));
++      seek(elapsed);
++      if (elapsed < state.duration) frame = requestAnimationFrame(step); else setPlaying(false);
++    };
++    frame = requestAnimationFrame(step);
++    return () => cancelAnimationFrame(frame);
++  }, [playing, state.duration]);
++  async function edit(operation: Record<string, unknown>) {
++    if (request.current) return;
++    const controller = new AbortController(); request.current = controller;
++    setError(false); setBusy(true);
++    try {
++      const next = await liveRpc<LiveState>('runtime:edit', { projectId, operation: { ...operation, revision: state.revision } }, controller.signal);
++      if (!controller.signal.aborted) accept(next);
++    } catch {
++      if (!controller.signal.aborted) {
++        setError(true);
++        void liveRpc<LiveState>('runtime:read', { projectId }, controller.signal).then(accept).catch(() => {});
++      }
++    } finally { if (!controller.signal.aborted) { request.current = null; setBusy(false); } }
++  }
++  const now = Math.min(time, state.duration);
++  const source = now * state.speed;
++  const cue = state.caption && now >= state.caption.start && now < state.caption.end ? state.caption.text : '';
++  const px = 480 + Math.cos(source * 1.25) * 236, py = 270 + Math.sin(source * 1.25) * 130;
++  const action = 'rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45';
++  return <section data-no996-live-stage="" className="min-h-0 min-w-0 overflow-auto bg-[var(--bg-app)] text-[var(--text)]"
++    style={{ gridArea: 'main', ...style }}>
++    <div className="mx-auto flex max-w-[1160px] flex-col gap-4 p-4 sm:p-6">
++      <header><p className="text-xs font-medium text-[var(--text-muted)]">NO996 / 0.26 · {zh ? '内置演示' : 'Built-in demo'}</p>
++        <h2 className="mt-1 text-xl font-semibold">{zh ? '实时动效舞台' : 'Live motion stage'}</h2></header>
++      <svg role="img" aria-label={state.title} data-live-frame={state.revision} viewBox="0 0 960 540" className="aspect-video w-full rounded-xl border border-[var(--border)]">
++        <rect width="960" height="540" fill="#141b23"/><path d="M36 118H924 M36 422H924 M480 36V504" stroke="#344858" strokeDasharray="3 8" />
++        <ellipse cx="480" cy="270" rx="236" ry="130" fill="none" stroke="#426c70"/>
++        <circle cx={px} cy={py} r="30" fill="#9df3ce"/><circle cx={px} cy={py} r="46" fill="none" stroke="#9df3ce" strokeOpacity="0.5"/>
++        <text x="48" y="66" fill="#9df3ce" fontSize="18" letterSpacing="4" fontFamily="monospace">MOTION STUDY / 01</text>
++        <rect x="126" y="219" width="708" height="102" rx="18" fill="#141b23" opacity="0.95"/>
++        <text data-live-title="" x="480" y="294" fill="#fff8e9" textAnchor="middle" fontSize="76" fontWeight="700" fontFamily="system-ui, sans-serif">{state.title}</text>
++        {cue && <text data-live-caption="" x="480" y="469" fill="#fff8e9" textAnchor="middle" fontSize={[...cue].length > 30 ? 18 : 27} fontFamily="system-ui, sans-serif">{cue}</text>}
++        <text x="48" y="497" fill="#9df3ce" fontSize="19" fontFamily="monospace">{source.toFixed(2)}s / 12.00s</text>
++      </svg>
++      <div className="flex items-center gap-3">
++        <button type="button" className={action} onClick={() => { if (!playing && now >= state.duration) seek(0); setPlaying(!playing); }}>{playing ? (zh ? '暂停' : 'Pause') : (zh ? '播放' : 'Play')}</button>
++        <input aria-label={zh ? '预览时间轴' : 'Preview timeline'} type="range" min="0" max={state.duration} step="0.01" value={now}
++          className="min-w-0 flex-1" onChange={event => { setPlaying(false); seek(Number(event.target.value)); }} />
++        <span className="shrink-0 text-xs tabular-nums">{now.toFixed(2)} / {state.duration.toFixed(2)} s · {state.speed}×</span>
++      </div>
++      <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void edit({ action: 'set_title', title: draft }); }}>
++        <label className="text-xs">{zh ? '主标题' : 'Title'} <input value={draft} maxLength={24} onChange={event => setDraft(event.target.value)} className="ml-2 w-36 rounded border border-[var(--border)] bg-[var(--bg-field)] px-2 py-1.5" /></label>
++        <button type="submit" className={action} disabled={busy || !draft.trim() || [...draft.trim()].length > 6 || draft === state.title}>{zh ? '保存' : 'Save'}</button>
++        <button type="button" className={action} disabled={busy || !state.canUndo} onClick={() => void edit({ action: 'undo' })}>{zh ? '撤销' : 'Undo'}</button>
++        <span className="text-xs text-[var(--text-muted)]">{zh ? '当前预览修订' : 'Preview revision'} {state.revision}</span>
++      </form>
++      {error && <p role="alert" className="text-xs text-[var(--err)]">{zh ? '未保存。项目可能已归档，或有更新后的修订，请检查再试。' : 'Not saved. Check whether the project is archived or its revision changed.'}</p>}
++      <p className="text-xs text-[var(--text-muted)]">{zh ? '可在对话里改标题、调整整片速度或设置一条字幕。此演示不执行外部模板，不支持导出。' : 'Use chat to change the title, playback speed, or one caption. External templates and exporting are not enabled.'}</p>
++    </div>
++  </section>;
++}
++
++export function ProjectFrame({ projectId }: { projectId: string }) {
+   const t = useT();
+-  const state = useProjectFrame(projectId, front);
+-  usePublishFrame(state, front);
++  const live = useLivePreview(projectId);
++  const state = useProjectFrame(projectId, Boolean(live.state));
++  usePublishFrame(state);
+   const { loaded, failure, slots, slotRefs } = state;
+   /* set after the frame is told (the layout effect above runs first), and drawn again before the page is painted */
+   const [told, setTold] = React.useState(false);
+   React.useLayoutEffect(() => { setTold(true); }, []);
+   const read = Boolean(loaded) && !failure;
+-  const picking = read && state.newWorkbenchTab === 'active' && !state.chatPending;
++  const picking = read && state.newWorkbenchTab === 'active';
+   const editorDisplay = state.editorHidden ? { display: 'none' } : PLACE;
+-  /* until the chat says its conversation, the editor's place is empty (shell/workbenches useChatPending) */
+-  const pendingDisplay = state.chatPending ? { ...editorDisplay, visibility: 'hidden' as const } : editorDisplay;
+   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
+      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
+   const covered = useSidePageShown();
++  const zh = document.documentElement.lang.toLowerCase().startsWith('zh');
++  const showHostDiagnostics = (window as Window & { __no996OpenHostDiagnostics?: () => boolean }).__no996OpenHostDiagnostics;
++  const failureText = failure === 'PROJECT_READ_TIMEOUT'
++    ? (zh ? '打开项目超时。可以只重试读取，不会重新登记项目。' : 'Opening the project timed out. Retry reads it without registering it again.')
++    : failure === 'PROJECT_READ_DENIED'
++      ? (zh ? '没有权限读取此项目。' : 'You do not have permission to read this project.')
++      : (zh ? '暂时无法读取项目。' : 'Could not read this project.');
+   return (
+-    <FrontContext.Provider value={front}>
+-    {/* in front, the page as it is; behind (lib/page-front), laid out unseen and untouched, its state kept */}
+-    <div data-page-layer="" data-page-front={front ? '' : undefined} style={front ? FRONT_LAYER : BEHIND_LAYER} inert={!front} aria-hidden={front ? undefined : true}>
+-      {/* why it could not be read, and the way to read it again (Studio busy for long, or its answer) or to leave it */}
++    <>
+       {failure ? (
+-        <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-4 bg-[var(--bg-app)] px-8 text-center text-[13px] text-[var(--text-muted)]">
+-          <p className="max-w-[420px] leading-[20px]">{state.stuckRead ? t('projects.openStuck') : failure}</p>
+-          <div className="flex items-center gap-2">
+-            <button type="button" onClick={state.readAgain} className="rounded-lg bg-[var(--text)] px-3 py-1.5 font-medium text-[var(--bg-app)] hover:opacity-90">{t('projects.openAgain')}</button>
+-            <button type="button" onClick={() => leaveProject('/projects')} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
++        <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-3 bg-[var(--bg-app)] text-[13px] text-[var(--text-muted)]">
++          <p role="alert">{failureText}</p>
++          <div className="flex flex-wrap justify-center gap-2">
++            <button data-no996-project-retry="" type="button" onClick={state.retryProjectRead} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{zh ? '重试读取' : 'Retry reading'}</button>
++            {showHostDiagnostics && <button type="button" onClick={() => showHostDiagnostics()} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{zh ? '查看诊断日志' : 'View diagnostics'}</button>}
++            <button type="button" onClick={leaveProject} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
+           </div>
+         </div>
+       ) : null}
+-      {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" noteKey={state.slowRead ? 'projects.openingSlow' : undefined} /> : null}
+-      {/* `data-project-shown`: the project is laid out (lib/navigate showProjectHere waits for it) */}
+-      <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }} data-project-shown={read && told && slots ? projectId : undefined}>
++      {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" /> : null}
++      <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }}>
+         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
+             <TopBar frame={state} />
+-            <div style={pendingDisplay} inert={picking || state.editorHidden || covered || state.chatPending}>
+-              {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
+-              <InPanesPlace frame={state} />
++            <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
++              {live.state ? <LiveStage key={projectId} projectId={projectId} state={live.state} accept={live.accept} style={state.places.among} /> : <>
++                {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
++                <InPanesPlace frame={state} />
++              </>}
+             </div>
+           </div>
+         </div>
+@@ -621,13 +685,12 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
+         <div ref={slotRefs.over} style={editorDisplay} />
+         <PageWindows frame={state} />
+         <LibraryPlace frame={state} />
+-        {!state.editorHidden && <LayoutOver frame={state} />}
++        {!state.editorHidden && !live.state && <LayoutOver frame={state} />}
+         <div ref={slotRefs.overLibrary} style={editorDisplay} />
+         <PageAsks frame={state} />
+       </div>
+       {/* in a layer of its own, as the page is one: the toast stays under the dialogs put on the body */}
+       <div className="fixed"><Toast toast={state.toast.current} /></div>
+-    </div>
+-    </FrontContext.Provider>
++    </>
+   );
+ }

@@ -157,6 +157,25 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
   const pendingAgentPrompts = new Map();
   const agentListeners = new Set();
   const agentSources = new Map();
+  const inflightStarts = new Map();
+  const lastEmittedUsage = new Map();
+  const lastEmittedMode = new Map();
+  const facadeHealth = {
+    duplicateAttachBlocked: 0,
+    sseReconnects: 0,
+  };
+  const publishFacadeHealth = () => {
+    try {
+      globalThis.__no996FacadeHealth = {
+        activeConnections: agentKeys.size,
+        inflightConnections: inflightStarts.size,
+        sseSubscriptions: agentSources.size,
+        duplicateAttachBlocked: facadeHealth.duplicateAttachBlocked,
+        sseReconnects: facadeHealth.sseReconnects,
+      };
+    } catch { /* ignore */ }
+  };
+  publishFacadeHealth();
   // What this window actually received, per project. Sent back once at the end
   // of every turn so `/diagnose` can separate "never published" from "published
   // and lost" from "received and ignored by the shell".
@@ -184,10 +203,12 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       readyTimer: 0,
     };
     agentSources.set(id, entry);
+    publishFacadeHealth();
     const fail = () => {
       if (entry.closed || agentSources.get(id) !== entry) return;
       entry.closed = true;
       agentSources.delete(id);
+      publishFacadeHealth();
       clearTimeout(entry.timer);
       clearTimeout(entry.readyTimer);
       clearTimeout(entry.reconcileTimer);
@@ -279,6 +300,11 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         if (entry.deadline === 0) entry.deadline = now + RECOVERY_MS;
         if (now >= entry.deadline) { fail(); return; }
         entry.attempts += 1;
+        facadeHealth.sseReconnects += 1;
+        publishFacadeHealth();
+        try {
+          void rpc('client:log', { event: 'CHAT_STREAM_RECONNECT', detail: { attempts: entry.attempts } }).catch(() => {});
+        } catch { /* ignore */ }
         const delay = Math.min(15000, 500 * 2 ** Math.min(entry.attempts - 1, 5));
         clearTimeout(entry.timer);
         entry.timer = setTimeout(connect, delay);
@@ -328,18 +354,22 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       if (match) {
         const conversation = activeConversationByProject.get(match[1]) || '';
         const modelArg = typeof model === 'string' && model ? { model } : {};
-        try {
-          const option = await rpc('agent:models', { projectId: match[1], conversation, ...modelArg });
-          if (option && option.id === 'model' && Array.isArray(option.options)) info.configOptions = [option];
-        } catch { /* keep the empty list */ }
-        // The thinking menu is a second select option; a model with no declared
-        // efforts omits it rather than showing a dead control.
-        try {
-          const thinking = await rpc('agent:thinking', { projectId: match[1], conversation, ...modelArg });
-          if (thinking && thinking.id === 'thinking' && Array.isArray(thinking.options) && thinking.options.length > 0) {
-            info.configOptions = [...info.configOptions, thinking];
-          }
-        } catch { /* keep the model option alone */ }
+        // Never query session-scoped model/thinking catalogs before a valid conversation
+        // identity is attached; otherwise Host rejects empty conversation with 503.
+        if (conversation) {
+          try {
+            const option = await rpc('agent:models', { projectId: match[1], conversation, ...modelArg });
+            if (option && option.id === 'model' && Array.isArray(option.options)) info.configOptions = [option];
+          } catch { /* keep the empty list */ }
+          // The thinking menu is a second select option; a model with no declared
+          // efforts omits it rather than showing a dead control.
+          try {
+            const thinking = await rpc('agent:thinking', { projectId: match[1], conversation, ...modelArg });
+            if (thinking && thinking.id === 'thinking' && Array.isArray(thinking.options) && thinking.options.length > 0) {
+              info.configOptions = [...info.configOptions, thinking];
+            }
+          } catch { /* keep the model option alone */ }
+        }
         // Permission lives in the same menu (the one patched row): choosing there
         // is choosing the preset the video tools run under.
         try {
@@ -386,13 +416,20 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       } catch (error) {
         return { ok: false, error: `Cannot resolve project: ${String((error && error.message) || error)}` };
       }
-      const key = 'dsh-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-      // The conversation id is known before the menus are read, so the probes below
-      // ask about this conversation's Session rather than the project's default.
       const conversationId = meta?.sessionId || resume;
       if (!conversationId || (resume && resume !== conversationId)) return { ok: false, error: '对话身份不匹配，请重新选择。' };
+      const startKey = `${id}\0${conversationId}\0${agent}\0${cwd || ''}`;
+      const existingStart = inflightStarts.get(startKey);
+      if (existingStart) {
+        facadeHealth.duplicateAttachBlocked += 1;
+        publishFacadeHealth();
+        return existingStart;
+      }
+      const runStart = (async () => {
+      const key = 'dsh-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
       agentKeys.set(key, { projectId: id, conversation: conversationId });
       activeConversationByProject.set(id, conversationId);
+      publishFacadeHealth();
       // Open the EventSource before attach so a replayed usage_update has a live
       // SSE client; otherwise the ring stays at 0% until the first prompt.
       try { await ensureAgentSource(id); } catch { /* prompt will retry */ }
@@ -410,20 +447,31 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         if (typeof attachResult?.key === 'string' && attachResult.key && attachResult.key !== key) {
           adoptedKey = attachResult.key;
           agentKeys.set(adoptedKey, { projectId: id, conversation: conversationId });
+          agentKeys.delete(key);
         }
+        const effectiveKey = adoptedKey ?? key;
         if (attachResult?.activeTurn && typeof attachResult.activeTurn === 'object') {
           activeTurn = attachResult.activeTurn;
         }
         if (attachResult?.usage && typeof attachResult.usage.used === 'number' && typeof attachResult.usage.size === 'number' && attachResult.usage.size >= 0) {
           attachedUsage = { used: attachResult.usage.used, size: attachResult.usage.size };
-          emitAgent({ key, kind: 'update', update: { sessionUpdate: 'usage_update', used: attachedUsage.used, size: attachedUsage.size } });
+          const prevUsage = lastEmittedUsage.get(effectiveKey);
+          if (!prevUsage || prevUsage.used !== attachedUsage.used || prevUsage.size !== attachedUsage.size) {
+            lastEmittedUsage.set(effectiveKey, attachedUsage);
+            emitAgent({ key: effectiveKey, kind: 'update', update: { sessionUpdate: 'usage_update', used: attachedUsage.used, size: attachedUsage.size } });
+          }
         }
         if (attachResult?.workMode && typeof attachResult.workMode === 'object') {
           attachedWorkMode = attachResult.workMode;
-          emitAgent({ key, kind: 'update', update: { sessionUpdate: 'mode_update', ...attachedWorkMode } });
+          const modeSig = `${attachedWorkMode.mode}:${attachedWorkMode.effective}:${attachedWorkMode.autoExport}:${attachedWorkMode.revision || ''}`;
+          if (lastEmittedMode.get(effectiveKey) !== modeSig) {
+            lastEmittedMode.set(effectiveKey, modeSig);
+            emitAgent({ key: effectiveKey, kind: 'update', update: { sessionUpdate: 'mode_update', ...attachedWorkMode } });
+          }
         }
       } catch (error) {
         agentKeys.delete(key);
+        publishFacadeHealth();
         return { ok: false, error: String(error.message || error) };
       }
       // The composer's model menu reads ACP config options, so publish the Host
@@ -453,14 +501,6 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         if (typeof state?.model === 'string' && state.model) appliedModel = state.model.slice(0, 80);
         if (state?.modelFallback && typeof state.modelFallback === 'object') modelFallback = state.modelFallback;
       } catch { /* an older Host: leave it unknown rather than claiming a resume */ }
-      // The shell calls start(agent, cwd, resume) and compares the answer with the
-      // conversation it asked to resume: reporting our page-local key there made
-      // every reload look like a failed resume. The conversation keeps its id; only
-      // a fresh conversation (no resume argument) gets a new one.
-      //
-      // `appliedModel` / `modelFallback` are the honesty fields for "menu said X,
-      // child runs Y": configOptions.currentValue should already match the Session,
-      // and when a spawn overlay was refused the fallback reason rides along.
       return {
         ok: true,
         key: adoptedKey ?? key,
@@ -480,6 +520,13 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
           configOptions,
         },
       };
+      })().finally(() => {
+        if (inflightStarts.get(startKey) === runStart) inflightStarts.delete(startKey);
+        publishFacadeHealth();
+      });
+      inflightStarts.set(startKey, runStart);
+      publishFacadeHealth();
+      return runStart;
     },
     cancel: async (key, turnId) => {
       const scope = scopeOf(key);
@@ -535,12 +582,17 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         return { ok: true, result: { configOptions: await refreshMenu() } };
       }
       if (optionId === 'work_mode') {
-        const nextMode = value && typeof value === 'object' ? value : { mode: value };
-        const workMode = await rpc('agent:mode-set', {
+        const raw = value && typeof value === 'object' ? value : { choice: value };
+        const choice = typeof raw.choice === 'string' ? raw.choice : (typeof raw.mode === 'string' ? raw.mode : undefined);
+        const payload = {
           projectId: scope.projectId,
           conversation: scope.conversation,
-          ...nextMode,
-        });
+          ...(choice !== undefined ? { choice } : {}),
+          ...(typeof raw.autoExport === 'boolean' ? { autoExport: raw.autoExport } : {}),
+          ...(typeof raw.expectedRevision === 'string' ? { expectedRevision: raw.expectedRevision } : {}),
+          ...(typeof raw.operationId === 'string' ? { operationId: raw.operationId } : {}),
+        };
+        const workMode = await rpc('agent:mode-set', payload);
         if (!workMode || typeof workMode !== 'object') return { ok: false, error: 'FILM_MODE_UNAVAILABLE' };
         emitAgent({ key, kind: 'update', update: { sessionUpdate: 'mode_update', ...workMode } });
         return { ok: true, result: { workMode } };

@@ -161,12 +161,12 @@ test('the settings page is split into tabs with a componentized kit', () => {
   assert.match(NO996_SETTINGS_CSS, /\[data-no996-settings="credit-chip"\]/);
 });
 
-test('third-party status is between creation capabilities and the local library', () => {
+test('creation capabilities precede the local library and non-functional third-party card is removed', () => {
   const section = read('src/ui/settings-section.mjs');
   const capability = section.indexOf("title: '创作能力'");
-  const thirdParty = section.indexOf("title: '第三方工具与技能'");
   const library = section.indexOf("title: '技能与创作提示词'");
-  assert.ok(capability >= 0 && capability < thirdParty && thirdParty < library);
+  assert.ok(capability >= 0 && capability < library);
+  assert.equal(section.includes("title: '第三方工具与技能'"), false);
 });
 
 test('the creation library replaces the native project select with the combobox', () => {
@@ -238,7 +238,7 @@ test('设置页不再有两套驻留控件，也不再重复导航（本轮合�
   // 三个按钮只是 setTab 的另一种写法，顶上已经有页签。
   assert.doesNotMatch(source, /'管理技能'/, '运行状态不再塞跳转按钮');
   assert.doesNotMatch(source, /'管理模型组件'/, '运行状态不再塞跳转按钮');
-  assert.match(source, /剪辑能力按会话和制片模式提供/, '总览区分工具目录与请求的实际工具');
+  assert.match(source, /剪辑能力按会话和工作模式提供/, '总览区分工具目录与请求的实际工具');
   assert.doesNotMatch(source, /个已注册工具/, '总览不把静态目录说成实际注册数');
 });
 

@@ -12,8 +12,8 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: openfilm-video-editing
-        name: 视频剪辑
-        description: 根据素材和目标剪辑影片，制作动效并验证成片。
+        name: 不加班剪辑
+        description: 在影片项目中分析素材、设计分镜、执行剪辑并检查结果。未关联影片时仅讨论。
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'

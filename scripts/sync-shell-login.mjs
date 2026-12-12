@@ -11,9 +11,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveOpenFilmCheckout } from './resolve-openfilm-checkout.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const TARGET = join(ROOT, '.upstream', 'openfilm', 'apps', 'desktop', 'shell');
+const checkoutInfo = resolveOpenFilmCheckout({ root: ROOT });
+const TARGET = join(checkoutInfo.realpath, 'apps', 'desktop', 'shell');
 
 // Only the city is still shared: the gate itself is LoginGate.tsx in the shell now,
 // and assets/shell-login.js stays behind as the reference until the React gate is

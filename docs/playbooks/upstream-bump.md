@@ -138,7 +138,7 @@ node --test tests/*.test.mjs      # 全绿（跳过项除外）
 npm run brand:check               # 品牌字段合法、主题文件在位
 ```
 
-然后按 `AGENTS.md` §4 重载 + 刷新，在真实 GUI 里确认：面板能开、壳能渲染、登录/引导不回归。
+然后按[开发指南](../DEVELOPMENT.md#调试与验收)重载并刷新，在真实 GUI 里确认：面板能开、壳能渲染、登录/引导不回归。
 
 ---
 
@@ -146,5 +146,5 @@ npm run brand:check               # 品牌字段合法、主题文件在位
 
 - 上游构建产物的**来源可信性**：manifest 只证明"文件没坏"，不证明"这个 dist 是从这个 commit 构建的"。发布前要人工确认构建机与 lockfile。
 - 第三方许可：上游通知很短，React / Inter / Lexical 的完整文本需要单独补齐。
-- 上游的商标与品牌：见 `BRAND.md`。
+- 品牌与上游署名：见[开发指南](../DEVELOPMENT.md#调试与验收)。
 - 真正的"自动更新"：我们发的是 DSH 插件，没有上游 electron-updater 通道。能做的只是"一条命令同步 + 冲突报告"。

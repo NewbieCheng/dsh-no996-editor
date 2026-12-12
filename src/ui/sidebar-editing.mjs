@@ -68,6 +68,7 @@ const ICONS = {
   dot: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   clapper: '<path d="M20.2 6 3 11l-.9-2.4a2 2 0 0 1 1.3-2.5l13.5-4a2 2 0 0 1 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  spinner: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
 };
 
 
@@ -228,7 +229,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     lostReason = ''; lostTicks = 0;
     if (pollTimer !== null) {
       doc.defaultView?.clearInterval?.(pollTimer);
-      doc.defaultView?.removeEventListener?.('focus', refresh);
+      doc.defaultView?.removeEventListener?.('focus', onVisibleRefresh);
+      doc.removeEventListener?.('visibilitychange', onVisibleRefresh);
       pollTimer = null;
     }
     closePopover();
@@ -289,6 +291,10 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       '@keyframes n996-fade{from{opacity:0}to{opacity:1}}',
       '@keyframes n996-pop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}',
       '@keyframes n996-toast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}',
+      '@keyframes n996-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}',
+      '[data-no996-running-spinner]{display:inline-flex;flex:none;align-items:center;justify-content:center;width:14px;height:14px;color:var(--dsw-alias-brand-primary,var(--accent,#ff6400))}',
+      '[data-no996-running-spinner] svg{animation:n996-spin .9s linear infinite}',
+      '@media (prefers-reduced-motion: reduce){[data-no996-running-spinner] svg{animation:none;opacity:.85}}',
       '[data-no996-row-menu],[data-no996-view-menu],[data-no996-workspace-popover]{animation:n996-rise .13s cubic-bezier(.2,.8,.2,1);transform-origin:top left}',
       '[data-no996-modal]{animation:n996-fade .12s ease-out}',
       '[data-no996-modal] > div{animation:n996-pop .16s cubic-bezier(.2,.8,.2,1)}',
@@ -507,13 +513,28 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
         if (session.pinned) title.append(pinBadge());
         if (session.archived) title.append('已归档 · ');
         else if (session.unavailable) title.append('待确认 · ');
-        else if (session.running) title.append('运行中 · ');
         appendHighlight(title, sessionDisplayTitle(session), query);
         title.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-        const time = doc.createElement('span');
-        time.textContent = relative(session.updatedAt);
-        time.style.cssText = 'flex:none;font-size:11px;opacity:.45;';
-        open.append(title, time);
+        const statusSlot = doc.createElement('span');
+        const waitingAuth = Boolean(session.waiting || (Array.isArray(session.pending) && session.pending.length > 0));
+        if (waitingAuth) {
+          statusSlot.setAttribute('data-no996-waiting-indicator', '');
+          statusSlot.setAttribute('role', 'status');
+          statusSlot.setAttribute('aria-label', '等待授权或输入');
+          statusSlot.title = '等待授权或输入';
+          statusSlot.textContent = '待确认';
+          statusSlot.style.cssText = 'flex:none;font-size:11px;color:var(--dsw-alias-state-warning-primary,#d97706);';
+        } else if (session.running && !session.archived && !session.unavailable) {
+          statusSlot.setAttribute('data-no996-running-spinner', '');
+          statusSlot.setAttribute('role', 'status');
+          statusSlot.setAttribute('aria-label', '运行中');
+          statusSlot.title = '正在执行';
+          statusSlot.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${ICONS.spinner}</svg>`;
+        } else {
+          statusSlot.textContent = relative(session.updatedAt);
+          statusSlot.style.cssText = 'flex:none;font-size:11px;opacity:.45;';
+        }
+        open.append(title, statusSlot);
         open.addEventListener('mouseenter', () => { open.style.background = 'var(--bg-hover, rgba(127,127,127,.12))'; });
         open.addEventListener('mouseleave', () => { open.style.background = 'none'; });
         open.addEventListener('click', event => {
@@ -604,15 +625,22 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
   // payload is compared before anything is repainted.
   let lastKey = '';
   let pollTimer = null;
+  const onVisibleRefresh = () => {
+    if (doc.visibilityState === 'visible' && list && list.isConnected && list.offsetParent !== null) {
+      refresh();
+    }
+  };
   const startPolling = () => {
     if (pollTimer !== null) return;
     const view = doc.defaultView;
     if (!view?.setInterval) return;
+    // Foreground idle calibration <= 2 req/min; 0 req when hidden or outside editing area.
     pollTimer = view.setInterval(() => {
-      if (doc.visibilityState === 'hidden' || !list || !list.isConnected) return;
+      if (doc.visibilityState === 'hidden' || !list || !list.isConnected || list.offsetParent === null) return;
       refresh();
-    }, 2000);
-    view.addEventListener?.('focus', refresh);
+    }, 30_000);
+    view.addEventListener?.('focus', onVisibleRefresh);
+    doc.addEventListener?.('visibilitychange', onVisibleRefresh);
   };
 
   const menuButton = (parent, label, onClick, { checked = false, danger = false, icon: iconName = '' } = {}) => {

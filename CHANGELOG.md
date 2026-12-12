@@ -16,4 +16,4 @@
 - 修复打开项目库时可能出现的白屏。
 - 嵌入模式使用 DSH 左侧导航，沉浸模式使用工作台导航，不再同时显示两栏。
 
-[旧会话恢复与验收](docs/native-session-v2.md) · [当前状态](docs/STATE.md)
+[旧会话恢复](docs/reference/storage.md#找回剪辑对话) · [当前状态](docs/STATE.md)

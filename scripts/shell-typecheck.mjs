@@ -4,14 +4,22 @@
 // 浏览器里却 ReferenceError → #root 空白 → IFRAME_SILENT_TIMEOUT。
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { formatCheckoutSummary, resolveOpenFilmCheckout } from './resolve-openfilm-checkout.mjs';
 
-const root = process.env.OPENFILM_SOURCE ? resolve(process.env.OPENFILM_SOURCE) : join(import.meta.dirname, '..', '.dev', 'native-v30');
-if (!existsSync(root)) {
-  if (process.env.OPENFILM_SOURCE) throw new Error(`OpenFilm source not found: ${root}`);
-  console.log('shell typecheck: no pinned checkout, set OPENFILM_SOURCE to enable');
+const allowMissing = process.env.NO996_ALLOW_MISSING_UPSTREAM === '1';
+const info = resolveOpenFilmCheckout();
+const root = info.realpath;
+if (!info.exists) {
+  if (info.source !== 'default' || !allowMissing) {
+    if (info.source !== 'default') throw new Error(`OpenFilm source not found: ${root}`);
+    console.log('shell typecheck: no pinned checkout, set NO996_UPSTREAM_DIR to enable (unverified)');
+    process.exit(0);
+  }
+  console.log('shell typecheck: skipped by NO996_ALLOW_MISSING_UPSTREAM=1 (unverified)');
   process.exit(0);
 }
+console.log(`shell typecheck: ${formatCheckoutSummary(info)}`);
 const tscCandidates = [
   join(root, 'node_modules', 'typescript', 'bin', 'tsc'),
   join(root, 'node_modules', '.pnpm'),

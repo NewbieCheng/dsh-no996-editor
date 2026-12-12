@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 001a31f..015d9ad 100644
+index 001a31f..4d065e0 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,22 +8,23 @@
@@ -38,7 +38,7 @@ index 001a31f..015d9ad 100644
  import { deriveProjectTurns } from '@/lib/project-versions';
  import { makePlaceholder, mergeAssetLists } from '@/lib/asset-lists';
  import { isEmptyBackgroundTurn } from '@/lib/unprompted';
-@@ -46,26 +46,22 @@ import {
+@@ -46,26 +46,24 @@ import {
    localAgentTurn,
    makeLocalAgentTurnId,
    onUnpromptedTurn,
@@ -51,6 +51,8 @@ index 001a31f..015d9ad 100644
    saveLocalAgentTurn,
    undoLocalAgentTurn,
 +  attachLocalAgentSession,
++  recordChatDiagEvent,
++  updateChatHealthState,
    useAgentContext,
    useLocalAgentTurn,
    useRunningLocalTurns,
@@ -66,7 +68,7 @@ index 001a31f..015d9ad 100644
  import { referencePictures } from '@/lib/ref-pictures';
  import type { TurnFileChanges } from '@/lib/file-changes';
  import { readBalance, type TurnBalance } from '@/lib/balance';
-@@ -76,16 +72,18 @@ import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
+@@ -76,16 +74,18 @@ import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
  import { accountName, accountTrouble } from '@/lib/account-trouble';
  import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
  import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-film';
@@ -90,18 +92,18 @@ index 001a31f..015d9ad 100644
  import type { TranscriptItem } from '@/lib/agent-transcript';
  import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
  import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
-@@ -94,8 +92,9 @@ import { Divider } from './components/Divider';
+@@ -94,8 +94,9 @@ import { Divider } from './components/Divider';
  import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
  import { inChat } from './lib/chat-layer';
  import { escStopper } from './lib/esc-stop';
 -import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
-+import { readNativePage, useProjectChat } from './lib/chat-store';
++import { isSameTurnIdentity, readNativePage, turnRequestId, useProjectChat } from './lib/chat-store';
  import { givenAfter, pagesToSend } from './lib/skill-pages';
 +import { switchesNote } from './lib/plugin-switches';
  import { ChatProjectContext, WaitingContext } from './lib/developer';
  
  const NO_ITEMS: TranscriptItem[] = [];
-@@ -109,13 +108,8 @@ interface ChatMessage {
+@@ -109,15 +110,10 @@ interface ChatMessage {
    refs: Reference[];
    files: Array<Omit<DesktopAttachment, 'file' | 'previewUrl'>>;
    skills: string[];
@@ -113,9 +115,12 @@ index 001a31f..015d9ad 100644
 -const queued = messageQueue<{ message: ChatMessage; files: DesktopAttachment[] }>();
 -
  /** A stop during preparation leaves the original message ready to send when the task is continued. */
- type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+-type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
++type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure; requestId?: string; nativeSeq?: number };
  
-@@ -165,7 +159,18 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+ const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
+ const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
+@@ -165,7 +161,18 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
    React.useEffect(() => app.onAddSkill?.(() => setAddingSkill(true)), []);
  
    /* the project's chat record, read from its folder before its conversation shows */
@@ -135,7 +140,7 @@ index 001a31f..015d9ad 100644
    const ffState = typeof ffmpeg === 'object' && ffmpeg ? ffmpeg : null;
    /* what Studio and its tools tell, as notices on the composer: each closed stays closed for what it said */
    const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
-@@ -175,7 +180,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -175,7 +182,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
    const banners = (
      <>
        {studioFailed ? notice(`studio:${studioFailed}`, 'error', t('banner.studioFailed').replace('{error}', studioFailed)) : null}
@@ -144,7 +149,7 @@ index 001a31f..015d9ad 100644
        {ffState?.state === 'downloading' ? notice('ffmpeg:downloading', 'info', t('banner.ffmpegDownloading').replace('{n}', String(Math.round((ffState.progress ?? 0) * 100)))) : null}
        {ffState?.state === 'failed' ? notice(`ffmpeg:${ffState.message ?? ''}`, 'error', t('banner.ffmpegFailed').replace('{error}', ffState.message ?? '')) : null}
        {browser?.state === 'downloading' ? notice('browser:downloading', 'info', t('banner.browserDownloading')) : null}
-@@ -194,21 +199,13 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -194,21 +201,13 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
        {/* shell.css owns the single line below the window's top bar. The seam on the right is the resize handle. */}
        <Divider />
        <div className="flex min-h-0 flex-1 flex-col">
@@ -168,7 +173,7 @@ index 001a31f..015d9ad 100644
                <div className="flex shrink-0 flex-col gap-2 px-4 pb-3 empty:hidden">{banners}</div>
              </aside>
            )}
-@@ -224,34 +221,127 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -224,34 +223,129 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  /** the app tells no placement: nothing to listen to */
  const noPlacementChange = () => () => {};
  
@@ -253,6 +258,8 @@ index 001a31f..015d9ad 100644
 +  }, [project.id, projectKey, requested, requestAttempt]);
    const shownSession = React.useRef(sessionId);
 -  React.useEffect(() => { saveLastSession(projectKey, sessionId); }, [projectKey, sessionId]);
++  const sessionSwitchGen = React.useRef(0);
++  const loadedSessions = React.useRef(new Set<string>());
 +
 +  const [listError, setListError] = React.useState('');
 +  React.useEffect(() => {
@@ -308,20 +315,22 @@ index 001a31f..015d9ad 100644
    }, [projectKey]);
    /* the conversation shown is read: its unread mark (the sidebar's dot) goes as it is opened */
    React.useEffect(() => {
-@@ -262,10 +352,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -262,10 +356,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* ── turns: the ones kept on this Mac, and the one running now ── */
    const readTurns = (id: string): Turn[] => {
 +    if (!id || id.startsWith('draft-')) return [];
      const saved = loadLocalAgentTurns(projectKey, id);
      for (const entry of saved) primeStoredTranscript(entry.turn.id, entry.items);
-     const live = runningLocalTurns(projectKey).filter((r) => r.sessionId === id).map((r) => r.turn);
+-    const live = runningLocalTurns(projectKey).filter((r) => r.sessionId === id).map((r) => r.turn);
 -    return mergeAssetLists([...saved.map((entry) => entry.turn), ...live], []);
-+    return mergeAssetLists([...live, ...saved.filter(x => !live.some(t => t.id === x.turn.id)).map(x => x.turn)], []);
++    const live = runningLocalTurns(projectKey).filter((r) => r.sessionId === id).map((r) => r.turn as ChatTurn);
++    const dedupedSaved = saved.filter(x => !live.some(t => isSameTurnIdentity(t, x.turn))).map(x => x.turn);
++    return mergeAssetLists([...live, ...dedupedSaved], []);
    };
    const [turns, setTurns] = React.useState<Turn[]>(() => readTurns(sessionId));
    const resumeRequests = React.useRef(new Map<string, () => void>());
-@@ -282,9 +373,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -282,19 +378,21 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /** This turn is over: the Mac keeps it, the conversation shows it as it ended. */
    function settleLocalTurn(meta: LocalAgentTurnMeta, turn: LocalAgentTurn, patch: Partial<ChatTurn & TurnBalance>): ChatTurn {
      const id = meta.turnId;
@@ -331,7 +340,25 @@ index 001a31f..015d9ad 100644
      finishRunningLocalTurn(id);
      /* the model that answered, for an agent whose session names none (GitHub Copilot's): its footer says it */
      if (turn.model) patch = { ...patch, localAgent: { id: meta.agent, model: turn.model } };
-@@ -307,36 +395,42 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+-    const done: ChatTurn = { ...(meta.turn as ChatTurn), ...patch, updatedAt: new Date().toISOString() };
++    const reqId = turnRequestId(meta.turn as ChatTurn) || turnRequestId({ id });
++    const done: ChatTurn = { ...(meta.turn as ChatTurn), ...patch, ...(reqId ? { requestId: reqId } : {}), updatedAt: new Date().toISOString() };
+     primeStoredTranscript(id, turn.items);
+     saveLocalAgentTurn(meta.projectId, done, turn.items);
++    recordChatDiagEvent('CHAT_TURN_SETTLED', {
++      status: done.status || 'unknown',
++      hasError: Boolean(done.error),
++    }, { sessionId: meta.sessionId, requestId: reqId || id, durationMs: meta.startedAt ? Date.now() - meta.startedAt : undefined });
+     /* a turn the agent started by itself that ended with nothing in it leaves no line behind */
+     setTurns((list) => (isEmptyBackgroundTurn(done, turn.items)
+-      ? list.filter((item) => item.id !== id)
+-      : list.map((item) => (item.id === id ? { ...item, ...patch, updatedAt: done.updatedAt } : item))));
++      ? list.filter((item) => !isSameTurnIdentity(item as ChatTurn, done))
++      : list.map((item) => (isSameTurnIdentity(item as ChatTurn, done) ? { ...item, ...patch, ...(reqId ? { requestId: reqId } : {}), updatedAt: done.updatedAt } : item))));
+     return done;
+   }
+ 
+@@ -307,36 +405,120 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => { current = false; };
    }, [project.id]);
  
@@ -341,11 +368,16 @@ index 001a31f..015d9ad 100644
 +  const [pageError, setPageError] = React.useState('');
 +  const [before, setBefore] = React.useState<number | null>(null);
 +  const [nativeState, setNativeState] = React.useState('');
++  const [historyStatus, setHistoryStatus] = React.useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
 +  const [reload, retryPage] = React.useReducer(n => n + 1, 0);
 +  const earlier = React.useRef<() => void>(() => {});
 +  const summary = sessions.find(s => s.id === sessionId) as (ProjectSessionItem & { running?: boolean; unavailable?: boolean }) | undefined;
++  const summaryRunningRef = React.useRef(false);
++  summaryRunningRef.current = Boolean(summary?.running);
 +  const isDraft = sessionId.startsWith('draft-');
-+  const chatRestored = Boolean(sessionId && (isDraft || (pageFor === sessionId && !pageError && !nativeState && summary && !summary.unavailable && !summary.archived)));
++  const historyReady = Boolean(sessionId && (isDraft || pageFor === sessionId || loadedSessions.current.has(sessionId)));
++  const chatRestored = Boolean(sessionId && (isDraft || (historyReady && !pageError && !nativeState && summary && !summary.unavailable && !summary.archived)));
++
    React.useEffect(() => {
 -    let alive = true;
 -    void recoverLocalAgentTurns(projectKey).then((list) => {
@@ -354,8 +386,68 @@ index 001a31f..015d9ad 100644
 -        registerRunningLocalTurn({
 -          id: r.meta.turnId, projectId: projectKey, projectTitle: r.meta.projectTitle, sessionId: r.meta.sessionId,
 -          agent: r.meta.agent, prompt: r.meta.prompt, startedAt: r.meta.startedAt, turn: r.meta.turn as Turn,
--        });
--        bump();
++    let disposed = false, loading = false, observing = false;
++    let older: number | null = null;
++    const myGen = sessionSwitchGen.current;
++    const current = () => !disposed && sessionId === shownSession.current && myGen === sessionSwitchGen.current;
++
++    if (!sessionId || isDraft) {
++      setBefore(null);
++      setPageError('');
++      setNativeState('');
++      setHistoryStatus('ready');
++      updateChatHealthState({ historyStatus: 'ready', sessionStatus: isDraft ? 'draft' : 'idle', lastError: '' });
++      return;
++    }
++
++    const alreadyLoaded = loadedSessions.current.has(sessionId);
++    if (!alreadyLoaded) {
++      // First time entering this session: show non-blocking loading indicator without locking the chat pane.
++      setBefore(null);
++      setPageError('');
++      setNativeState('');
++      setHistoryStatus('loading');
++      updateChatHealthState({ historyStatus: 'loading' });
++    } else {
++      // Already opened session: silent background refresh — keep existing history & input intact.
++      setPageError('');
++    }
++
++    const read = async (more = false) => {
++      if (!current() || loading || (more && older == null)) return;
++      loading = true;
++      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
++      try {
++        const timeout = new Promise<never>((_, reject) => {
++          timeoutHandle = setTimeout(() => reject(new Error('读取原生会话超时，请点击重新载入。')), 15000);
++          if (typeof timeoutHandle === 'object' && timeoutHandle && 'unref' in timeoutHandle) {
++            (timeoutHandle as { unref: () => void }).unref();
++          }
+         });
++        const page = await Promise.race([
++          readNativePage(projectKey, sessionId, current, more ? older! : undefined),
++          timeout,
++        ]);
++        if (!page || !current()) {
++          if (!current()) recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'history-effect', reason: 'stale-gen' }, { sessionId });
++          return;
++        }
++        observing = Boolean(page.running || page.queued || page.pending?.length);
++        older = page.beforeSeq;
++        loadedSessions.current.add(sessionId);
++        setBefore(older);
++        const localRunningNow = runningLocalTurns(projectKey).some(r => r.sessionId === sessionId);
++        setNativeState(
++          page.archived ? '已归档，请先恢复对话。'
++            : page.pending?.length ? '等待输入或授权，请查看 DSH。'
++              : page.queued ? `排队中（${page.queued}）`
++                : (page.running && !localRunningNow) ? 'DSH 正在执行，已接回此会话。如需停止，请在 DSH 操作。' : '',
++        );
++        setPageError('');
++        setPageFor(sessionId);
++        setHistoryStatus('ready');
++        updateChatHealthState({ historyStatus: 'ready', lastError: '' });
+         bump();
 -        void r.finished.then((result) => {
 -          if (result.ok) settleLocalTurn(r.meta, r.turn, result.stopReason === 'cancelled' ? STOPPED : { status: 'ready' });
 -          else if (r.turn.interrupted) settleLocalTurn(r.meta, r.turn, STOPPED);
@@ -366,7 +458,14 @@ index 001a31f..015d9ad 100644
 -            settleLocalTurn(r.meta, r.turn, { status: 'error', error: reason, modelConnection: result.modelConnection, ...(balance ? { balance } : {}) });
 -          }
 -        }).finally(() => { r.ack(); bump(); afterStop(r.meta.turnId); });
--      }
++      } catch (error) {
++        if (current()) {
++          const msg = String(error);
++          setPageError(msg);
++          setHistoryStatus('error');
++          updateChatHealthState({ historyStatus: 'error', lastError: msg });
++        }
+       }
 -      /* then the turns only the logs have (the app closed on them before they were kept): made again, and shown */
 -      return recoverLoggedTurns(projectKey).then((made) => { if (made && alive) bump(); });
 -    }).catch(() => {}).finally(() => { if (alive) setChatRestored(true); });
@@ -374,36 +473,39 @@ index 001a31f..015d9ad 100644
 -    // settleLocalTurn only reads stable setters
 -    // eslint-disable-next-line react-hooks/exhaustive-deps
 -  }, [projectKey]);
-+    let disposed = false, loading = false, observing = false;
-+    let older: number | null = null;
-+    const current = () => !disposed && sessionId === shownSession.current;
-+    setBefore(null); setPageError(''); setNativeState(''); setPageFor('');
-+    if (!sessionId || isDraft) return;
-+    const read = async (more = false) => {
-+      if (!current() || loading || (more && older == null)) return;
-+      loading = true;
-+      try {
-+        const page = await readNativePage(projectKey, sessionId, current, more ? older! : undefined);
-+        if (!page || !current()) return;
-+        observing = Boolean(page.running || page.queued || page.pending?.length);
-+        older = page.beforeSeq;
-+        setBefore(older);
-+        setNativeState(page.archived ? '已归档，请先恢复对话。' : page.pending?.length ? '等待输入或授权，请查看 DSH。' : page.queued ? `排队中（${page.queued}）` : page.running ? 'DSH 正在执行，已接回此会话。如需停止，请在 DSH 操作。' : '');
-+        setPageError(''); setPageFor(sessionId); bump();
-+      } catch (error) { if (current()) setPageError(String(error)); }
-+      finally { loading = false; }
++      finally {
++        if (timeoutHandle !== null) clearTimeout(timeoutHandle);
++        loading = false;
++      }
 +    };
 +    earlier.current = () => { void read(true); };
 +    void read();
 +    const timer = window.setInterval(() => {
-+      if (!document.hidden && !runningLocalTurns(projectKey).some(r => r.sessionId === sessionId) && (observing || summary?.running || sessionId.startsWith('work-'))) void read();
++      if (!document.hidden && !runningLocalTurns(projectKey).some(r => r.sessionId === sessionId) && (observing || summaryRunningRef.current || sessionId.startsWith('work-'))) void read();
 +    }, 3000);
 +    return () => { disposed = true; window.clearInterval(timer); };
-+  }, [projectKey, sessionId, isDraft, summary?.updatedAt, summary?.running, summary?.archived, reload]);
++  }, [projectKey, sessionId, isDraft, reload]);
++
++  /* Lightweight UI-stall (longtask > 500ms) observer for diagnostics */
++  React.useEffect(() => {
++    if (typeof PerformanceObserver === 'undefined') return undefined;
++    let observer: PerformanceObserver | null = null;
++    try {
++      observer = new PerformanceObserver((list) => {
++        for (const entry of list.getEntries()) {
++          if (entry.duration >= 500) {
++            recordChatDiagEvent('CHAT_UI_STALL', { name: entry.name || 'longtask' }, { sessionId: shownSession.current, durationMs: entry.duration });
++          }
++        }
++      });
++      observer.observe({ entryTypes: ['longtask'] });
++    } catch { /* longtask not supported in this browser */ }
++    return () => { try { observer?.disconnect(); } catch { /* ignore */ } };
++  }, []);
  
    /* the shown conversation's only: for the moment after another tab is shown, `turns` are still the last one's */
    const ordered = React.useMemo(
-@@ -370,18 +464,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -370,18 +552,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const lastTurnAgent = asset?.sessionId === sessionId ? asset.localAgent?.id : undefined;
    const usedAgent = [overrides?.agent, lastTurnAgent].find((id): id is LocalAgentId => Boolean(id) && isAgentId(id));
    const agent = conversationAgent(usedAgent, la.roster, currentAgent(la));
@@ -428,7 +530,7 @@ index 001a31f..015d9ad 100644
    }, [projectKey, sessionId]);
  
    /* what an agent's command asks before it spends: above the composer, as the agent's own questions are */
-@@ -394,6 +486,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -394,6 +574,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const [scrolled, setScrolled] = React.useState(false);
    const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
    const composerRef = React.useRef<PromptEditorHandle>(null);
@@ -454,7 +556,7 @@ index 001a31f..015d9ad 100644
    /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
       are open, the drawer above meeting it */
    const composerBlockRef = React.useRef<HTMLDivElement>(null);
-@@ -459,18 +570,136 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -459,18 +658,136 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /* Skills and references open as typing `/` and `@` does, where the caret is */
    const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
    const [dropping, setDropping] = React.useState(false);
@@ -596,7 +698,7 @@ index 001a31f..015d9ad 100644
    /** skills named with the Skills button or `/` (each pill turns into the skill's name, its SKILL.md after the message) */
    const [skillRefs, setSkillRefs] = React.useState<PromptReference[]>([]);
    const composerPills = React.useMemo(
-@@ -491,21 +720,72 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -491,21 +808,72 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return state === 'pending' || state === 'failed' ? state : null;
    }, [attachmentOf]);
    const opensPill = React.useCallback((pill: PromptReference) => isAttachmentPill(pill.id), []);
@@ -673,7 +775,7 @@ index 001a31f..015d9ad 100644
      ])).catch(() => {});
    }, []);
    /** Studio's things become this message's pills (what each points at is kept by its pill's id) */
-@@ -525,6 +805,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -525,6 +893,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      });
      return pills;
    }, []);
@@ -701,7 +803,7 @@ index 001a31f..015d9ad 100644
    /* how full the agent's context is in this conversation: said only once it is nearly full */
    const agentContext = useAgentContext(projectKey, sessionId, agent);
    const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-@@ -561,14 +862,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -561,14 +950,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      setSkillRefs((list) => (list.some((p) => p.id === pill.id) ? list : [...list, pill]));
      return pill;
    }, [skillWords]);
@@ -718,7 +820,7 @@ index 001a31f..015d9ad 100644
    }, [skillPill]);
    /* the skills a message can name: OpenFilm's, and of the agent's own those it has (let in, or all when it cannot be told) */
    const nameableSkills = React.useMemo(() => [
-@@ -579,7 +875,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -579,7 +963,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const newConversation = React.useRef<() => void>(() => {});
    React.useEffect(() => app.onUseSkill?.((skill) => {
      if (skill.newConversation) newConversation.current();
@@ -727,7 +829,7 @@ index 001a31f..015d9ad 100644
    }), [pickSkill]);
    /* a skill added from the examples (AddSkillDialog, at the chat's root), or turned on or off in them: the list read
       again, and the agents' sessions take it up; "make one with the agent" there: its message put in the composer */
-@@ -590,6 +886,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -590,6 +974,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      window.addEventListener(MAKE_SKILL, make);
      return () => { window.removeEventListener(SKILLS_CHANGED, changed); window.removeEventListener(MAKE_SKILL, make); };
    }, [reloadSkills, skillListing, t]);
@@ -760,7 +862,7 @@ index 001a31f..015d9ad 100644
    const mentionProviders = React.useMemo<MentionProvider[]>(() => {
      const picked = selection?.refs ?? [];
      const range = selection ? selectionRange(selection) : null;
-@@ -625,30 +947,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -625,30 +1035,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            select: () => takeStudioRefs(picked),
          }],
        },
@@ -791,7 +893,7 @@ index 001a31f..015d9ad 100644
        {
          id: 'asset',
          groupLabel: t('mention.groupAssets'),
-@@ -661,60 +959,56 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -661,60 +1047,56 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            };
          }),
        },
@@ -877,7 +979,7 @@ index 001a31f..015d9ad 100644
  
    /* A reference from Studio or the conversation becomes a pill where the cursor is. */
    const insertReference = React.useCallback((pill: PromptReference) => {
-@@ -748,11 +1042,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -748,11 +1130,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -907,7 +1009,7 @@ index 001a31f..015d9ad 100644
      });
    }), [takeStudioRefs]);
  
-@@ -801,10 +1109,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -801,10 +1197,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        else if (file.previewUrl) setOpenedFile({ name: file.name, kind: file.kind, url: file.previewUrl, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
        return;
      }
@@ -918,7 +1020,7 @@ index 001a31f..015d9ad 100644
      const ref = refFromPill(pill);
      if (ref) app.showInStudio(ref);
    }, [attachmentOf]);
-@@ -867,31 +1171,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -867,31 +1259,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const stopTurn = React.useCallback((id: string) => {
      if (resumeRequests.current.delete(id)) { renderResume(); return; }
      if (stopRequests.current.has(id)) return;
@@ -960,7 +1062,7 @@ index 001a31f..015d9ad 100644
  
    /**
     * One turn of the conversation: shown at once, kept, and settled by `settlers` when the agent is done with it. The
-@@ -905,15 +1195,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -905,15 +1283,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
      } = {},
    ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; markSent: () => void } {
@@ -976,7 +1078,23 @@ index 001a31f..015d9ad 100644
      const agent = by;
      const sessionId = conversation;
      const shown = conversation === shownSession.current;
-@@ -955,9 +1236,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -942,22 +1311,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     if (resumedWith) turn.notice('composer.resumedWith', resumedWith);
+     const started: ChatTurn = recovery ? {
+       ...recovery, status: 'generating', error: null, cancelReason: null, unsent: undefined, modelConnection: undefined, localAgent,
++      requestId: turnRequestId(recovery) || turnRequestId({ id }),
+       updatedAt: new Date().toISOString(),
+     } : {
+       ...makePlaceholder(id, 'video', instruction, { projectId: projectKey, sessionId }),
++      requestId: turnRequestId({ id }),
+       ...(promptDisplay ? { promptDisplay } : {}),
+       ...(attachments?.length ? { attachments } : {}),
+       localAgent,
+       ...(origin ? { origin } : {}),
+-    } as Turn;
++    } as ChatTurn;
+     if (shown) setTurns((list) => mergeAssetLists([started], list));
+     /* the conversation is named by the words: a reference reads as its name there, not as "[1: name]" */
      const title = instruction.replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
      /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
         A turn the agent started by itself keeps no options: the person chose none there */
@@ -987,7 +1105,7 @@ index 001a31f..015d9ad 100644
        agentPrefs: conversationPrefsAfterTurn(s, agent, origin ? undefined : keptPrefs(options, prefs)),
      }));
      const meta: LocalAgentTurnMeta = {
-@@ -971,8 +1251,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -971,8 +1341,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      /* the project's files as the turn found them (read before the agent is sent anything); once the turn settles,
         what it changed in them is kept with it and shown under its reply. The turn settles first: comparing the files
         is not worth keeping the person waiting for */
@@ -998,7 +1116,7 @@ index 001a31f..015d9ad 100644
      /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
         interrupted, what it did so far shown and the next message going on from there */
      let keeping: ReturnType<typeof setTimeout> | null = null;
-@@ -1031,7 +1311,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1031,7 +1401,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        if (sessionId !== shownSession.current) editSession(sessionId, { unread: true });
      };
      /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
@@ -1007,7 +1125,7 @@ index 001a31f..015d9ad 100644
      const stopped = () => turn.interrupted || stopRequests.current.has(id);
      return Promise.all([prepared, ready]).then(([{ text, images, skills, said }]) => stopped()
        ? { stopReason: 'cancelled', lastTurnId: id }
-@@ -1045,7 +1325,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1045,7 +1415,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            images,
            turn,
            options: prefs,
@@ -1016,18 +1134,15 @@ index 001a31f..015d9ad 100644
            onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
            /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
            onStarted: said,
-@@ -1064,9 +1344,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1064,7 +1434,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          })).then(
        ({ stopReason, lastTurnId }) => finish(lastTurnId, stopReason === 'cancelled' ? STOPPED : { status: 'ready' }),
        (error: unknown) => {
 -        if (stopped()) { finish(id, STOPPED); return; }
          /* the ACP adapter wraps the agent's own message as JSON-RPC "Internal error: …": the message is the reason */
          const reason = (error instanceof Error ? error.message : String(error)).replace(/^Internal error:\s*/i, '').trim() || String(error);
-+        if (sessionId === shownSession.current) setFollowUpError(reason);
          /* the service the app's own agent runs on has no balance left: said as such, with its page, not as an error */
-         const balance = readBalance((error as { balance?: unknown } | null)?.balance);
-         const modelConnection = (error as Partial<LocalAgentFailure> | null)?.modelConnection;
-@@ -1074,7 +1354,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1074,7 +1443,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          (localAgentTurn(lastTurnId ?? id) ?? turn).patch(balance ? { balance } : { error: reason });
          finish(lastTurnId, { status: 'error', error: reason, modelConnection, ...(balance ? { balance } : {}) });
        },
@@ -1036,7 +1151,7 @@ index 001a31f..015d9ad 100644
    }
  
    /* what the person undid in a conversation (its last turns, an earlier turn's changes), told with the next message
-@@ -1094,25 +1374,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1094,25 +1463,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      notesOfUndo.undone(sessionId, entry.agent ?? agent);
      const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
      const kept = done.kept ?? [];
@@ -1064,7 +1179,7 @@ index 001a31f..015d9ad 100644
      const studio = new Map<string, Reference>();
      const files: PromptReference[] = [];
      const named: PromptReference[] = [];
-@@ -1131,6 +1394,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1131,6 +1483,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    };
    const undoNow = React.useRef(undoTurn);
    undoNow.current = undoTurn;
@@ -1089,7 +1204,7 @@ index 001a31f..015d9ad 100644
    /* the last turn's Undo, for the conversation shown and none running: asked on the composer first */
    const [undoAsk, setUndoAsk] = React.useState<ProjectVersion | null>(null);
    const onUndo = React.useMemo(() => (
-@@ -1143,38 +1424,35 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1143,39 +1513,54 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
      const session = loadSessions(projectKey).find((s) => s.id === conversation);
      const agentSession = session?.agentSessions?.[by] ?? null;
@@ -1138,15 +1253,35 @@ index 001a31f..015d9ad 100644
    }
  
 -  function submitFollowUp(): void {
-+  const creating = React.useRef(false);
+-    if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
++  const creatingDraft = React.useRef<{ draftId: string; gen: number } | null>(null);
 +  async function submitFollowUp(): Promise<void> {
-+    if (creating.current || shownSession.current !== sessionId) return;
-+    if (runningLocalTurns(projectKey).some(row => row.sessionId === sessionId)) return;
-+    if (requested || !sessionId || !followUpFilled) return;
-     if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
++    if (creatingDraft.current && creatingDraft.current.draftId === sessionId && creatingDraft.current.gen === sessionSwitchGen.current) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'creating-draft' }, { sessionId });
++      return;
++    }
++    if (shownSession.current !== sessionId) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'session-mismatch' }, { sessionId });
++      return;
++    }
++    if (runningLocalTurns(projectKey).some(row => row.sessionId === sessionId)) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'turn-running' }, { sessionId });
++      return;
++    }
++    if (requested || !sessionId || !followUpFilled) {
++      if (requested) recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'pending-request' }, { sessionId });
++      return;
++    }
++    if (!latestDraft.current.trim() || !chatRestored || !online || !navigator.onLine) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', {
++        reason: (!online || !navigator.onLine) ? 'offline' : !chatRestored ? 'not-restored' : 'empty-draft',
++      }, { sessionId });
++      return;
++    }
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1194,16 +1472,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     if (blocker) { setFollowUpError(blocker); return; }
+@@ -1194,16 +1579,52 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        return file ? attachmentWords(file) ?? '' : null;
      }).trim();
      if (!instruction) return;
@@ -1155,21 +1290,43 @@ index 001a31f..015d9ad 100644
 -    const meant = parts?.tabs.filter((tab) => tab.aim).map((tab) => tab.id) ?? [];
 +    let target = sessionId;
 +    if (isDraft) {
-+      creating.current = true;
++      const myGen = sessionSwitchGen.current;
++      const draftToken = { draftId: sessionId, gen: myGen };
++      creatingDraft.current = draftToken;
 +      const original = latestDraft.current;
++      const createStartedAt = Date.now();
 +      try {
 +        const created = await app.chat.create(projectKey, sessionId);
-+        if (shownSession.current !== sessionId || editingRouteProject() !== project.id || editingHost.__no996PendingSession) return;
++        if (shownSession.current !== sessionId || sessionSwitchGen.current !== myGen || editingRouteProject() !== project.id || editingHost.__no996PendingSession) {
++          recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'draft-create', reason: 'switched-away' }, { sessionId });
++          return;
++        }
 +        target = created.id;
 +        if (!target || target.startsWith('draft-')) throw new Error('无法确认创建结果');
++        /* Hand off the live workbench (editor, tabs, playhead, timeline) from draft -> real session
++           BEFORE setSessionId(target) notifies Studio, so the right pane never jumps to New Tab. */
++        try {
++          (globalThis as {
++            __no996AdoptConversationWorkbench?: (opts: { projectId: string; draftId: string; sessionId: string; reason: string }) => void;
++          }).__no996AdoptConversationWorkbench?.({
++            projectId: project.id,
++            draftId: sessionId,
++            sessionId: target,
++            reason: 'draft-materialized',
++          });
++        } catch { /* ignore */ }
++        loadedSessions.current.add(target);
++        setPageFor(target);
++        setHistoryStatus('ready');
 +        shownSession.current = target;
 +        setSessionId(target);
 +        const item = { ...newSession(), ...shownSessionItem, id: target, agentSessions: { [agent]: target } };
 +        const next = [item, ...loadSessions(projectKey).filter(s => s.id !== target && s.id !== sessionId)];
 +        saveSessions(projectKey, next); setSessions(next);
++        recordChatDiagEvent('CHAT_SESSION_CREATE', { fromDraft: true }, { sessionId: target, durationMs: Date.now() - createStartedAt });
 +        if (original !== latestDraft.current) return;
 +      } catch (error) { setFollowUpError(String(error)); return; }
-+      finally { creating.current = false; }
++      finally { if (creatingDraft.current === draftToken) creatingDraft.current = null; }
 +    }
      const message: ChatMessage = {
 -      id: makeLocalAgentTurnId(), sessionId, agent, instruction,
@@ -1182,7 +1339,7 @@ index 001a31f..015d9ad 100644
      };
      setFollowUpError(null);
      if (assetsOverlay) app.setAssetsOpen(false);
-@@ -1216,61 +1508,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1216,61 +1637,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      setSkillRefs([]);
      const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
      const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
@@ -1245,17 +1402,27 @@ index 001a31f..015d9ad 100644
    /* those waiting on the person's answer (a question, a permission): the sidebar's light says so */
    const waiting = useWaitingLocalTurns(runningHere);
    const taskPaused = !active && (asset?.status === 'cancelled' || asset?.status === 'error' || agentInterrupted);
-@@ -1280,30 +1523,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1280,37 +1652,49 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      && !followUpFilled);
    const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
      || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
 -  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : running.has(sessionId) ? 'composer.queueFollowUp' : 'project.sendFollowUp');
 -  const canSend = followUpFilled && chatRestored && online;
 +  const canSend = followUpFilled && chatRestored && online && !running.has(sessionId);
++  React.useEffect(() => {
++    const reason = !online ? 'offline'
++      : running.has(sessionId) ? 'running'
++        : !chatRestored ? (pageError ? 'history-error' : summary?.archived ? 'archived' : nativeState ? 'native-busy' : 'loading-history')
++          : '';
++    updateChatHealthState({
++      inputStatus: reason ? 'blocked' : 'ready',
++      inputBlockReason: reason,
++    });
++  }, [online, sessionId, running, chatRestored, pageError, summary?.archived, nativeState]);
 +  const zhComposer = locale.toLowerCase().startsWith('zh');
 +  const sendWait = editingHost.openfilmHost?.name === 'DSH' && !stopping
 +    ? !online ? (zhComposer ? '网络未连接，草稿已保留' : 'Offline. Draft retained.')
-+      : !chatRestored ? (zhComposer ? '正在连接剪辑对话，草稿已保留' : 'Connecting to the conversation. Draft retained.') : null
++      : (!chatRestored && historyStatus === 'loading' && !isDraft) ? (zhComposer ? '正在读取会话历史，草稿已保留' : 'Loading conversation history. Draft retained.') : null
 +    : null;
 +  const sendLabel = sendWait ?? t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
    const continueTask = () => {
@@ -1292,9 +1459,28 @@ index 001a31f..015d9ad 100644
    };
  
    const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
-@@ -1327,38 +1564,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+   const switchSession = (id: string) => {
+-    if (id === shownSession.current) return;
++    const switchStartedAt = performance.now();
++    // Manual switch or new-session creation always clears any stuck/failed sidebar request lock.
++    if (requested || editingHost.__no996PendingSession) {
++      editingHost.__no996PendingSession = undefined;
++      setRequestError(null);
++      setRequested(undefined);
++    }
++    if (id === shownSession.current && !requested) return;
++    sessionSwitchGen.current += 1;
+     const text = latestDraft.current;
+-    if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
++    if (shownSession.current && (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length)) {
+       drafts.current.set(shownSession.current, { text, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
+     }
+     const draft = drafts.current.get(id);
+@@ -1326,47 +1710,18 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     setUndoAsk(null);
      composerRef.current?.setText(latestDraft.current, draft?.references);
      setSessionId(id);
++    recordChatDiagEvent('CHAT_SESSION_SWITCH', { toDraft: id.startsWith('draft-') }, { sessionId: id, durationMs: Math.round(performance.now() - switchStartedAt) });
    };
 -  /* what a timeline's tab asks of the chat (lib/part-tabs askChat): name it in the message being written, show the
 -     conversation of a turn that wrote it, or take that turn's changes back, asked on the composer as its footer's Undo
@@ -1331,16 +1517,23 @@ index 001a31f..015d9ad 100644
    /* a new conversation is only shown, not kept: it is on the list (here, the sidebar's, on disk) once a message is sent
       in it (touchSession) */
    const createSession = () => {
-@@ -1366,7 +1571,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+-    switchSession(newSession().id);
++    const nextId = newSession().id;
++    recordChatDiagEvent('CHAT_DRAFT_CREATE', { source: 'ui' }, { sessionId: nextId });
++    switchSession(nextId);
      composerRef.current?.focus();
    };
    const onNewSession = (): boolean => {
 -    if (shownSession.current !== sessionId || (blank && !running.has(sessionId))) {
-+    if (shownSession.current !== sessionId || (isDraft && blank)) {
++    if (!requested && isDraft && blank) {
        composerRef.current?.focus();
        return false;
      }
-@@ -1378,45 +1583,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1375,48 +1730,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+   };
+   newConversation.current = onNewSession;
+   const onSelectSession = (id: string) => {
++    recordChatDiagEvent('CHAT_SESSION_CLICK', { targetDraft: id.startsWith('draft-') }, { sessionId: id });
      switchSession(id);
      composerRef.current?.focus();
    };
@@ -1398,7 +1591,7 @@ index 001a31f..015d9ad 100644
    const shownSessions = React.useMemo(
      () => (sessions.some((s) => s.id === sessionId) ? sessions : [{ ...newSession(), id: sessionId }, ...sessions]),
      [sessions, sessionId],
-@@ -1464,8 +1643,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1464,8 +1794,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const editFromNavigation = React.useRef<(id: string, edit: HostConversationEdit) => boolean>(() => false);
    editFromNavigation.current = (id, edit) => {
      if ((edit.archived || edit.deleted) && running.has(id)) return false;
@@ -1408,7 +1601,7 @@ index 001a31f..015d9ad 100644
      if (edit.title !== undefined) onRenameSession(id, edit.title);
      if (edit.unread !== undefined) onUnreadSession(id, edit.unread);
      if (edit.pinned !== undefined) onPinSession(id, edit.pinned);
-@@ -1531,28 +1709,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1531,28 +1860,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          }`}
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
@@ -1440,7 +1633,7 @@ index 001a31f..015d9ad 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1565,17 +1724,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1565,17 +1875,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -1520,7 +1713,7 @@ index 001a31f..015d9ad 100644
              <button
                type="button"
                onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-@@ -1584,11 +1801,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1584,11 +1952,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
                aria-label={sendLabel}
              >
@@ -1549,7 +1742,7 @@ index 001a31f..015d9ad 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1597,19 +1830,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1597,19 +1981,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -1570,7 +1763,7 @@ index 001a31f..015d9ad 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1629,8 +1852,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1629,8 +2003,48 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -1588,9 +1781,16 @@ index 001a31f..015d9ad 100644
 +        <div role="status" className="flex flex-col items-center gap-3 text-center text-[13px] text-[var(--text)]">
 +          {!requestError && <Loader2 size={16} className="animate-spin text-[var(--text-faint)]" />}
 +          <span>{text}</span>
-+          {requestError && <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={() => { setRequestError(null); retryRequest(); }}>
-+            {zh ? '重试读取历史' : 'Retry reading history'}
-+          </button>}
++          {requestError && (
++            <div className="flex items-center gap-2">
++              <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={() => { setRequestError(null); retryRequest(); }}>
++                {zh ? '重试读取历史' : 'Retry reading history'}
++              </button>
++              <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={() => { createSession(); }}>
++                {zh ? '新建对话' : 'New chat'}
++              </button>
++            </div>
++          )}
 +        </div>
 +      </aside>
 +    );
@@ -1612,7 +1812,7 @@ index 001a31f..015d9ad 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1643,8 +1899,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1643,8 +2057,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
                    unread={Boolean(shownSessions.find(item => item.id === sessionId)?.unread)}
                    archived={Boolean(shownSessions.find(item => item.id === sessionId)?.archived)}
@@ -1622,18 +1822,15 @@ index 001a31f..015d9ad 100644
                    onNew={() => { onNewSession(); }}
                    editorHidden={editorHidden} onToggleEditor={toggleEditor}
                    placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
-@@ -1659,6 +1914,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1659,6 +2072,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onArchiveSession={onArchiveSession}
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-+                  {listError && <div role="alert" className="px-4 py-2 text-sm">{listError}</div>}
-+                  {pageError ? <div role="alert" className="break-words px-4 py-2 text-sm">{pageError} <button onClick={retryPage}>重新载入</button></div>
-+                    : !isDraft && <div role="status" className="px-4 text-xs">{summary?.archived ? '已归档，请先恢复。' : summary?.unavailable ? '会话状态待确认。' : nativeState || (pageFor !== sessionId ? '正在读取原生会话…' : '')}</div>}
-+                  {before !== null && <button type="button" className="py-2 text-xs" onClick={() => earlier.current()}>加载更早的消息</button>}
++                  {before !== null && <button type="button" className="py-2 text-xs text-[var(--text-muted)] transition hover:text-[var(--text)]" onClick={() => earlier.current()}>加载更早的消息</button>}
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
                        the composer, room for the way back to it */}
                    <div
-@@ -1671,11 +1930,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1671,11 +2085,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />
@@ -1650,7 +1847,7 @@ index 001a31f..015d9ad 100644
                            <ProjectFolderContext.Provider value={projectFolder}>
                              <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
                                <LiveConversation
-@@ -1688,6 +1952,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1688,6 +2107,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                                />
                              </ConversationMenuProvider>
                            </ProjectFolderContext.Provider>
@@ -1658,7 +1855,7 @@ index 001a31f..015d9ad 100644
                            </TurnUndoContext.Provider>
                          </PromptPillRevealContext.Provider>
                        </div>
-@@ -1725,7 +1990,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1725,7 +2145,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                        own trouble, the asks waiting on the person, then this conversation's */}
                    {assetsOverlay ? null : banners}
@@ -1675,7 +1872,7 @@ index 001a31f..015d9ad 100644
                    {localTurn?.state.question ? (
                      <LocalAgentQuestionCard
                        key={localTurn.state.question.requestId}
-@@ -1750,6 +2023,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1750,6 +2178,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                        {t('undo.description')}
                      </Notice>
                    ) : null}
@@ -1691,7 +1888,34 @@ index 001a31f..015d9ad 100644
                    {turnError && !closed.has(errorNoticeKey) ? (
                      <Notice tone="error" below onClose={() => close(errorNoticeKey)}
                        actions={<>
-@@ -1773,21 +2055,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1768,26 +2205,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+                     </Notice>
+                   ) : null}
+                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
+-                  {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
++                  {listError ? <Notice tone="error">{listError}</Notice> : null}
++                  {pageError && pageError.trim() !== (listError || '').trim() ? (
++                    <Notice tone="error" actions={<CardButton weight="secondary" onClick={retryPage}>重新载入</CardButton>}>{pageError}</Notice>
++                  ) : null}
++                  {followUpError && (!turnError || closed.has(errorNoticeKey) || followUpError.trim() !== turnError.trim()) && followUpError.trim() !== (pageError || '').trim() && followUpError.trim() !== (listError || '').trim() ? (
++                    <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice>
++                  ) : null}
++                  {!pageError && !isDraft && (() => {
++                    const statusText = summary?.archived ? '已归档，请先恢复。'
++                      : summary?.unavailable ? '会话状态待确认。'
++                        : nativeState || (historyStatus === 'loading' && !historyReady ? '正在读取原生会话…' : '');
++                    if (!statusText) return null;
++                    const loadingHistory = !summary?.archived && !summary?.unavailable && !nativeState && historyStatus === 'loading' && !historyReady;
++                    return (
++                      <div role="status" className="flex items-center gap-1.5 px-1 pb-0.5 text-[12px] text-[var(--text-muted)]">
++                        {loadingHistory ? (
++                          <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--border-strong)] border-t-[var(--text-muted)]" />
++                        ) : null}
++                        <span className="truncate">{statusText}</span>
++                      </div>
++                    );
++                  })()}
+                   {contextFull ? (
                      <Notice onClose={() => setContextNoticeOff(sessionId)}
                        actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
                    ) : null}

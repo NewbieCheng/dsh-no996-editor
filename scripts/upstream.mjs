@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveOpenFilmCheckout } from './resolve-openfilm-checkout.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SHELL = join(ROOT, 'vendor', 'official-shell');
@@ -89,8 +90,7 @@ export function patchFiles(root = ROOT) {
 }
 
 function checkoutDir(args) {
-  const at = args.indexOf('--dir');
-  return at >= 0 ? args[at + 1] : (process.env.NO996_UPSTREAM_DIR || join(ROOT, '.upstream', 'openfilm'));
+  return resolveOpenFilmCheckout({ root: ROOT, argv: args }).realpath;
 }
 
 function requireCheckout(dir, state) {

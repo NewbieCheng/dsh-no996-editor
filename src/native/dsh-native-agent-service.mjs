@@ -92,6 +92,7 @@ export function createDshNativeAgentService({
   beforeSend,
   defaultSelection = () => undefined,
   agentPreset = DEFAULT_PRESET,
+  modeService,
   filmModeOf,
   setFilmMode,
   canRestoreAgent = () => false,
@@ -106,6 +107,8 @@ export function createDshNativeAgentService({
   const projects = new Map();
   const sessionProjects = new Map();
   const pendingAutoIntents = new WeakMap();
+  const restoringAgents = new WeakMap();
+  const pendingCreates = new Map();
   const questionHints = new Map();
   const clearQuestionHint = agent => { questionHints.get(agent)?.(); questionHints.delete(agent); };
   let closed = false;
@@ -252,9 +255,9 @@ export function createDshNativeAgentService({
       try {
         const offCommand = commands.register({
           name: 'film-mode',
-          description: '查看或切换本会话的制片模式（auto / chat / design / batch / produce）',
-          input: { hint: 'auto | chat | design | batch | produce' },
-          handler: ({ rawInput } = {}) => {
+          description: '查看或切换本会话的制片模式（auto / chat / design / produce）',
+          input: { hint: 'auto | chat | design | produce' },
+          handler: async ({ rawInput } = {}) => {
             const wanted = String(rawInput ?? '').trim().toLowerCase();
             const current = normalizeWorkModeState(read() ?? {});
             if (!wanted) {
@@ -263,7 +266,7 @@ export function createDshNativeAgentService({
             if (!WORK_MODES.includes(wanted)) {
               return { kind: 'success', text: `未知的制片模式：${wanted}（可用 ${WORK_MODES.join(' / ')}）` };
             }
-            const saved = write({ mode: wanted });
+            const saved = await Promise.resolve(write({ choice: wanted, mode: wanted }));
             if (!saved) return { kind: 'success', text: '这个会话暂时不能切换制片模式。' };
             return { kind: 'success', text: `已切换到 ${WORK_MODE_META[saved.mode]?.label ?? saved.mode}（${saved.mode}）｜阶段 ${saved.effective}` };
           },
@@ -409,7 +412,33 @@ export function createDshNativeAgentService({
     return true;
   }
 
+  function addressOfSession(projectId, session) {
+    if (session?.child?.parentSessionId && session?.sessionId) {
+      return {
+        kind: 'work',
+        projectId,
+        conversation: session.conversation,
+        sessionId: session.sessionId,
+        parentSessionId: session.child.parentSessionId,
+      };
+    }
+    if (String(session?.conversation || '').startsWith('draft-')) {
+      return { kind: 'draft', projectId, draftId: session.conversation };
+    }
+    return {
+      kind: 'bound',
+      projectId,
+      conversation: session.conversation,
+      sessionId: session.sessionId || session.conversation,
+    };
+  }
+
   function readWorkMode(projectId, session) {
+    if (modeService) {
+      const synced = modeService.getSync(addressOfSession(projectId, session));
+      session.workMode = synced;
+      return synced;
+    }
     if (!session.workMode) {
       const stored = typeof store.getWorkMode === 'function' ? store.getWorkMode(projectId, session.conversation) : undefined;
       session.workMode = normalizeWorkModeState(stored);
@@ -419,26 +448,53 @@ export function createDshNativeAgentService({
 
   /** The one writer for panel conversations: the public setter and `/film-mode` share it. */
   function applyWorkMode(projectId, session, next = {}) {
+    if (modeService) {
+      const addr = addressOfSession(projectId, session);
+      const isAgentPhaseOnly = next.choice === undefined && next.mode === undefined &&
+        next.autoExport === undefined && typeof next.effective === 'string';
+      const op = isAgentPhaseOnly
+        ? modeService.setAgentPhase(addr, {
+          phase: next.effective,
+          reason: typeof next.reason === 'string' ? next.reason : '',
+          reasonCode: next.reasonCode || 'AGENT_PHASE_SET',
+          type: next.type || 'agent_phase',
+        })
+        : modeService.applyUserPatch(addr, next, { source: next._source || 'studio' });
+      return op.then((updated) => {
+        session.workMode = updated;
+        emitWorkMode(projectId, session, updated);
+        return updated;
+      });
+    }
     const current = readWorkMode(projectId, session);
+    const nextChoice = next.choice ?? next.mode;
     const updated = normalizeWorkModeState({
       ...current,
-      ...(next.mode === 'auto' && next.effective === undefined ? { effective: 'chat', reason: '' } : {}),
-      ...(next.mode && next.mode !== current.mode ? { reason: '' } : {}),
+      ...(nextChoice === 'auto' && next.effective === undefined ? { effective: 'chat', reason: '' } : {}),
+      ...(nextChoice && nextChoice !== current.mode ? { reason: '' } : {}),
       ...next,
+      ...(nextChoice !== undefined ? { choice: nextChoice, mode: nextChoice } : {}),
       updatedAt: Math.max(Date.now(), current.updatedAt + 1),
     });
     session.workMode = updated;
     if (!session.conversation.startsWith('draft-') && typeof store.setWorkMode === 'function') {
       store.setWorkMode(projectId, session.conversation, updated);
     }
-    emitWorkMode(projectId, session);
+    emitWorkMode(projectId, session, updated);
     return updated;
   }
 
   function prepareAutoPhase(projectId, session, phase) {
     const current = readWorkMode(projectId, session);
-    if (phase && current.mode === 'auto' && current.effective !== phase) {
-      applyWorkMode(projectId, session, { effective: phase, reason: '根据本轮明确需求准备工具' });
+    if (current.mode !== 'auto') return;
+    const target = phase || 'chat';
+    if (current.effective !== target) {
+      void Promise.resolve(applyWorkMode(projectId, session, {
+        effective: target,
+        reason: phase ? '根据本轮明确需求准备工具' : '',
+        reasonCode: phase ? 'AUTO_INTENT_HINT' : 'AUTO_TURN_RESET',
+        type: 'auto_hint',
+      })).catch(() => {});
     }
   }
 
@@ -448,7 +504,16 @@ export function createDshNativeAgentService({
 
   async function ensureAgentBinding(agent, signal) {
     if (!agent || ctx.agents?.get?.(agent.id) !== agent || currentPreset(agent) !== agentPreset || signal?.aborted) return false;
-    if (!sessionProjects.has(agent.id)) await restoreAgentBinding(agent);
+    if (!sessionProjects.has(agent.id)) {
+      let pending = restoringAgents.get(agent);
+      if (!pending) {
+        pending = Promise.resolve(restoreAgentBinding(agent)).finally(() => {
+          if (restoringAgents.get(agent) === pending) restoringAgents.delete(agent);
+        });
+        restoringAgents.set(agent, pending);
+      }
+      await pending;
+    }
     if (signal?.aborted || !isBoundProjectAgent(agent)) return false;
     const bound = sessionById(agent.id);
     if (!bound) return false;
@@ -478,7 +543,8 @@ export function createDshNativeAgentService({
     return true;
   }
 
-  function emitWorkMode(projectId, session) {    const modeState = readWorkMode(projectId, session);
+  function emitWorkMode(projectId, session, explicitState) {
+    const modeState = explicitState ?? readWorkMode(projectId, session);
     void Promise.resolve(emit(projectId, {
       key: session.key ?? 'dsh-native',
       kind: 'update',
@@ -1175,29 +1241,57 @@ export function createDshNativeAgentService({
   return Object.freeze({
     async createSession(projectId, draft) {
       if (closed) throw failure('OFFICIAL_AGENT_CLOSED');
-      const project = await verifier(projectId);
-      if (!text(project?.path)) throw failure('OFFICIAL_AGENT_PROJECT_UNVERIFIED');
-      await prepareProject?.(projectId, project.path);
-      // A film owns its directory, not a DSH workspace with the same path.
-      const { sessionId } = await ctx.sessionController.create({ cwd: project.path, agentPreset });
-      if (!text(sessionId) || !CONVERSATION.test(sessionId)) throw failure('OFFICIAL_AGENT_UNAVAILABLE');
-      store.setSession(projectId, sessionId, { sessionId, cwd: project.path });
-      const projectState = projectStateOf(projectId);
-      projectState.projectPath = project.path;
-      const session = sessionStateOf(projectState, sessionId);
-      session.sessionId = sessionId;
-      sessionProjects.set(sessionId, { projectId, path: project.path, conversation: sessionId });
-      const source = projectState.sessions.get(draft);
-      if (source?.workMode) applyWorkMode(projectId, session, source.workMode);
-      if (source?.modelSource === 'selected') {
-        const requested = { ...source.model, ...(source.reasoningEffort ? { reasoningEffort: source.reasoningEffort } : {}) };
+      const createKey = draft ? `${projectId}:${draft}` : '';
+      if (createKey && pendingCreates.has(createKey)) {
+        return pendingCreates.get(createKey);
+      }
+      const run = (async () => {
+        const project = await verifier(projectId);
+        if (!text(project?.path)) throw failure('OFFICIAL_AGENT_PROJECT_UNVERIFIED');
+        await prepareProject?.(projectId, project.path);
+        const projectState = projectStateOf(projectId);
+        if (projectState.pendingVerifySessionId) {
+          throw failure('OFFICIAL_AGENT_BIND_PENDING', 'Previous session creation requires verification before creating another');
+        }
+        // A film owns its directory, not a DSH workspace with the same path.
+        const { sessionId } = await ctx.sessionController.create({ cwd: project.path, agentPreset });
+        if (!text(sessionId) || !CONVERSATION.test(sessionId)) throw failure('OFFICIAL_AGENT_UNAVAILABLE');
         try {
-          const result = await ctx.sessionController.selectModel({ sessionId, ...requested });
-          applySelection(session, result?.selected ?? requested, 'selected');
-        } catch { session.selectionFailed = true; }
-      } else await adoptDefaultSelection(projectId, session);
-      if (source) projectState.sessions.delete(draft);
-      return sessionId;
+          store.setSession(projectId, sessionId, { sessionId, cwd: project.path });
+        } catch (bindError) {
+          projectState.pendingVerifySessionId = sessionId;
+          throw failure('OFFICIAL_AGENT_BIND_FAILED', 'Session created but binding persistence failed', {
+            projectId,
+            reason: String(bindError?.message || bindError).slice(0, 120),
+          });
+        }
+        projectState.projectPath = project.path;
+        const session = sessionStateOf(projectState, sessionId);
+        session.sessionId = sessionId;
+        sessionProjects.set(sessionId, { projectId, path: project.path, conversation: sessionId });
+        const source = projectState.sessions.get(draft);
+        if (modeService && draft) {
+          await modeService.transferDraft(projectId, draft, sessionId);
+        } else if (source?.workMode) {
+          await Promise.resolve(applyWorkMode(projectId, session, source.workMode));
+        }
+        if (source?.modelSource === 'selected') {
+          const requested = { ...source.model, ...(source.reasoningEffort ? { reasoningEffort: source.reasoningEffort } : {}) };
+          try {
+            const result = await ctx.sessionController.selectModel({ sessionId, ...requested });
+            applySelection(session, result?.selected ?? requested, 'selected');
+          } catch { session.selectionFailed = true; }
+        } else await adoptDefaultSelection(projectId, session);
+        if (source) projectState.sessions.delete(draft);
+        return sessionId;
+      })();
+      if (createKey) {
+        pendingCreates.set(createKey, run);
+        run.finally(() => {
+          if (pendingCreates.get(createKey) === run) pendingCreates.delete(createKey);
+        }).catch(() => {});
+      }
+      return run;
     },
     ensureAgentBinding,
     /** Check whether a live DSH Agent belongs to an active OpenFilm native session. */
@@ -1600,8 +1694,8 @@ export function createDshNativeAgentService({
         model: session.model ? `${session.model.provider}/${session.model.model}` : null,
         effort: session.reasoningEffort ?? null,
         modelSource: session.modelSource ?? null,
-        usage: session.lastUsage ? { used: session.lastUsage.used, size: session.lastUsage.size } : null,
-        workMode,
+        usage: session.lastUsage ? `${session.lastUsage.used}/${session.lastUsage.size}` : null,
+        workMode: workMode ? `${workMode.mode}/${workMode.effective}${workMode.autoExport ? '/autoExport' : ''}` : null,
       });
       return {
         ok: true,
@@ -1626,18 +1720,23 @@ export function createDshNativeAgentService({
       };
     },
 
-    getWorkMode(projectId, conversation) {
+    async getWorkMode(projectId, conversation) {
       if (closed) throw failure('OFFICIAL_AGENT_CLOSED');
       const projectState = projectStateOf(projectId);
       const session = sessionStateOf(projectState, conversation);
+      if (modeService) {
+        const loaded = await modeService.read(addressOfSession(projectId, session));
+        session.workMode = loaded;
+        return loaded;
+      }
       return readWorkMode(projectId, session);
     },
 
-    setWorkMode(projectId, conversation, next = {}) {
+    async setWorkMode(projectId, conversation, next = {}) {
       if (closed) throw failure('OFFICIAL_AGENT_CLOSED');
       const projectState = projectStateOf(projectId);
       const session = sessionStateOf(projectState, conversation);
-      return applyWorkMode(projectId, session, next);
+      return await Promise.resolve(applyWorkMode(projectId, session, next));
     },
 
     activeToolTurn(agent) {

@@ -129,21 +129,24 @@ export function createOfficialChatRpc(store, agent, options = {}) {
         throw failure();
       }
       if (channel === 'agent:mode-set') {
-        if (!exact(payload, ['projectId'], ['conversation', 'mode', 'effective', 'autoExport', 'reason']) ||
+        if (!exact(payload, ['projectId'], ['conversation', 'choice', 'mode', 'autoExport', 'expectedRevision', 'operationId']) ||
             (payload.conversation !== undefined && payload.conversation !== '' && !conversationOf(payload)) ||
+            (payload.choice !== undefined && !WORK_MODES.includes(payload.choice)) ||
             (payload.mode !== undefined && !WORK_MODES.includes(payload.mode)) ||
-            (payload.effective !== undefined && !EFFECTIVE_PHASES.includes(payload.effective)) ||
             (payload.autoExport !== undefined && typeof payload.autoExport !== 'boolean') ||
-            (payload.mode === undefined && payload.effective === undefined && payload.autoExport === undefined)) {
+            (payload.expectedRevision !== undefined && typeof payload.expectedRevision !== 'string') ||
+            (payload.operationId !== undefined && typeof payload.operationId !== 'string') ||
+            (payload.choice === undefined && payload.mode === undefined && payload.autoExport === undefined)) {
           throw Object.assign(new Error('Invalid work mode'), { code: 'OFFICIAL_AGENT_INPUT' });
         }
         const apply = typeof agent?.setWorkMode === 'function' ? agent.setWorkMode.bind(agent) : workMode?.set;
         if (typeof apply !== 'function') throw failure();
+        const choice = typeof payload.choice === 'string' ? payload.choice : (typeof payload.mode === 'string' ? payload.mode : undefined);
         return await apply(payload.projectId, conversationOf(payload), {
-          ...(typeof payload.mode === 'string' ? { mode: payload.mode } : {}),
-          ...(typeof payload.effective === 'string' ? { effective: payload.effective } : {}),
+          ...(choice !== undefined ? { choice, mode: choice } : {}),
           ...(typeof payload.autoExport === 'boolean' ? { autoExport: payload.autoExport } : {}),
-          ...(typeof payload.reason === 'string' ? { reason: payload.reason.slice(0, 160) } : {}),
+          ...(typeof payload.expectedRevision === 'string' ? { expectedRevision: payload.expectedRevision } : {}),
+          ...(typeof payload.operationId === 'string' ? { operationId: payload.operationId } : {}),
         });
       }
       // One-shot permission answer from the panel. The Host resolves the owning
@@ -159,6 +162,13 @@ export function createOfficialChatRpc(store, agent, options = {}) {
       // Storage failures and user-controlled data must never expose a path,
       // upstream key, history or stack to the renderer.
       if (error?.code === 'OFFICIAL_CHAT_ARCHIVED') throw error;
+      if (error?.code === 'MODE_REVISION_CONFLICT') {
+        throw Object.assign(new Error('MODE_REVISION_CONFLICT'), {
+          code: 'MODE_REVISION_CONFLICT',
+          status: 409,
+          latest: error.latest ?? null,
+        });
+      }
       // Our own codes name the cause without carrying a path or a stack, so they
       // are kept: collapsing them into OFFICIAL_CHAT_UNAVAILABLE is what made a
       // 503 unreadable in the first place.

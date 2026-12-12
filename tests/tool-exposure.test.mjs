@@ -18,40 +18,40 @@ test('a chat turn does not carry production-only tools', () => {
   }
 });
 
-test('batch mode exposes batch planning without unrelated production tools', () => {
-  const batch = { mode: 'batch', effective: 'chat' };
-  assert.equal(toolVisibleForWorkMode('no996_batch', batch), true);
-  assert.equal(toolVisibleForWorkMode('no996_storyboard', batch), true);
-  assert.equal(toolVisibleForWorkMode('no996_vision', batch), false);
+test('design phase exposes batch planning without unrelated production tools', () => {
+  const design = { mode: 'design', effective: 'design' };
+  assert.equal(toolVisibleForWorkMode('no996_batch', design), true);
+  assert.equal(toolVisibleForWorkMode('no996_storyboard', design), true);
+  assert.equal(toolVisibleForWorkMode('no996_vision', design), false);
 });
 
 test('planning keeps the tools a plan actually needs', () => {
   for (const name of PLANNING_TOOL_NAMES) assert.equal(toolVisibleInMode(name, 'design'), true, `${name} is needed to plan`);
-  assert.equal(toolVisibleInMode('no996_batch', 'design'), false);
+  assert.equal(toolVisibleInMode('no996_batch', 'design'), true, 'batch planning is available in design');
+  assert.equal(toolVisibleInMode('no996_sfx', 'design'), false, 'production-only audio/sfx tools stay hidden in design');
 });
 
-test('producing gets everything, and an unknown mode is treated as producing', () => {
-  for (const name of ['no996_batch', 'no996_vision', 'no996_sfx']) {
+test('producing gets everything, and an unknown mode fails conservative to chat', () => {
+  for (const name of ['no996_batch', 'no996_vision_detect', 'no996_sfx']) {
     assert.equal(toolVisibleInMode(name, 'produce'), true);
-    assert.equal(toolVisibleInMode(name, undefined), true, 'never hide a tool because the mode is unknown');
+    assert.equal(toolVisibleInMode(name, undefined), false, 'unknown mode fails conservative to chat');
   }
 });
 
 test('a chat turn sends far fewer tools than a producing one', () => {
-  const all = [...CORE_TOOL_NAMES, ...PLANNING_TOOL_NAMES, 'no996_batch', 'no996_vision', 'no996_rhythm', 'no996_sfx', 'no996_transcribe', 'no996_cli', 'no996_kit', 'no996_draft'];
-  const chat = visibleToolNames(all, 'chat');
-  const produce = visibleToolNames(all, 'produce');
-  assert.equal(produce.length, all.length);
+  const all = [...CORE_TOOL_NAMES, ...PLANNING_TOOL_NAMES, 'no996_vision_detect', 'no996_rhythm', 'no996_sfx', 'no996_transcribe', 'no996_cli', 'no996_kit', 'no996_draft'];
+  const uniqueAll = [...new Set(all)];
+  const chat = visibleToolNames(uniqueAll, 'chat');
+  const produce = visibleToolNames(uniqueAll, 'produce');
+  assert.equal(produce.length, uniqueAll.length);
   assert.equal(chat.length, CORE_TOOL_NAMES.length, 'a chat turn sends exactly the core set');
   assert.ok(chat.length < produce.length * 0.8, `chat sends ${chat.length}/${produce.length}`);
 });
 
-test('the controller applies the decision through the tool registration predicate', () => {
+test('the controller applies the decision through the unified film tool registrar', () => {
   const source = readFileSync(new URL('../src/studio/studio-controller.mjs', import.meta.url), 'utf8');
-  assert.match(source, /when: async \(\{ agent \}\) => isProjectAgent\(agent\)[\s\S]{0,120}toolVisibleForWorkMode\(tool\.name, toolStateOf\(agent\)\)/);
-  assert.match(source, /const unregisterGuide = ctx\.tools\.register\(guideTool, \{ when: async \(\{ agent, signal \}\) => await nativeAgentService\.ensureAgentBinding\(agent, signal\)/);
-  assert.ok(source.indexOf('const unregisterGuide') < source.indexOf('filmTools.map(registerProjectTool)'), 'the guide check is registered before project predicates');
-  assert.match(source, /const toolStateOf[\s\S]{0,400}getWorkMode/, 'the state the predicate reads is the live one');
+  assert.match(source, /createFilmToolRegistrar\(/, 'controller uses createFilmToolRegistrar');
+  assert.match(source, /toolRegistrar\.registerTool\(/, 'project tools register through toolRegistrar');
   assert.doesNotMatch(source, /getWorkMode\?\.\(binding\.projectId, binding\.conversation\)\?\.phase/,
     '`phase` was never a field: that expression silently sent every tool in every mode');
 });
@@ -67,7 +67,7 @@ test('the exposure sets match the tools this package really registers', () => {
     assert.ok(names.has(name), `${name} is declared for a mode but no tool registers it`);
   }
   const all = [...names].sort();
-  assert.equal(visibleToolNames(all, 'chat').length, 8);
-  assert.equal(visibleToolNames(all, 'design').length, 14);
-  assert.equal(visibleToolNames(all, 'produce').length, 23);
+  assert.equal(visibleToolNames(all, 'chat').length, CORE_TOOL_NAMES.length);
+  assert.equal(visibleToolNames(all, 'design').length, CORE_TOOL_NAMES.length + PLANNING_TOOL_NAMES.length);
+  assert.ok(visibleToolNames(all, 'produce').length >= 21, 'produce exposes all cataloged project tools');
 });

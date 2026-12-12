@@ -1,4 +1,5 @@
 import { createDraftTool } from './src/tools/draft-tool.mjs';
+import { isFilmAgent } from './src/native/mode-policy.mjs';
 import { createStudioController } from './src/studio/studio-controller.mjs';
 import { startStudioProxy } from './src/studio/studio-proxy.mjs';
 import { createWorkbenchAuth } from './src/auth/workbench-auth.mjs';
@@ -36,7 +37,12 @@ export function apply(ctx) {
   };
 
   const draftTool = createDraftTool();
-  ctx.effect(() => ctx.tools.register(draftTool), 'openfilm: draft tool');
+  ctx.effect(
+    () => ctx.tools.register(draftTool, {
+      when: ({ agent }) => isFilmAgent(agent, ctx.get?.('agentPresets') ?? ctx.agentPresets),
+    }),
+    'openfilm: draft tool',
+  );
   const llmReg = registerNo996LlmProvider(ctx, {
     auth: workbenchAuth,
     resolveAttachments: () => ctx.get?.('attachments'),

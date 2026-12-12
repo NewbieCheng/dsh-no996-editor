@@ -88,12 +88,12 @@ test('search matches visible conversation titles, not just folder names', () => 
 });
 
 test('the list re-reads itself, so a delete on the other side shows up without a reload', () => {
-  // A quiet reload with the same payload must not repaint: the poll runs every 2 s
-  // and rebuilding rows under the pointer would eat clicks.
+  // A quiet reload with the same payload must not repaint: idle calibration runs at
+  // <= 2 req/min and rebuilding rows under the pointer would eat clicks.
   assert.ok(source.includes('if (quiet && sidebarDataReady && key === lastKey && container.firstElementChild) return;'));
   assert.ok(source.includes('startPolling()'));
-  assert.ok(source.includes('}, 2000);'));
-  assert.ok(source.includes("if (doc.visibilityState === 'hidden' || !list || !list.isConnected) return;"));
+  assert.ok(source.includes('}, 30_000);'));
+  assert.ok(source.includes("if (doc.visibilityState === 'hidden' || !list || !list.isConnected || list.offsetParent === null) return;"));
   // Cleanup stops the poll; a removed list must not keep a timer alive.
   assert.ok(source.includes('doc.defaultView?.clearInterval?.(pollTimer);'));
 });

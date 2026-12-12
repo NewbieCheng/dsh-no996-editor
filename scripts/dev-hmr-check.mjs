@@ -20,9 +20,10 @@ import { createDiagLogsController } from '../src/studio/studio-controller/routes
 import { startDevBrowserPortal } from '../src/dev/dev-browser-portal.mjs';
 import { createDevHmrHooks } from '../src/dev/dev-hmr-proxy.mjs';
 import { createDevLiveSse } from '../src/dev/dev-live-sse.mjs';
+import { resolveOpenFilmCheckout } from './resolve-openfilm-checkout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CHECKOUT = join(ROOT, '.upstream', 'openfilm');
+const CHECKOUT = resolveOpenFilmCheckout({ root: ROOT, requireExist: true }).realpath;
 const SCRATCH_BASE = join(ROOT, '.dev');
 mkdirSync(SCRATCH_BASE, { recursive: true });
 const temp = mkdtempSync(join(SCRATCH_BASE, 'hmr-check-'));

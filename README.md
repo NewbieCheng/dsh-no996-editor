@@ -8,7 +8,7 @@
 2. 安装后重启 DSH，打开侧栏「视频创作」，登录工作台账号。
 3. 点「新建项目」，从空白画幅、内置模板、「我的模板」或已有项目开工。导入 `.motion` 请到「我的模板 → 选择 .motion → 确认导入」；支持范围见[模板手册](docs/TEMPLATES.md#导入-motion)。
 
-需要兼容的 DSH、Node.js 22.2+；处理视频需 FFmpeg / FFprobe。更多用法见[快速上手](docs/playbooks/quick-start.md)，安装、更新及回滚见[发布手册](docs/playbooks/publish.md)。
+需要兼容的 DSH、Node.js 22.2+；处理视频需 FFmpeg / FFprobe。安装、更新及回滚见[发布手册](docs/playbooks/publish.md)。
 
 ## 项目与对话
 
@@ -21,7 +21,7 @@ flowchart LR
     E --> C
 ```
 
-嵌入模式用 DSH 左侧栏，沉浸模式用工作台侧栏。新对话在首次发送时创建。旧对话没有显示？先打开工作台，再按[恢复指南](docs/native-session-v2.md)扫描旧绑定，不要复制对话。
+嵌入模式用 DSH 左侧栏，沉浸模式用工作台侧栏。新对话在首次发送时创建。旧对话没有显示？先打开工作台，再按[恢复指南](docs/reference/storage.md#找回剪辑对话)扫描旧绑定，不要复制对话。
 
 ## 开发
 
@@ -31,9 +31,7 @@ npm run check:quick
 npm run check
 ```
 
-- 想知道改哪一层、测试放哪：看[开发指南](docs/DEVELOPMENT.md)和[协作约定](AGENTS.md)。
-- 想了解 Host、OpenFilm 与原生会话的关系：看[架构](docs/ARCHITECTURE.md)。
-- 想查当前源码、构建和真机验收：看[状态](docs/STATE.md)；版本记录见[变更日志](CHANGELOG.md)。其他入口见[文档索引](docs/index.md)。
+先读[开发规则](AGENTS.md)。按需查[架构与排障](docs/DEVELOPMENT.md)、[验收状态](docs/STATE.md)和[本版变更](CHANGELOG.md)。
 
 源码：[GitHub · NewbieCheng/dsh-no996-editor](https://github.com/NewbieCheng/dsh-no996-editor)。正式安装：[npm · @newbiecheng/dsh-no996-editor](https://www.npmjs.com/package/@newbiecheng/dsh-no996-editor)。依赖及固定的 OpenFilm 版本见[包清单](package.json)。
 

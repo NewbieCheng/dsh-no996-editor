@@ -47,6 +47,18 @@ test('baking adds one stylesheet link and records it in the manifest', () => {
   assert.equal(manifest.version, '0.3.2');
 });
 
+test('theme bake rejects a replaced Vite entry before changing the snapshot', () => {
+  const shellRoot = fixture();
+  const index = join(shellRoot, 'ui', 'index.html');
+  const manifest = join(shellRoot, 'manifest.json');
+  const before = readFileSync(manifest, 'utf8');
+  const next = readFileSync(index, 'utf8').replace('index-x.css', 'main-new.css');
+  writeFileSync(index, next);
+  assert.throws(() => bake({ shellRoot, brand: () => BRAND }), /build-official-shell/);
+  assert.equal(readFileSync(manifest, 'utf8'), before);
+  assert.equal(readFileSync(index, 'utf8'), next);
+});
+
 test('baking twice is idempotent', () => {
   const shellRoot = fixture();
   bake({ shellRoot, brand: () => BRAND });

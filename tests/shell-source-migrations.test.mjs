@@ -136,6 +136,7 @@ test('work mode selector and featured badge ship in the compiled shell bundle', 
   assert.match(bundle, /data-chat-auto-export-toggle/);
   assert.match(bundle, /完成后自动导出/);
   assert.match(bundle, /work_mode/);
-  assert.match(bundle, /智能自动/);
-  assert.match(bundle, /导演设计/);
+  assert.match(bundle, /仅讨论/);
+  assert.match(bundle, /出方案/);
+  assert.match(bundle, /动手剪辑/);
 });

@@ -84,7 +84,10 @@ export function createBatchTool({ isProjectAgent, projectOf, service, newBatchId
 
       if (action === 'plan') return { text: `方案（尚未创建任何东西）：\n${plan}` };
 
-      if (confirmStart && await confirmStart({ project, works, exec }) !== true) {
+      if (typeof confirmStart !== 'function') {
+        throw fail('缺少批量制作确认入口，已拒绝直接派发子智能体。', 'BATCH_CONFIRM_REQUIRED');
+      }
+      if (await confirmStart({ project, works, exec }) !== true) {
         return { text: '未获得本批制作确认，未创建草稿，也没有派发子智能体。' };
       }
       const batchId = id();

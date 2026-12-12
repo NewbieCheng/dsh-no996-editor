@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
-index a167a47..c5d9782 100644
+index a167a47..83b6621 100644
 --- a/apps/desktop/chat/src/lib/chat-store.ts
 +++ b/apps/desktop/chat/src/lib/chat-store.ts
-@@ -1,14 +1,4 @@
+@@ -1,85 +1,94 @@
 -/**
 - * A project's chat record, kept by the app in the project's own folder (`.openfilm/chat`, src/chat-store.mjs): its
 - * conversations, the one shown last, and each finished turn with what the chat shows of it. Read once when the
@@ -18,7 +18,64 @@ index a167a47..c5d9782 100644
  import React from 'react';
  import type { Turn } from '@openfilm/shared';
  import type { TranscriptItem } from '@/lib/agent-transcript';
-@@ -23,63 +13,33 @@ const loading = new Map<string, Promise<void>>();
+ import type { ProjectSessionItem } from '@/lib/project-sessions';
+ import { app } from '../app-bridge';
++import { recordChatDiagEvent } from './local-agent-run';
+ 
+-export interface SavedTurn { turn: Turn; items: TranscriptItem[] }
++export interface SavedTurn { turn: Turn & { requestId?: string; nativeSeq?: number }; items: TranscriptItem[] }
+ export interface ProjectChat { sessions: ProjectSessionItem[]; last: string | null; turns: SavedTurn[] }
+ 
++/** Extract stable request/rpc identity from a turn without ever hashing prompt content. */
++export function turnRequestId(turn: { id?: string; requestId?: string } | null | undefined): string {
++  if (!turn) return '';
++  if (typeof turn.requestId === 'string' && turn.requestId) return turn.requestId;
++  if (typeof turn.id === 'string' && turn.id.startsWith('local:')) {
++    const bare = turn.id.slice(6);
++    if (bare && !bare.startsWith('native-')) return bare;
++  }
++  return '';
++}
++
++/**
++ * Canonical turn identity match across optimistic local turns, SSE live turns,
++ * and native history rows. Matches strictly on (sessionId + turnId / requestId / nativeSeq)
++ * — never on prompt text so identical consecutive prompts are always preserved.
++ */
++export function isSameTurnIdentity(
++  a: { id?: string; sessionId?: string; requestId?: string; nativeSeq?: number } | null | undefined,
++  b: { id?: string; sessionId?: string; requestId?: string; nativeSeq?: number } | null | undefined,
++): boolean {
++  if (!a || !b) return false;
++  if (a.sessionId && b.sessionId && a.sessionId !== b.sessionId) return false;
++  if (a.id && b.id && a.id === b.id) return true;
++  const reqA = turnRequestId(a);
++  const reqB = turnRequestId(b);
++  if (reqA && reqB && reqA === reqB) return true;
++  if (typeof a.nativeSeq === 'number' && typeof b.nativeSeq === 'number' && a.nativeSeq === b.nativeSeq) return true;
++  return false;
++}
++
++function mergeSavedTurnInPlace(existing: SavedTurn, incoming: SavedTurn): SavedTurn {
++  const reqId = turnRequestId(incoming.turn) || turnRequestId(existing.turn);
++  const nativeSeq = typeof incoming.turn.nativeSeq === 'number' ? incoming.turn.nativeSeq : existing.turn.nativeSeq;
++  return {
++    turn: {
++      ...existing.turn,
++      ...incoming.turn,
++      // Keep canonical id if existing was already keyed by local:<rpcId>
++      id: incoming.turn.id || existing.turn.id,
++      ...(reqId ? { requestId: reqId } : {}),
++      ...(typeof nativeSeq === 'number' ? { nativeSeq } : {}),
++      ...(existing.turn.promptDisplay && !incoming.turn.promptDisplay ? { promptDisplay: existing.turn.promptDisplay } : {}),
++      ...(existing.turn.attachments?.length && !incoming.turn.attachments?.length ? { attachments: existing.turn.attachments } : {}),
++    },
++    items: incoming.items.length > 0 ? incoming.items : existing.items,
++  };
++}
++
+ const projects = new Map<string, ProjectChat>();
+ const loading = new Map<string, Promise<void>>();
  /** which project each folder's record was read for: a project deleted and another made in its folder (a new
   * "Untitled" where the last one was) is not the same project, and does not get its chat */
  const readFor = new Map<string, string>();
@@ -90,7 +147,7 @@ index a167a47..c5d9782 100644
    loading.set(key, pending);
    return pending;
  }
-@@ -90,91 +50,74 @@ const record = (project: string): ProjectChat => {
+@@ -90,91 +99,136 @@ const record = (project: string): ProjectChat => {
    return chat;
  };
  
@@ -113,16 +170,7 @@ index a167a47..c5d9782 100644
 +  if (JSON.stringify(sessions) === JSON.stringify(chat.sessions)) return false;
 +  chat.sessions = sessions;
 +  return true;
- }
--
--// Switching workbenches and closing a tab can happen just before a reload.
--if (typeof window !== 'undefined') window.addEventListener('pagehide', () => {
--  for (const project of sessionWrites.keys()) flushSessions(project);
--});
--
--function writeSessions(project: string) {
--  clearTimeout(sessionWrites.get(project));
--  sessionWrites.set(project, setTimeout(() => flushSessions(project), 150));
++}
 +export async function readRequestedConversation(project: string, id: string, sessionId: string, current: () => boolean) {
 +  await refreshChatSessions(project);
 +  if (!current() || readFor.get(project) !== id) return 'superseded';
@@ -131,11 +179,83 @@ index a167a47..c5d9782 100644
 +  if (matches[0]?.archived) return 'archived';
 +  return 'ready';
  }
--
--export const chatSessions = (project: string): ProjectSessionItem[] => projects.get(project)?.sessions ?? NO_SESSIONS;
--export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
 +export async function readNativePage(project: string, id: string, current: () => boolean, beforeSeq?: number) {
-   const chat = record(project);
++  const startedAt = Date.now();
++  const chat = record(project);
++  const page = await app.chat.history(project, id, beforeSeq);
++  const durationMs = Date.now() - startedAt;
++  if (!current() || record(project) !== chat) {
++    recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'native-history', reason: 'session-changed' }, { sessionId: id, durationMs });
++    return;
++  }
++  const rows = (page.turns as SavedTurn[]).filter(row => row.turn.sessionId === id);
++  const otherSessions = chat.turns.filter(row => row.turn.sessionId !== id);
++  const existingForSession = chat.turns.filter(row => row.turn.sessionId === id);
++  const beforeCount = existingForSession.length;
++  const incomingCount = rows.length;
++
++  let duplicateCount = 0;
++  const sessionMerged: SavedTurn[] = [];
++  const upsert = (candidate: SavedTurn) => {
++    const idx = sessionMerged.findIndex(item => isSameTurnIdentity(item.turn, candidate.turn));
++    if (idx >= 0) {
++      duplicateCount += 1;
++      sessionMerged[idx] = mergeSavedTurnInPlace(sessionMerged[idx]!, candidate);
++    } else {
++      sessionMerged.push(candidate);
++    }
++  };
+ 
+-// Switching workbenches and closing a tab can happen just before a reload.
+-if (typeof window !== 'undefined') window.addEventListener('pagehide', () => {
+-  for (const project of sessionWrites.keys()) flushSessions(project);
+-});
++  if (beforeSeq !== undefined) {
++    // Loading older page: keep existing turns and merge older rows without duplicating.
++    for (const row of rows) upsert(row);
++    for (const row of existingForSession) upsert(row);
++  } else {
++    // Authoritative head refresh: upgrade any existing optimistic turns in place by identity.
++    for (const row of rows) {
++      const priorMatch = existingForSession.find(item => isSameTurnIdentity(item.turn, row.turn));
++      if (priorMatch) {
++        duplicateCount += 1;
++        upsert(mergeSavedTurnInPlace(priorMatch, row));
++      } else {
++        upsert(row);
++      }
++    }
++    // Preserve in-flight optimistic turns that native history has not flushed yet so an
++    // early empty history read never wipes a sending turn from 1 -> 0.
++    for (const prior of existingForSession) {
++      if (prior.turn.status === 'generating' && !sessionMerged.some(item => isSameTurnIdentity(item.turn, prior.turn))) {
++        sessionMerged.push(prior);
++      }
++    }
++  }
+ 
+-function writeSessions(project: string) {
+-  clearTimeout(sessionWrites.get(project));
+-  sessionWrites.set(project, setTimeout(() => flushSessions(project), 150));
++  chat.turns = [...otherSessions, ...sessionMerged];
++  recordChatDiagEvent('CHAT_HISTORY_LOAD', { count: incomingCount, paging: beforeSeq !== undefined }, { sessionId: id, durationMs });
++  recordChatDiagEvent('CHAT_HISTORY_MERGE', {
++    source: 'native-history',
++    beforeCount,
++    incomingCount,
++    duplicateCount,
++    afterCount: sessionMerged.length,
++  }, { sessionId: id, durationMs });
++  if (duplicateCount > 0) {
++    recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'native-history', duplicateCount }, { sessionId: id });
++  }
++  return page;
+ }
+ 
+-export const chatSessions = (project: string): ProjectSessionItem[] => projects.get(project)?.sessions ?? NO_SESSIONS;
++export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
+ export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
+-  const chat = record(project);
 -  if (chat.sessions === sessions) return;
 -  chat.sessions = sessions;
 -  writeSessions(project);
@@ -144,20 +264,10 @@ index a167a47..c5d9782 100644
 -/** The list changed from what it is now (`change` given the list as it is, the same list back: nothing changed). */
 -export function updateChatSessions(project: string, change: (list: ProjectSessionItem[]) => ProjectSessionItem[]) {
 -  setChatSessions(project, change(chatSessions(project)));
-+  const page = await app.chat.history(project, id, beforeSeq);
-+  if (!current() || record(project) !== chat) return;
-+  const rows = (page.turns as SavedTurn[]).filter(row => row.turn.sessionId === id);
-+  const prior = chat.turns.filter(row => row.turn.sessionId !== id || beforeSeq !== undefined);
-+  const merged = new Map([...rows, ...prior].map(row => [row.turn.id, row]));
-+  chat.turns = [...merged.values()];
-+  return page;
- }
+-}
 -/** The project's conversations as held here, the chat drawn again as they change. */
 -export function useChatSessions(project: string): ProjectSessionItem[] {
 -  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
-+
-+export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
-+export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
 +  record(project).sessions = sessions;
  }
  
@@ -180,8 +290,16 @@ index a167a47..c5d9782 100644
 +export const chatTurns = (project: string): SavedTurn[] => record(project).turns;
  export function putChatTurn(project: string, entry: SavedTurn) {
    const chat = record(project);
-   chat.turns = [...chat.turns.filter((t) => t.turn.id !== entry.turn.id), entry];
+-  chat.turns = [...chat.turns.filter((t) => t.turn.id !== entry.turn.id), entry];
 -  void app.chat.saveTurn(project, entry.turn, entry.items).catch(() => { /* kept for this launch */ });
++  const idx = chat.turns.findIndex((t) => isSameTurnIdentity(t.turn, entry.turn));
++  if (idx >= 0) {
++    const next = [...chat.turns];
++    next[idx] = mergeSavedTurnInPlace(next[idx]!, entry);
++    chat.turns = next;
++  } else {
++    chat.turns = [...chat.turns, entry];
++  }
 +}
 +
 +/** Whether `project`'s record has been read (reading it if not): the chat shows the project once it has. */

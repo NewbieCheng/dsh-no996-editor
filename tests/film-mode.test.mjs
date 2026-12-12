@@ -13,36 +13,36 @@ import { toolVisibleForWorkMode } from '../src/studio/tool-exposure.mjs';
 // 这三条是这次改造的契约，任何一条回退都意味着"按钮在，行为不在"。
 
 test('auto starts in the chat phase and keeps its own phase', () => {
-  assert.deepEqual(
-    { ...defaultFilmMode(), updatedAt: 0 },
-    { mode: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 },
-  );
+  const def = defaultFilmMode();
+  assert.equal(def.choice, 'auto');
+  assert.equal(def.effective, 'chat');
+  assert.equal(def.autoExport, false);
+  assert.equal(def.reason, '');
   assert.equal(phaseOfWorkMode({ mode: 'auto', effective: 'design' }), 'design');
   assert.equal(phaseOfWorkMode({ mode: 'auto', effective: 'produce' }), 'produce');
 });
 
-test('a manual mode owns its phase, and batch plans in chat', () => {
+test('a manual mode owns its phase, and unknown mode falls back to auto/chat', () => {
   assert.equal(phaseOfWorkMode({ mode: 'design' }), 'design');
   assert.equal(phaseOfWorkMode({ mode: 'produce' }), 'produce');
   assert.equal(phaseOfWorkMode({ mode: 'chat' }), 'chat');
-  assert.equal(phaseOfWorkMode({ mode: 'batch' }), 'chat', 'batch talks the scripts through before producing');
+  assert.equal(phaseOfWorkMode({ mode: 'batch' }), 'chat', 'batch is no longer a mode; falls back safely to chat');
 });
 
-test('auto sends the core set, design and batch add planning, produce sends everything', () => {
+test('auto sends the core set, design adds planning+batch, produce sends everything, unknown is conservative', () => {
   const names = ['no996_guide', 'no996_storyboard', 'no996_batch', 'no996_sfx'];
   const pick = state => names.filter(name => toolVisibleForWorkMode(name, state));
   assert.deepEqual(pick({ mode: 'auto', effective: 'chat' }), ['no996_guide']);
   assert.deepEqual(pick({ mode: 'chat' }), ['no996_guide']);
-  assert.deepEqual(pick({ mode: 'auto', effective: 'design' }), ['no996_guide', 'no996_storyboard']);
-  assert.deepEqual(pick({ mode: 'design' }), ['no996_guide', 'no996_storyboard']);
-  assert.deepEqual(pick({ mode: 'batch' }), ['no996_guide', 'no996_storyboard', 'no996_batch'], 'batch needs its own confirmed dispatch tool');
+  assert.deepEqual(pick({ mode: 'auto', effective: 'design' }), ['no996_guide', 'no996_storyboard', 'no996_batch']);
+  assert.deepEqual(pick({ mode: 'design' }), ['no996_guide', 'no996_storyboard', 'no996_batch']);
   assert.deepEqual(pick({ mode: 'produce' }), names);
-  assert.deepEqual(pick(undefined), names, 'unknown state never hides a tool');
+  assert.deepEqual(pick(undefined), ['no996_guide'], 'unknown state fails conservative to chat core tools');
 });
 
 test('switching to a manual mode fixes the phase and drops the old reason', () => {
-  const base = mergeFilmMode({ mode: 'auto', effective: 'design', reason: '在拆分镜' }, { mode: 'batch' });
-  assert.equal(base.mode, 'batch');
+  const base = mergeFilmMode({ mode: 'auto', effective: 'design', reason: '在拆分镜' }, { mode: 'chat' });
+  assert.equal(base.choice, 'chat');
   assert.equal(base.effective, 'chat');
   assert.equal(base.reason, '');
   const manual = mergeFilmMode({ mode: 'auto' }, { mode: 'design' });
@@ -53,12 +53,12 @@ test('switching to a manual mode fixes the phase and drops the old reason', () =
 
 test('auto may move its phase, and autoExport is independent of the mode', () => {
   const moved = mergeFilmMode({ mode: 'auto', effective: 'chat' }, { effective: 'produce', reason: '分镜已确认' });
-  assert.equal(moved.mode, 'auto');
+  assert.equal(moved.choice, 'auto');
   assert.equal(moved.effective, 'produce');
   assert.equal(moved.reason, '分镜已确认');
   const exported = mergeFilmMode({ mode: 'produce', autoExport: false }, { autoExport: true });
   assert.equal(exported.autoExport, true);
-  assert.equal(exported.mode, 'produce');
+  assert.equal(exported.choice, 'produce');
 });
 
 test('updatedAt always moves forward, even on two clicks in one millisecond', () => {
@@ -69,21 +69,21 @@ test('updatedAt always moves forward, even on two clicks in one millisecond', ()
 });
 
 test('the view and the menu come from one vocabulary', () => {
-  const view = filmModeView({ mode: 'batch' });
-  assert.equal(view.mode, 'batch');
-  assert.equal(view.phase, 'chat');
-  assert.match(view.label, /批量/);
+  const view = filmModeView({ mode: 'design' });
+  assert.equal(view.mode, 'design');
+  assert.equal(view.phase, 'design');
+  assert.match(view.label, /出方案/);
   const ids = filmModeOptions().map(option => option.id);
   assert.equal(ids[0], 'auto');
-  assert.deepEqual([...ids].sort(), ['auto', 'batch', 'chat', 'design', 'produce']);
+  assert.deepEqual([...ids].sort(), ['auto', 'chat', 'design', 'produce']);
 });
 
 test('the store is in-memory when no file is configured, and bounded', () => {
   const store = createFilmModeStore({ file: null, cap: 3 });
   assert.equal(store.get('s1'), undefined);
-  store.set('s1', { mode: 'batch' });
-  assert.equal(store.get('s1').mode, 'batch');
-  store.set('s2', { mode: 'produce' }); store.set('s3', { mode: 'chat' }); store.set('s4', { mode: 'design' });
+  store.set('s1', { mode: 'design' });
+  assert.equal(store.get('s1').mode, 'design');
+  store.set('s2', { mode: 'produce' }); store.set('s3', { mode: 'chat' }); store.set('s4', { mode: 'auto' });
   assert.equal(store.size(), 3, 'the oldest entry is dropped, not the newest');
   assert.equal(store.get('s1'), undefined);
   assert.ok(store.get('s4'));
@@ -96,14 +96,14 @@ test('the store survives a restart through one small file', async () => {
   const file = join(dir, 'film-modes.json');
   try {
     const first = createFilmModeStore({ file });
-    first.set('session-a', { mode: 'batch', autoExport: true });
+    first.set('session-a', { mode: 'design', autoExport: true });
     await first.flush();
     const written = JSON.parse(await readFile(file, 'utf8'));
-    assert.equal(written.sessions['session-a'].mode, 'batch');
+    assert.equal(written.sessions['session-a'].mode, 'design');
     assert.equal(written.sessions['session-a'].autoExport, true);
 
     const second = createFilmModeStore({ file });
-    assert.equal(second.get('session-a').mode, 'batch');
+    assert.equal(second.get('session-a').mode, 'design');
     assert.equal(second.get('missing'), undefined);
   } finally {
     await rm(dir, { recursive: true, force: true });

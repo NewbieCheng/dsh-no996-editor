@@ -56,7 +56,9 @@ export function createModeTool({
         : (typeof getSessionMode === 'function' ? getSessionMode(agent) : undefined);
       const state = normalizeWorkModeState(current ?? FALLBACK);
 
-      if (args?.mode !== undefined) throw new Error('请由用户在输入框旁切换工作模式。');
+      if (args?.mode !== undefined || args?.choice !== undefined || args?.autoExport !== undefined) {
+        throw new Error('请由用户在输入框旁切换工作模式或自动导出设置。');
+      }
       if (!args?.phase) {
         const exportLabel = state.autoExport ? '开启（完成后自动导出）' : '关闭（仅交付预览，由用户手动导出）';
         return {

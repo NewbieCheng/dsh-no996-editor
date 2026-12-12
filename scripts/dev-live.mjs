@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { context as esbuildContext } from 'esbuild';
 import { patchFiles } from './upstream.mjs';
+import { formatCheckoutSummary, resolveOpenFilmCheckout } from './resolve-openfilm-checkout.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -31,7 +32,9 @@ const poll = process.argv.includes('--poll');
 const vitePort = Number(argValue('--vite-port', process.env.NO996_OPENFILM_VITE_PORT || '47825'));
 const devPortalPort = Number(process.env.NO996_OPENFILM_DEBUG_PORT || '47821');
 const devPortalUrl = `http://127.0.0.1:${devPortalPort}/`;
-const checkout = resolve(argValue('--dir', process.env.NO996_UPSTREAM_DIR || join(ROOT, '.upstream', 'openfilm')));
+const checkoutInfo = resolveOpenFilmCheckout({ root: ROOT, argv: process.argv.slice(2) });
+const checkout = checkoutInfo.realpath;
+console.log(`[dev-live] ${formatCheckoutSummary(checkoutInfo)}`);
 
 if (!Number.isInteger(vitePort) || vitePort < 1024 || vitePort > 65534) {
   console.error(`dev-live: invalid --vite-port ${vitePort}`);

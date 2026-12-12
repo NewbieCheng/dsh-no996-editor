@@ -1,0 +1,309 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/workbenches.tsx b/packages/openfilm/studio/ui/src/shell/workbenches.tsx
+index ed1e95e..6ca497a 100644
+--- a/packages/openfilm/studio/ui/src/shell/workbenches.tsx
++++ b/packages/openfilm/studio/ui/src/shell/workbenches.tsx
+@@ -15,7 +15,7 @@
+  * (shell/layout).
+  */
+ import { conversationInFront, FrontContext } from '@/lib/page-front';
+-import { conversationStart, openOn, useConversationPage, useShownConversation } from '@/lib/workbench-start';
++import { adoptedDraftOf, conversationStart, openOn, useConversationPage, useShownConversation } from '@/lib/workbench-start';
+ import { awayNow, inAppWindow, ownWindow, useAway } from '@/lib/workbench-windows';
+ import { studioHost } from '@/lib/host';
+ import * as React from 'react';
+@@ -37,6 +37,42 @@ import type { useProjectFrame } from './ProjectFrame';
+ import { usePublishShown, wiringStore } from './frame';
+ 
+ type NewWorkbenchTab = 'active' | 'inactive' | null;
++type ShowWorkbenchResult = 'opened' | 'already-open' | 'blocked-rearranging' | 'blocked-own-window' | 'delegated-window';
++
++function reportWorkbenchDiag(event: string, detail?: Record<string, unknown>, durationMs?: number): void {
++  try {
++    const win = window as Window & { __no996DiagBuffer?: Array<Record<string, unknown>> };
++    const ts = new Date().toISOString();
++    if (Array.isArray(win.__no996DiagBuffer)) {
++      const level = event.includes('FAILED') || event.includes('TIMEOUT') || event.includes('UNEXPECTED') || event.includes('CONFLICT')
++        ? 'warn' : 'info';
++      win.__no996DiagBuffer.push({
++        id: `wb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
++        ts,
++        level,
++        layer: 'ui',
++        code: event,
++        durationMs: typeof durationMs === 'number' ? Math.round(durationMs) : null,
++        summary: `${event}${detail?.workbench ? ` (${String(detail.workbench)})` : detail?.reason ? ` (${String(detail.reason)})` : ''}`,
++        detail: detail ?? null,
++      });
++      if (win.__no996DiagBuffer.length > 200) win.__no996DiagBuffer.splice(0, win.__no996DiagBuffer.length - 200);
++    }
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event,
++          ...(typeof durationMs === 'number' ? { durationMs: Math.round(durationMs) } : {}),
++          detail: detail ?? null,
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++}
+ /* the workbench a project shows, and the plugin's surface it was left on, kept on this computer by project
+    (lib/workbench-start) */
+ 
+@@ -63,7 +99,26 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
+   const conversation = useShownConversation(windowProjectId);
+   const preferredStart = useWorkbenchStart();
+   const [choice, setChoice] = React.useState(() => ({ projectId, conversation, ...conversationStart(windowProjectId, conversation, preferredStart) as { name: string | null; newTab: NewWorkbenchTab } }));
+-  if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, ...conversationStart(windowProjectId, conversation, preferredStart) });
++  if (choice.projectId !== projectId || choice.conversation !== conversation) {
++    const adoptedFrom = choice.projectId === projectId ? adoptedDraftOf(windowProjectId, conversation) : null;
++    if (adoptedFrom && choice.conversation === adoptedFrom) {
++      // Draft materialized into its real native session: keep the exact active workbench & tab state!
++      setChoice({ projectId, conversation, name: choice.name, newTab: choice.newTab });
++    } else {
++      const next = conversationStart(windowProjectId, conversation, preferredStart);
++      if (choice.projectId === projectId && choice.name && next.newTab === 'active' && choice.conversation?.startsWith('draft-')) {
++        reportWorkbenchDiag('WORKBENCH_UNEXPECTED_RESET', {
++          previous: choice.name,
++          next: 'new-tab',
++          trigger: 'conversation-changed',
++          projectChanged: false,
++          conversationChanged: true,
++          userInitiated: false,
++        });
++      }
++      setChoice({ projectId, conversation, ...next });
++    }
++  }
+   /* the workbenches are the project's, on one of its timelines too: a timeline is Cut's, not a project with plugins of
+      its own (its folder's own skills read, the project's missed, the one shown fell back to the start: River, 2026-12-08) */
+   const workModes = useWorkModes(windowProjectId);
+@@ -98,31 +153,55 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
+   showingRef.current = { showing, plugins };
+   const windowProject = React.useRef(windowProjectId);
+   windowProject.current = windowProjectId;
+-  const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }) => {
+-    if (rearranging.current) return;
++  const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }): ShowWorkbenchResult => {
++    reportWorkbenchDiag('WORKBENCH_OPEN_REQUEST', { workbench: name });
++    if (rearranging.current) {
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'rearranging' });
++      return 'blocked-rearranging';
++    }
+     /* in an editor's own window, nothing but its workbench; in the main window, one in a window of its own is shown
+        there, in front (its tab is there) */
+-    if (ownWindow()) return;
+-    if (awayNow(windowProject.current).has(name)) { studioHost?.windows?.show(windowProject.current, name); return; }
++    if (ownWindow()) {
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'own-window' });
++      return 'blocked-own-window';
++    }
++    if (awayNow(windowProject.current).has(name)) {
++      studioHost?.windows?.show(windowProject.current, name);
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'delegated-window' });
++      return 'delegated-window';
++    }
+     const now = showingRef.current;
++    const prevName = now.showing ?? 'none';
+     if (now.showing != null && drawnBy(name, now.plugins) !== now.showing) wiringStore.get()?.pause?.();
+     setChoice(previous => ({
+       projectId, conversation, name,
+       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),
+     }));
+     openOn(windowProject.current, name, conversation);
++    reportWorkbenchDiag('WORKBENCH_CHANGED', { previous: prevName, next: name, trigger: 'user-open' });
++    return prevName === name ? 'already-open' : 'opened';
+   }, [projectId, conversation, rearranging]);
+   const openNewWorkbenchTab = () => {
+-    if (rearranging.current) return;
++    if (rearranging.current) {
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: 'new-tab', reason: 'rearranging' });
++      return;
++    }
+     wiringStore.get()?.pause?.();
+     setChoice(previous => ({ ...previous, name: nowShown, newTab: 'active' }));
++    reportWorkbenchDiag('WORKBENCH_CHANGED', { previous: nowShown ?? 'none', next: 'new-tab', trigger: 'user-new-tab' });
+   };
+   const closeNewWorkbenchTab = () => setChoice(previous => ({ ...previous, newTab: null }));
+   const pickNewWorkbench = (name: string) => {
+     /* one in a window of its own: that window in front, the new tab left as it is */
+-    if (!ownWindow() && awayNow(windowProject.current).has(name)) { studioHost?.windows?.show(windowProject.current, name); return; }
+-    showWorkbench(name);
+-    closeNewWorkbenchTab();
++    if (!ownWindow() && awayNow(windowProject.current).has(name)) {
++      studioHost?.windows?.show(windowProject.current, name);
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'delegated-window' });
++      return;
++    }
++    const result = showWorkbench(name);
++    if (result === 'opened' || result === 'already-open') {
++      closeNewWorkbenchTab();
++    }
+   };
+   const specs = arrangementSpecs(plugins);
+   /* the arrangement laid out among the page's panels: the plugin's picked, when it has one of its own; else that of the
+@@ -332,8 +411,14 @@ const HIDDEN = { visibility: 'hidden', opacity: 0, zIndex: 0 } as const;
+ /* a conversation's element kept behind the one in front: laid out where it is (shown again as it was, no frame
+    loading again), not seen */
+ const BEHIND = { display: 'contents', visibility: 'hidden' } as const;
+-/** how many conversations' elements are kept in the page, as a browser keeps its tabs: the ones shown last */
+-const KEEP_CONVERSATIONS = 4;
++/**
++ * Keep at most 1 mounted conversation workbench per project in the DOM.
++ * Keeping multiple simultaneous <cut-workbench> instances for the same project holds duplicate
++ * <video> / media / SSE sockets on the same HTTP/1.1 localhost origin (6-socket browser limit),
++ * which can starve fetch('/__dsh/official-rpc') such as chat:history and freeze the chat panel
++ * on "正在读取原生会话…". Draft-to-session materialization still reuses the same slotId in place.
++ */
++const KEEP_CONVERSATIONS = 1;
+ 
+ /**
+  * The conversations whose elements are in the page: the one in front (unless it has shown none yet) and those shown
+@@ -342,17 +427,40 @@ const KEEP_CONVERSATIONS = 4;
+  * its own: once one is shown, its element goes, and is not kept behind as another conversation's (River, 2026-12-08:
+  * a new project's Cut shown twice, one above the other).
+  */
+-function useKeptConversations(projectId: string, conversation: string | null, shown: boolean): ReadonlyArray<string | null> {
+-  const kept = React.useRef<{ projectId: string; order: ReadonlyArray<string | null>; recent: ReadonlyArray<string | null> }>({ projectId, order: [], recent: [] });
++interface KeptEntry {
++  slotId: string;
++  conversation: string | null;
++}
++
++function useKeptConversations(projectId: string, conversation: string | null, shown: boolean): ReadonlyArray<KeptEntry> {
++  const nextSlot = React.useRef(1);
++  const kept = React.useRef<{ projectId: string; order: ReadonlyArray<KeptEntry>; recent: ReadonlyArray<string | null> }>({ projectId, order: [], recent: [] });
+   return React.useMemo(() => {
+     if (kept.current.projectId !== projectId) kept.current = { projectId, order: [], recent: [] };
+-    if (conversation != null && kept.current.order.includes(null)) {
+-      kept.current = { projectId, order: kept.current.order.filter((c) => c != null), recent: kept.current.recent.filter((c) => c != null) };
++    if (conversation != null && kept.current.order.some((e) => e.conversation == null)) {
++      kept.current = {
++        projectId,
++        order: kept.current.order.filter((e) => e.conversation != null),
++        recent: kept.current.recent.filter((c) => c != null),
++      };
++    }
++    // If this real session adopted an already-mounted draft conversation, upgrade the slot IN PLACE
++    // so React preserves the mounted editor instance (zero unmount, zero duplicate Cut instance).
++    const adoptedFrom = conversation ? adoptedDraftOf(projectId, conversation) : null;
++    if (adoptedFrom && conversation && kept.current.order.some((e) => e.conversation === adoptedFrom)) {
++      const order = kept.current.order.map((e) => (e.conversation === adoptedFrom ? { ...e, conversation } : e));
++      const recent = [...kept.current.recent.filter((c) => c !== adoptedFrom && c !== conversation), conversation];
++      kept.current = { projectId, order, recent };
++      return order;
+     }
+     if (!shown) return kept.current.order;
+     const recent = [...kept.current.recent.filter((c) => c !== conversation), conversation];
+     const gone = new Set(recent.slice(0, Math.max(0, recent.length - KEEP_CONVERSATIONS)));
+-    const order = [...kept.current.order.filter((c) => !gone.has(c)), ...(kept.current.order.includes(conversation) ? [] : [conversation])];
++    const existing = kept.current.order.filter((e) => !gone.has(e.conversation));
++    const hasCurrent = existing.some((e) => e.conversation === conversation);
++    const order = hasCurrent
++      ? existing
++      : [...existing, { slotId: `slot-${nextSlot.current++}`, conversation }];
+     kept.current = { projectId, order, recent: recent.filter((c) => !gone.has(c)) };
+     return order;
+   }, [projectId, conversation, shown]);
+@@ -375,10 +483,28 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
+   const put = React.useRef<{ tag: string; projectId: string; element: HTMLElement } | null>(null);
+   /* a module loaded already (the canvas warmed): its element is put in at once, with nothing said meanwhile */
+   const [state, setState] = React.useState<'loading' | 'shown' | { error: string }>(() => (elementTagNow(url) ? 'shown' : 'loading'));
++  const [stalled, setStalled] = React.useState(false);
++  const [attempt, retryMount] = React.useReducer((n: number) => n + 1, 0);
+   React.useEffect(() => {
+     if (!ready) return undefined;
+     let live = true;
++    const startedAt = Date.now();
++    setStalled(false);
++    reportWorkbenchDiag('EDITOR_MOUNT_START', { workbench: plugin || 'editor' });
++    const slowTimer = window.setTimeout(() => {
++      if (live && !document.hidden) {
++        reportWorkbenchDiag('EDITOR_HEARTBEAT_TIMEOUT', { workbench: plugin || 'editor', phase: 'slow-mount' }, Date.now() - startedAt);
++      }
++    }, 5000);
++    const stallTimer = window.setTimeout(() => {
++      if (live && !document.hidden) {
++        setStalled(true);
++        reportWorkbenchDiag('EDITOR_HEARTBEAT_TIMEOUT', { workbench: plugin || 'editor', phase: 'mount-stalled' }, Date.now() - startedAt);
++      }
++    }, 20000);
+     elementTag(url).then((tag) => {
++      window.clearTimeout(slowTimer);
++      window.clearTimeout(stallTimer);
+       if (!live || !host.current) return;
+       if (put.current?.tag !== tag || put.current.projectId !== projectId) {
+         put.current?.element.remove();
+@@ -388,16 +514,48 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
+         if (conversation) element.setAttribute('conversation', conversation);
+         host.current.append(element);
+         put.current = { tag, projectId, element };
++      } else if (conversation && put.current.element.getAttribute('conversation') !== conversation) {
++        // In-place draft -> session handoff: update conversation attribute without recreating the editor.
++        put.current.element.setAttribute('conversation', conversation);
+       }
++      setStalled(false);
+       setState('shown');
+-    }, (e) => { if (live) setState({ error: e instanceof Error ? e.message : String(e) }); });
+-    return () => { live = false; };
+-  }, [url, projectId, plugin, conversation, ready]);
+-  React.useEffect(() => () => { put.current?.element.remove(); put.current = null; }, []);
++      reportWorkbenchDiag('EDITOR_MOUNT_READY', { workbench: plugin || 'editor' }, Date.now() - startedAt);
++      reportWorkbenchDiag('WORKBENCH_OPEN_READY', { workbench: plugin || 'editor' }, Date.now() - startedAt);
++    }, (e) => {
++      window.clearTimeout(slowTimer);
++      window.clearTimeout(stallTimer);
++      const msg = e instanceof Error ? e.message : String(e);
++      reportWorkbenchDiag('WORKBENCH_OPEN_FAILED', { workbench: plugin || 'editor', reason: msg.slice(0, 80) }, Date.now() - startedAt);
++      if (live) setState({ error: msg });
++    });
++    return () => {
++      live = false;
++      window.clearTimeout(slowTimer);
++      window.clearTimeout(stallTimer);
++    };
++  }, [url, projectId, plugin, conversation, ready, attempt]);
++  React.useEffect(() => () => {
++    if (put.current) {
++      put.current.element.remove();
++      put.current = null;
++      reportWorkbenchDiag('EDITOR_UNMOUNT', { workbench: plugin || 'editor' });
++    }
++  }, [plugin]);
+   return (
+     <>
+-      {behind ? null : state === 'loading' ? loading : typeof state === 'object' ? failed(state.error) : null}
+-      <div ref={host} style={behind ? BEHIND : PLACE} inert={behind || undefined} />
++      {behind ? null : stalled && state === 'loading' ? (
++        <div role="alert" data-no996-editor-recovery className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[var(--bg-panel)] p-6 text-center text-[13px] text-[var(--text)]">
++          <div className="font-medium">剪辑区暂时没有响应</div>
++          <div className="text-[12px] text-[var(--text-muted)]">当前项目仍然保留，可以尝试重新连接编辑器。</div>
++          <div className="flex items-center gap-2">
++            <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[12px]" onClick={() => setStalled(false)}>等待</button>
++            <button type="button" className="rounded-md border border-[var(--border)] bg-[var(--bg-raised)] px-3 py-1.5 text-[12px]" onClick={() => { reportWorkbenchDiag('EDITOR_RECOVERY', { workbench: plugin || 'editor', action: 'retry-mount' }); retryMount(); }}>重新连接</button>
++            <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[12px]" onClick={() => window.dispatchEvent(new CustomEvent('no996:open-diagnostics', { detail: { traceId: '' } }))}>查看诊断</button>
++          </div>
++        </div>
++      ) : state === 'loading' ? loading : typeof state === 'object' ? failed(state.error) : null}
++      <div ref={host} style={behind ? BEHIND : PLACE} inert={behind ? true : undefined} />
+     </>
+   );
+ }
+@@ -433,10 +591,11 @@ export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame
+   React.useLayoutEffect(() => { if (front) conversationInFront.set(conversation); }, [front, conversation]);
+   return (
+     <>
+-      {kept.map((of) => {
++      {kept.map((entry) => {
++        const of = entry.conversation;
+         const behind = unopened || of !== conversation;
+         return (
+-          <React.Fragment key={of ?? ''}>
++          <React.Fragment key={entry.slotId}>
+             {[...held].filter(([, own]) => !own.kept).map(([name, own]) => {
+               /* one put in the page before stays while its plugin is off (hidden under what is shown: the panes know) */
+               const element = own.element ?? placed[name];

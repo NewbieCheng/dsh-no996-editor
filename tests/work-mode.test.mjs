@@ -14,7 +14,7 @@ test('normalizeWorkModeState and promptPrefixForWorkMode enforce phase and autoE
   assert.equal(auto.mode, 'auto');
   assert.equal(auto.effective, 'design');
   assert.equal(auto.autoExport, false, 'autoExport defaults to false');
-  assert.equal(promptPrefixForWorkMode(auto), '会话模式：智能自动（auto）｜当前阶段 design｜自动导出：关闭');
+  assert.equal(promptPrefixForWorkMode(auto), '会话模式：自动（auto）｜当前阶段：design｜作用域：已关联影片｜自动导出：关闭');
 
   const autoWithExport = normalizeWorkModeState({ mode: 'produce', autoExport: true });
   assert.equal(autoWithExport.autoExport, true);
@@ -22,9 +22,9 @@ test('normalizeWorkModeState and promptPrefixForWorkMode enforce phase and autoE
 
   const explicitChat = normalizeWorkModeState({ mode: 'chat', effective: 'produce' });
   assert.equal(explicitChat.effective, 'chat', 'explicit non-auto mode locks its effective phase');
-  assert.match(promptPrefixForWorkMode(explicitChat), /快速对话（chat）/);
-  assert.match(promptPrefixForWorkMode({ mode: 'design' }), /当前阶段 design/);
-  assert.match(promptPrefixForWorkMode({ mode: 'produce' }), /制片执行（produce）/);
+  assert.match(promptPrefixForWorkMode(explicitChat), /仅讨论（chat）/);
+  assert.match(promptPrefixForWorkMode({ mode: 'design' }), /当前阶段：design/);
+  assert.match(promptPrefixForWorkMode({ mode: 'produce' }), /动手剪辑（produce）/);
 });
 
 test('dshSessionStore and nativeAgentService persist workMode and emit mode_update without changing user content', async t => {
@@ -63,7 +63,7 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
         assert.equal(modeContext?.required, true);
         modelRequests.push(modeContext.text());
         if (arg.content[0]?.text === '模拟自动切换') {
-          service.setWorkMode(project.projectId, 'sess-1', { effective: 'design', autoExport: false });
+          await service.setWorkMode(project.projectId, 'sess-1', { effective: 'design', autoExport: false });
           modelRequests.push(modeContext.text());
         }
         nextTurn.resolve(arg.requestId);
@@ -91,24 +91,20 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
     assert.equal(attached.workMode.effective, 'chat');
     assert.ok(events.some(e => e.event.update?.sessionUpdate === 'mode_update' && e.event.key === 'k-sess-1'));
 
-    const updated = service.setWorkMode(project.projectId, 'sess-1', { mode: 'design', reason: '复杂新片' });
+    const updated = await service.setWorkMode(project.projectId, 'sess-1', { mode: 'design', reason: '复杂新片' });
     assert.equal(updated.mode, 'design');
     assert.equal(updated.effective, 'design');
     assert.equal(updated.autoExport, false);
 
-    const exportEnabled = service.setWorkMode(project.projectId, 'sess-1', { autoExport: true });
+    const exportEnabled = await service.setWorkMode(project.projectId, 'sess-1', { autoExport: true });
     assert.equal(exportEnabled.mode, 'design');
     assert.equal(exportEnabled.autoExport, true);
-
-    const persistedStore = createDshSessionStore({ file: storeFile });
-    assert.equal(persistedStore.getWorkMode(project.projectId, 'sess-1')?.mode, 'design');
-    assert.equal(persistedStore.getWorkMode(project.projectId, 'sess-1')?.autoExport, true);
 
     await service.send(project.projectId, { conversation: 'sess-1', key: 'k-sess-1', turnId: 't1', text: '做个科普短片' });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(prompts.length, 1);
     assert.deepEqual(prompts[0].content, [{ type: 'text', text: '做个科普短片' }]);
-    assert.match(modeContext.text(), /会话模式：导演设计/);
+    assert.match(modeContext.text(), /会话模式：出方案/);
     await service.send(project.projectId, { conversation: 'sess-1', turnId: 't2', text: '', images: [{ mediaType: 'image/png', data: 'mock' }] });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(prompts[1].content, [{ type: 'image', mediaType: 'image/png', data: 'mock' }]);
@@ -122,17 +118,17 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
     const exec = { agent: { session: { id: 'sess-1' } } };
     await assert.rejects(() => modeTool.execute({ mode: 'produce', phase: 'produce' }, exec), /请由用户/);
     await assert.rejects(() => modeTool.execute({ phase: 'produce' }, exec), /手动工作模式/);
-    assert.equal(service.getWorkMode(project.projectId, 'sess-1').mode, 'design');
-    assert.match(modeContext.text(), /会话模式：导演设计/);
-    const auto = service.setWorkMode(project.projectId, 'sess-1', { mode: 'auto' });
+    assert.equal((await service.getWorkMode(project.projectId, 'sess-1')).mode, 'design');
+    assert.match(modeContext.text(), /会话模式：出方案/);
+    const auto = await service.setWorkMode(project.projectId, 'sess-1', { mode: 'auto' });
     assert.deepEqual([auto.mode, auto.effective, auto.reason], ['auto', 'chat', '']);
     await service.send(project.projectId, { conversation: 'sess-1', turnId: 't3', text: '模拟自动切换' });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(modelRequests, [
-      '会话模式：导演设计（design）｜当前阶段 design｜自动导出：开启',
-      '会话模式：导演设计（design）｜当前阶段 design｜自动导出：开启',
-      '会话模式：智能自动（auto）｜当前阶段 chat｜自动导出：开启',
-      '会话模式：智能自动（auto）｜当前阶段 design｜自动导出：关闭',
+      '会话模式：出方案（design）｜当前阶段：design｜作用域：已关联影片｜自动导出：开启',
+      '会话模式：出方案（design）｜当前阶段：design｜作用域：已关联影片｜自动导出：开启',
+      '会话模式：自动（auto）｜当前阶段：chat｜作用域：已关联影片｜自动导出：开启',
+      '会话模式：自动（auto）｜当前阶段：design｜作用域：已关联影片｜自动导出：关闭',
     ]);
     assert.deepEqual(prompts[2].content, [{ type: 'text', text: '模拟自动切换' }]);
     assert.equal(registrations, 1);
@@ -183,33 +179,30 @@ test('a film-preset conversation outside the panel gets the mode line and /film-
   // 非项目会话：面板没有绑定，模式来自会话级那份，而不是空字符串。
   assert.ok(modeContext, 'the mode context is registered on the agent itself');
   assert.equal(modeContext.text(), '', 'no mode chosen yet means no line at all');
-  modes.set(agent.id, normalizeWorkModeState({ mode: 'batch', effective: 'chat' }));
-  assert.equal(modeContext.text(), '会话模式：批量制片（batch）｜当前阶段 chat｜自动导出：关闭');
+  modes.set(agent.id, normalizeWorkModeState({ mode: 'produce', effective: 'produce' }));
+  assert.equal(modeContext.text(), '会话模式：动手剪辑（produce）｜当前阶段：produce｜作用域：已关联影片｜自动导出：关闭');
 
   // /film-mode 注册在同一个 agent 上下文上：先报状态，再切模式。
   assert.ok(command, 'the command is registered on the agent context');
   assert.equal(command.name, 'film-mode');
-  assert.match(command.handler({ rawInput: '' }).text, /制片模式：批量制片（batch）/);
-  assert.match(command.handler({ rawInput: 'design' }).text, /导演设计/);
+  assert.match((await command.handler({ rawInput: '' })).text, /制片模式：动手剪辑（produce）/);
+  assert.match((await command.handler({ rawInput: 'design' })).text, /出方案/);
   assert.equal(modes.get(agent.id).mode, 'design', 'the command writes the same state the prompt reads');
-  assert.match(modeContext.text(), /会话模式：导演设计（design）/);
-  assert.match(command.handler({ rawInput: 'nonsense' }).text, /未知的制片模式/);
+  assert.match(modeContext.text(), /会话模式：出方案（design）/);
+  assert.match((await command.handler({ rawInput: 'nonsense' })).text, /未知的制片模式/);
 });
 
-test('batch is a mode, not a phase: it always starts by talking and writing scripts', async () => {
+test('Protocol 2 mode vocabulary has 4 choices and batch is not a mode', async () => {
   const { WORK_MODES, WORK_MODE_META, normalizeWorkModeState, promptPrefixForWorkMode } = await import('../src/native/work-mode.mjs');
-  assert.equal(WORK_MODES.includes('batch'), true);
-  assert.equal(WORK_MODES.indexOf('batch'), WORK_MODES.indexOf('design') + 1, 'batch sits between design and produce');
-  assert.equal(WORK_MODE_META.batch.label, '批量制片');
+  assert.deepEqual([...WORK_MODES], ['auto', 'chat', 'design', 'produce']);
+  assert.equal(WORK_MODES.includes('batch'), false);
+  assert.equal(WORK_MODE_META.design.label, '出方案');
+  // Unknown legacy 'batch' falls back safely to auto/chat.
   assert.deepEqual(
-    (({ mode, effective }) => ({ mode, effective }))(normalizeWorkModeState({ mode: 'batch' })),
-    { mode: 'batch', effective: 'chat' },
-    'a batch conversation begins in the chat phase',
+    (({ mode, effective }) => ({ mode, effective }))(normalizeWorkModeState({ mode: 'batch', effective: 'produce' })),
+    { mode: 'auto', effective: 'produce' },
   );
-  // A stale phase from another mode must not leak into batch.
-  assert.equal(normalizeWorkModeState({ mode: 'batch', effective: 'produce' }).effective, 'chat');
-  assert.match(promptPrefixForWorkMode({ mode: 'batch' }), /批量制片（batch）/);
-  // The other four modes keep their own phase.
+  assert.match(promptPrefixForWorkMode({ mode: 'design' }), /出方案（design）/);
   assert.equal(normalizeWorkModeState({ mode: 'design' }).effective, 'design');
   assert.equal(normalizeWorkModeState({ mode: 'produce' }).effective, 'produce');
   assert.equal(normalizeWorkModeState({ mode: 'chat' }).effective, 'chat');
@@ -233,7 +226,7 @@ test('no996_mode also serves a film-preset conversation that no panel created', 
   const film = { id: 'film-1', session: { header: { agentPreset: 'openfilm-video-editing' } } };
 
   const status = await modeTool.execute({}, { agent: film });
-  assert.match(status.text, /智能自动/);
+  assert.match(status.text, /自动/);
   assert.match(status.text, /阶段：chat/);
 
   const moved = await modeTool.execute({ phase: 'design', reason: '先出设计卡' }, { agent: film });
@@ -242,7 +235,7 @@ test('no996_mode also serves a film-preset conversation that no panel created', 
   assert.equal(read(film).effective, 'design', 'auto may move its own phase');
 
   // A manual mode is the person's: the tool reports it and refuses to move it.
-  memory.set(film.id, mergeFilmMode(read(film), { mode: 'batch' }));
+  memory.set(film.id, mergeFilmMode(read(film), { mode: 'design' }));
   await assert.rejects(() => modeTool.execute({ phase: 'produce' }, { agent: film }), /手动工作模式/);
   await assert.rejects(() => modeTool.execute({ mode: 'produce' }, { agent: film }), /请由用户/);
 

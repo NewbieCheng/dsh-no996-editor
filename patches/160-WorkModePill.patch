@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..827395f
+index 0000000..07f7739
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,364 @@
 +'use client';
 +
 +import React from 'react';
@@ -21,7 +21,6 @@ index 0000000..827395f
 +  { id: 'auto', icon: Sparkles },
 +  { id: 'chat', icon: MessageSquare },
 +  { id: 'design', icon: Compass },
-+  { id: 'batch', icon: Clapperboard },
 +  { id: 'produce', icon: Clapperboard },
 +];
 +
@@ -52,12 +51,8 @@ index 0000000..827395f
 +    ? (effective === 'design' ? Compass : effective === 'produce' ? Clapperboard : Sparkles)
 +    : (MODES.find((m) => m.id === activeMode)?.icon ?? Sparkles);
 +
-+  const baseShort = activeMode === 'auto' && effective !== 'chat'
-+    ? `${t('workMode.shortAuto')}·${t(effective === 'design' ? 'workMode.shortDesign' : 'workMode.shortProduce')}`
-+    : t(`workMode.short_${activeMode}` as Parameters<typeof t>[0]);
-+  const shortText = autoExport && activeMode !== 'chat'
-+    ? `${baseShort}·${t('workMode.shortExport')}`
-+    : baseShort;
++  // Fixed short label on the trigger button so mode/phase/autoExport changes never shift layout.
++  const shortText = t(`workMode.short_${activeMode}` as Parameters<typeof t>[0]);
 +
 +  const accentClass = activeMode === 'design' || (activeMode === 'auto' && effective === 'design')
 +    ? 'text-[#f0b44b]'
@@ -94,7 +89,7 @@ index 0000000..827395f
 +            data-chat-work-mode={activeMode}
 +            data-chat-work-phase={effective}
 +            data-chat-auto-export={autoExport ? 'true' : 'false'}
-+            className="group inline-flex h-8 max-w-[152px] items-center gap-1 rounded-full px-2 text-[12px] font-medium transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
++            className="group inline-flex h-8 w-[6.5em] shrink-0 items-center justify-center gap-1 rounded-full px-2 text-[12px] font-medium transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
 +          >
 +            <Icon size={12.5} strokeWidth={1.9} className={`shrink-0 transition ${accentClass}`} />
 +            <span className="truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]">
@@ -121,6 +116,8 @@ index 0000000..827395f
 +            <button
 +              key={id}
 +              type="button"
++              role="menuitemradio"
++              aria-checked={selected}
 +              onMouseDown={keepFocus}
 +              disabled={!bound || saving}
 +              onClick={() => pick(id)}
@@ -130,12 +127,12 @@ index 0000000..827395f
 +              <div className="min-w-0 flex-1">
 +                <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text)]">
 +                  <span className="truncate">{t(`workMode.label_${id}` as Parameters<typeof t>[0])}</span>
-+                  {selected && id === 'auto' && effective !== 'chat' ? (
-+                    <span className="rounded bg-[var(--bg-hover)] px-1 py-0.5 text-[10px] font-normal text-[var(--text-muted)]">
-+                      {t(effective === 'design' ? 'workMode.shortDesign' : 'workMode.shortProduce')}
-+                    </span>
-+                  ) : null}
 +                </div>
++                {selected && id === 'auto' ? (
++                  <div className="mt-0.5 text-[11px] font-medium text-[var(--text-muted)]" data-work-mode-effective={effective}>
++                    {`当前阶段：${t(`workMode.label_${effective}` as Parameters<typeof t>[0])}`}
++                  </div>
++                ) : null}
 +                <div className="mt-0.5 text-[11px] leading-snug text-[var(--text-faint)]">
 +                  {t(`workMode.desc_${id}` as Parameters<typeof t>[0])}
 +                </div>
@@ -245,20 +242,37 @@ index 0000000..827395f
 +    let timer: ReturnType<typeof setTimeout> | undefined;
 +    setBatches([]);
 +    if (!projectId) return;
++    const hasActiveWork = (list: BatchView[]) =>
++      list.some((b) => b.works.some((w) => w.state !== 'delivered'));
 +    const tick = async () => {
 +      try {
 +        if (document.visibilityState !== 'hidden') {
 +          const value = await callBatch({ action: 'list', projectId, ...(conversation ? { conversation } : {}) }, request.signal);
-+          if (!request.signal.aborted) setBatches(Array.isArray(value?.batches) ? value.batches : []);
++          if (!request.signal.aborted) {
++            const next = Array.isArray(value?.batches) ? value.batches : [];
++            setBatches(next);
++            setError('');
++            if (hasActiveWork(next) || open) {
++              timer = setTimeout(tick, 10000);
++            }
++          }
 +        }
-+        if (!request.signal.aborted) timer = setTimeout(tick, 10000);
 +      } catch {
 +        if (!request.signal.aborted) setError('读不到制片进度');
 +      }
 +    };
++    const onFocus = () => {
++      if (timer) { clearTimeout(timer); timer = undefined; }
++      void tick();
++    };
 +    void tick();
-+    return () => { request.abort(); if (timer) clearTimeout(timer); };
-+  }, [projectId, conversation]);
++    window.addEventListener('focus', onFocus);
++    return () => {
++      request.abort();
++      if (timer) clearTimeout(timer);
++      window.removeEventListener('focus', onFocus);
++    };
++  }, [projectId, conversation, open]);
 +
 +  /* 只属于这一条对话所在的影片：切到别的影片时，这条胶囊不该跟着出现，
 +     否则会让人以为"新开的这个也在批量制片"。 */

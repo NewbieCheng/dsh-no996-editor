@@ -15,13 +15,13 @@ export function createExportPolicy({ activeTurn, getWorkMode, verifyAutomatic, c
     const stillCurrent = () => !exec.signal?.aborted && activeTurn?.(exec.agent)?.token === turn.token;
     if (!stillCurrent()) return { reason: '剪辑回合已经结束，未启动导出。' };
     if (ask.kind !== 'stills') {
-      const mayAutoExport = () => {
+      const mayAutoExport = async () => {
         try {
-          const mode = getWorkMode?.(project.projectId, turn.conversation);
-          return mode?.autoExport === true && mode.effective === 'produce';
+          const mode = await Promise.resolve(getWorkMode?.(project.projectId, turn.conversation));
+          return mode?.autoExport === true && (mode.effective === 'produce' || mode.phase === 'produce');
         } catch { return false; }
       };
-      if (!(mayAutoExport() && await verifyAutomatic?.(project, ask) === true && mayAutoExport())) {
+      if (!(await mayAutoExport() && await verifyAutomatic?.(project, ask) === true && await mayAutoExport())) {
         if (!stillCurrent()) return { reason: '剪辑回合已经结束，未启动导出。' };
         const result = await confirm?.({ turn, ask, callId: exec.callId, signal: exec.signal });
         if (result !== 'allowed-once') return { reason: '未获得本轮导出确认，未启动导出。可先交付预览，或在剪辑台手动导出。' };

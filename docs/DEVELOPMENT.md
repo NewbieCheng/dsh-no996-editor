@@ -1,211 +1,39 @@
 <!-- doc
 id: development
-reader: 新开发者、智能体
-fact-source: package.json、cordis.patch.yml、src/*.mjs、scripts/*
+reader: 插件开发者
+fact-source: package.json、cordis.patch.yml、src/studio、src/native、scripts
 checked: 0.30.1
-rot-if: 启动时序、请求路径、模块职责或构建方式变化
+rot-if: 构建入口、会话协议、权限或发布方式变化
 -->
+# 开发与排障
 
-# 不加班剪辑开发指南
+从[仓库规则](../AGENTS.md)选改动入口。首次安装依赖用 `npm ci`，之后按改动运行测试，例如 `node --test tests/native-session-v2.test.mjs`。生成的[模块](reference/modules.md)、[路由](reference/api-routes.md)、[环境变量](reference/env-vars.md)和[模板组件](reference/kit.md)索引只用于查询，不手改。
 
-## 1. 从改动定位构建入口
+## 请求路径
 
-```mermaid
-flowchart TD
-    A{改动位置} -->|DSH 客户端| B[npm run build]
-    A -->|Studio 或公告| C[固定工作树构建壳]
-    C --> D[生成快照和补丁并重放]
-    A -->|原生会话| E[Host 与模拟控制器测试]
-    B --> F[核对安装包]
-    D --> F
-    E --> F
-```
+1. [插件入口](../index.js)注册工具和 Host 控制器。[DSH 面板](../src/studio/studio-entry.js)通过 `POST /api/no996-openfilm/bootstrap` 打开本机 Studio。嵌入模式由 DSH 导航，沉浸模式由 Studio 导航；切页不另建会话。
+2. [聊天桥](../src/official/official-facade.mjs)将请求交给 [Host](../src/studio/studio-controller.mjs)。[会话网关](../src/native/session/gateway.mjs)按项目、真实目录和精确绑定验证归属。Studio 管项目，DSH 管历史、模型和运行状态，工作区服务管归档与置顶。插件不复制聊天，不注册普通工作区。
+3. [原生驱动](../src/native/dsh-native-agent-service.mjs)仅在首次发送时用 `cwd` 和剪辑预设创建会话。事件经 SSE 回传，按会话和请求关联。受理、思考结束、工具返回都不是回合完成；以原生 `turn/end` 等权威终态为准。恢复见[存储说明](reference/storage.md#找回剪辑对话)。
 
-面板挂在 `shell.overlay`，切页不重载 iframe。浏览器经过回环代理，内核密钥不离开 Host。身份和导航见[架构图](ARCHITECTURE.md)。
+## 预设与工具
 
-公告来自固定工作树的 `packages/openfilm/studio/ui/src/lib/whats-new.ts`。将[更新记录](../CHANGELOG.md)首节写成 `## 版本 — YYYY-MM-DD`，条目使用 `- `，顺序与公告一致。壳快照构建检查包版本、公告源和真正编译出的 JS，发现串版应重新构建，不直接改压缩文件。
+- [预设](../cordis.patch.yml)以 `.git`、`.film`、`film.html` 识别指令根，`includeDefaultRoots: false`，不继承全局技能。已有项目指令不覆盖。模板和素材是数据，不是系统指令。制作前了解素材，必要时转写和分镜；问答、小改不强制走生产流程。
+- 手动模式优先，Auto 通过 `no996_mode` 更新实际阶段。切换只影响后续提示装配，不改历史。模型和档位以实际应用结果为准。预设技能、OpenFilm 已启用技能和创作库分别识别，发送时 Host 复核项目、来源、版本和启用状态。
+- [工具可见性](../src/studio/tool-exposure.mjs)不代替派发授权。[导出策略](../src/tools/export-policy.mjs)检查阶段、交付条件和自动导出设置或本轮明确确认；不得重复排队。
 
-## 2. 启动时序
+## 安全模型
 
-1. Host 启动，Loader 应用 `cordis.patch.yml`：插入插件行与 `openfilm-video-editing` 预设行。
-2. `index.js` 的 `apply` 注册工具与控制器。控制器立刻做非懒的事：校验 DSH Web 源是 `127.0.0.1`、写预设激活报告（有界重试）、启模板控制台、订阅归档集合。
-3. 点开面板 → `POST /api/no996-openfilm/bootstrap` → 首次装配：懒加载 `openfilm/studio`、校验版本、`startStudio({port:0})`、为浏览器 Origin 建代理，返回 `{editorOrigin, mode, webOrigin}`。
-4. 面板校验地址（`http:`、同源 host、无 user/pass/path/query/hash）后设 iframe `src`。
-5. iframe 通过 `postMessage` 上报 `boot` / `project`（项目 ID 存 `localStorage`）。
-6. 20 秒没收到 `boot` → 面板显示诊断块，让用户整段贴回。
+只监听回环。Host 校验调用来源、字段与体积；代理校验 Host、Origin、cookie 和 WebSocket 消息。项目操作须对照 Studio 实时列表，破坏性操作另核实真实路径、影片标记和用户确认。影片 HTML/JS 不在 DSH 源中执行。模板包限制路径和大小、校验摘要，不执行外来脚本。日志和截图去除凭据与用户路径。见[安全说明](../SECURITY.md)。
 
-`NO996_OPENFILM_DEV_SHELL=1` 时，编辑器目录换成 `.dev/shell`（`shell:dev` 的产物），跳过 manifest 校验；仅开发用，不要发布。
+## 调试与验收
 
----
-
-## 3. 请求路径
-
-| 场景 | 路径 | 校验点 |
-|---|---|---|
-| 打开面板 | `POST /api/no996-openfilm/bootstrap` | DSH 浏览器 peer + 同源 surface |
-| 诊断 | `POST /api/no996-openfilm/diagnose {projectId?}` | 只读；带项目时回每轮帧计数与归属 |
-| 取图 | `GET /api/no996-openfilm/attachment?id=<64hex>` | 浏览器 peer + 只读附件库 |
-| 归档 | `POST /api/no996-openfilm/archive` | 浏览器 peer + 本机 Host/Origin + 1 KiB |
-| 模板 | `/api/no996-openfilm/templates`、RPC `template:*` | 白名单 ID、独占创建、拒符号链接 |
-| 对话 | `POST /__dsh/official-rpc {channel:'agent:prompt'}` | 项目 ID 每次经 Studio 实时列表校验 |
-| 取消 | 同上 `agent:cancel` | 同上 |
-| 流式 | `GET /__dsh/official-events?projectId=…` | 项目作用域、每连接一次订阅 |
-| 聊天历史 | RPC `chat:load` / `chat:save-*` / `chat:archive*` | 归档项目只读 |
-| 上传 | `PUT /__dsh/official-upload?projectId&name` | 交给 Studio 自己的 `assets/upload` |
-| 页面日志 | `POST /api/no996-openfilm/client-log` | 枚举值，≤512 字节 |
-
-**失败语义**：只回固定错误码（`DSH_ORIGIN_REJECTED` / `DSH_BROWSER_REQUIRED` / `OFFICIAL_*` / `PROJECT_CONVERSATION_*`），不回原始异常；可选通道失败降级为 `null` 并记日志，不弹红条。
-
----
-
-## 4. 模块职责
-
-### Host 编排
-
-| 文件 | 职责 | 风险 |
-|---|---|---|
-| `index.js` | `inject` 声明与 `apply` | 加依赖会改变加载时序 |
-| `src/studio/studio-controller.mjs` | 路由、生命周期、代理工厂、RPC、系统提示、模板桥 | 高：信任判断汇集于此 |
-| `src/studio/studio-runtime.mjs` | 懒加载并校验上游版本，`startStudio` | 中：版本 pin 与上游契约耦合 |
-| `src/studio/studio-proxy.mjs` | 回环反向代理、WS、`/__dsh/*` 桥、HTML 注入 | 很高：放松一条就是安全回归 |
-| `src/official/official-shell.mjs` | 校验 manifest（版本、commit、逐文件 sha256） | 高：改 ui 必须重生成 manifest |
-| `src/studio/template-recipe-rpc.mjs` / `src/official/local-template-store.mjs` | 本地配方预览、保存、导入导出、市场校验与配方建片 | 高：只接受项目内直接资源，不执行导入 HTML/JS |
-| `src/studio/brand-rpc.mjs` / `src/host/brand-memory.mjs` | 用户品牌设置、影片快照与 Logo 原生片段 | 高：profile 与项目边界不能混 |
-| `src/project/workspace-archive.mjs` / `archive-bridge.mjs` | 归档集合的唯一 Host 视图 + 浏览器路由 | 高：浏览器可触达的写路径 |
-
-`src/` 按故障域分目录，见 `AGENTS.md` §3。
-
-### 对话桥（原生 DSH 会话）
-
-`src/native/dsh-native-agent-service.mjs` 在 Host 内驱动 `ctx.sessionController`；`src/native/dsh-session-store.mjs` 保存项目和对话到会话的映射。`src/official/official-chat-rpc.mjs` 将页面请求交给服务，事件经 SSE 返回页面；影片预设及指令边界见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
-
-历史与实时事件按会话及请求关联；回执只代表已受理，不等于完成。查看[会话恢复](native-session-v2.md)和[诊断入口](playbooks/incident.md)。
-
-### 影片工具
-
-影片工具只对项目会话可见；注册和实际工具列表以 `src/tools/` 与运行时为准，避免在多处手抄数量。常用工具包括 `no996_film`、`no996_frame`、`no996_clip`、`no996_storyboard`、`no996_transcribe`、`no996_brand` 和 `no996_guide`。
-
-`no996_cli` 只留只读动词：`doctor`（这台机器有什么）、`version`（固定的 OpenFilm 版本）、`skills` / `skill <owner/name>`（这部片可用的技能）。`look` / `render` 会启动 Studio，而内核在没有 `.film/opened` 时会在人的浏览器里开剪辑窗口。看画面用 `no996_frame`。
-
-`no996_library` 的素材检索分两路（OpenFilm 0.4.0 起）：音乐 / 音效 / 贴纸仍走 Studio 的 `/api/get/library`；转场、特效、滤镜、文字由 Host 用固定版库自己的索引在进程内搜（[`src/tools/library-search.mjs`](../src/tools/library-search.mjs)），取用一律走 Studio 的 `saved/take`。这两类都是 CC0 免费素材，不经过任何计费服务。
-
-### 客户端
-
-`src/studio/studio-entry.js`（Slot 注册）、`studio-panel.mjs`（iframe、超时诊断、bootstrap 重试）、`panel-keepalive.mjs`（占位矩形）。`client.js` 是 `npm run build` 的产物，**不要手改**。
-
-### 界面注入与主题
-
-| 文件 | 职责 |
+| 现象 | 先查什么 |
 |---|---|
-| `src/ui/shell-extras.mjs` | 读 `assets/shell-ui.js`（mtime 缓存）；登录门已进 shell 包 |
-| `assets/shell-ui.js` | 官方壳的 DOM 叠加：模板、环境检查、账号条、故障卡 |
-| `assets/shell-login.js` | 登录门参考实现（真机门是 `LoginGate.tsx`） |
-| `src/ui/theme.mjs` | 按 surface 读 `assets/theme/*.css` 并生成 `<style>` |
-| `brand/brand.json` + `src/ui/brand.mjs` | 产品名、颜色、链接、上游归属 |
+| 修改未生效 | 核对实际 profile、加载路径和包版本。客户端重建后重载刷新；Host 有模块缓存时先保存工作，再按提示完整重启。开发链接不能证明正式包可用。 |
+| 白屏或模块加载失败 | 查页面 Origin、bootstrap 状态码、iframe 启动事件与控制台首个错误。核对固定版源码、壳清单、模块代理和 CORS，不能只测端口。 |
+| 对话丢失、断线 | 查本次运行的 `native-session`、`native-prompt-start`、`native-prompt-failed` 和请求 ID。目录失效时停止续聊，不猜最近会话，不手改索引。 |
+| 本地转写失败 | 检查 FFmpeg、音轨、原生引擎和模型缓存。首次下载与离线不可用要区分，按 `no996_transcribe` 状态排查。 |
 
-### 上游补丁
+产品只提供不加班入口。内核不另开浏览器；在固定源码移除上游推广，不删本地媒体能力、署名或许可证。品牌改 `brand/brand.json` 后跑 `npm run brand:check`。公告先改[本版记录](../CHANGELOG.md)，同步固定版 `lib/whats-new.ts` 的插件版本、日期和条目，再[重建壳](playbooks/upstream-bump.md)并核对最终 JS。
 
-`patches/series.json` + 每文件一个 `.patch`；`patch.diff` 是合并视图（生成物）。补丁放在 `vendor/official-shell` 之外，重新生成快照不会删掉它们。`scripts/build-official-shell.mjs` 打包快照，`scripts/upstream.mjs` 负责对账/重放。流程见 `playbooks/upstream-bump.md`。
-
----
-
-## 5. 数据与存储
-
-存什么、存在哪、哪些是真相哪些只是提示，见 [`reference/storage.md`](reference/storage.md)。
-
-**永不删除**：用户 Session（只归档）、上游 `.film/`、项目文件（删除走回收站并由用户确认）。
-
-## 6. 安全模型
-
-三个信任假设、必须成立的校验、新增路由的模板，见 [`reference/safety.md`](reference/safety.md)。
-
-一句话：这是本机回环集成，不是 OS 沙箱；注入层不承载权限、凭据、业务写操作。
-
-## 7. 构建、安装、发版
-
-```sh
-npm ci
-npm run check:quick # 开发中：变更文件语法、文本规则、可识别的相关测试；仍可能漏检
-npm run check       # 提交前：全量 lint + test + docs/brand/templates/patches
-npm run packages:build # 两个创作包的 ESM/浏览器产物
-npm run templates:build # 从模板源重建横竖屏静态页
-npm run build       # src/studio/studio-entry.js → client.js
-npm run shell:bake  # 发版前把主题烘焙进 vendor/official-shell/ui
-```
-
-安装 / 更新 / 发版（版本、CHANGELOG、STATE、打包、回滚）见 [`playbooks/publish.md`](playbooks/publish.md)。
-
----
-
-## 8. 改完怎么让它生效
-
-| 改动 | 构建 | 生效 | 代价 |
-|---|---|---|---|
-| `brand/brand.json`、`assets/theme/*.css` | 否 | 保存 + 刷新 | iframe 重载，未保存编辑丢失 |
-| `assets/shell-ui.js` / `login-city.js` / `shell-login.js` | 否 | 保存 + 刷新（读盘 + mtime） | 同上；改注入清单要重载 Host |
-| `src/studio/studio-entry.js` / `studio-panel.mjs` / `panel-keepalive.mjs` | **是** | 刷新 | 同上 |
-| Host 源码 `index.js`、`src/**/*.mjs` | 否 | 重载插件 + 刷新；如要求整应用重启则按提示重启 | 活动中的工作台可能中断 |
-| `vendor/templates/**` | 否 | 下一次请求即生效 | 无 |
-| `vendor/official-shell/ui/**` | 是（上游） | 部署产物后重启 Studio | 清单不匹配 → `OFFICIAL_SHELL_UNAVAILABLE` |
-| `cordis.patch.yml` | 否 | 重新 `dsh plugin add`（registry）或重启 Host | 已有会话不迁移 |
-| 预设和 persona 配置（`cordis.patch.yml`） | 否 | 重载配置或重启 Host 后，新建会话验证 | 现有会话不自动迁移 |
-| `skills/**` | 否 | 重载插件或重启 Host 后新建影片会话验证 | 影片预设从本包注册技能；已有会话不自动迁移 |
-| `vendor/templates/<id>/prompt.md` | 否 | 下一次 `openfilm_library take=<id>` 即生效 | 无 |
-| `src/native/instruction-inventory.mjs`（/diagnose 的注入清单） | 否 | 重载插件 + 刷新 | 无 |
-
-本机 `desktop` profile 可用 `link:` 指向开发工作区；先核对 profile 的依赖来源，再确认固定版壳可解析。改聊天 TSX 时，按[上游构建手册](playbooks/upstream-bump.md)重建壳、生成补丁并在干净检出重放。保存工作后完整重启 DSH，用临时项目在原桌面 GUI 验收；本地链接不是正式发布渠道。
-
-Host 模块重载可能受模块缓存影响；修改后应核验实际运行版本。如果重载未应用变更，保存工作并按管理器提示完整重启 DSH，再验证原页面。现有 `npm run dev` 不应被视为递归监听整个 `src/` 的保证。
-
-**零基础实时开发流程（Vite HMR + 热样式）见 [`playbooks/dev-live-guide.md`](playbooks/dev-live-guide.md)。**
-下次直接：`npm run dev:up`（起 Vite + 重启 DSH）；**只重启 DSH**用 `npm run dev:dsh`。口诀与表见 [开发模式：启动 / 重启 DSH](playbooks/dev-live-guide.md)。开放 `http://127.0.0.1:47821/`。React/TSX 走 Vite Fast Refresh，主题 CSS 原地热替换；`src/dev/` 与调试工具在 `scripts/pack-tgz.mjs` 打包时物理排除，不进发布包。
-
-管理器返回 `restart-required` 时：如实报告，并按 `nextStep` 完整重启 DSH；日志里的新 `host-start` 只证明 Host 重建，不证明 GUI 已应用。
-
----
-
-## 9. 排查：先看证据
-
-| 手段 | 内容 |
-|---|---|
-| OpenFilm 内置「错误与诊断日志中心」 | 顶栏小虫子按钮 / 底部红条「查看诊断日志」 / 设置 → 开发者；支持按层/错误码/TraceID 筛选、复制、问 Agent、导出、调整保留天数 |
-| `$DSH_HOME\no996-openfilm\logs\diagnostics-YYYY-MM-DD.jsonl` | 全链路结构化诊断日志（UI / RPC / SSE / Host / NativeAgent / Studio），默认保留 14 天、上限 50 MiB 自动清理 |
-| `POST /api/no996-openfilm/diagnose {projectId}` | `mode / studio / preset / proxy / permission / turns / grouping / log / bridge` |
-| `%TEMP%\no996-editor\plugin.log` | JSON Lines，512 KB 轮转；密钥与路径自动脱敏 |
-| `%TEMP%\no996-editor-frames.jsonl` | 原始帧（每轮覆盖） |
-| `%TEMP%\no996-editor-host.json` | `{version,pid,startedAt}`；重载后必须更新 |
-| `%TEMP%\no996-editor-preset.json` | 预设 `registered/ok/detail/raw` |
-| 面板静默诊断 | 20 秒无 `boot` 自动显示并上报外层诊断，可整段贴回 |
-
-`turns[].verdict` 是"面板为什么是空的"的判词：`no-frames-received` / `nothing-emitted` / `some-frames-dropped` / `emitted`。`grouping` 说明会话是否在项目文件夹下。
-
-**不要靠猜分片形状**：`official-agent-events.mjs` 的 bug 必须用真实 `type` 名反推。
-
----
-
-## 10. 测试
-
-- `npm test`（等价 `node --test tests/*.test.mjs`）；只用 mock 与 `mkdtemp`，`OPENFILM_HOME` 指临时目录，不调真实模型。
-- 新增导入格式时，把适配器放在 [Motion 导入目录](../src/film/motion-import/)，保持 [RPC](../src/studio/template-recipe-rpc.mjs) 只负责接收、授权边界和入库。在 [导入单测](../tests/motion-import.test.mjs) 覆盖识别、转换及拒绝，在 [RPC 测试](../tests/template-recipe-rpc.test.mjs) 验证入库和建片；可复用合成样本放 [Motion 夹具](../tests/fixtures/motion/)，不要提交真实个人下载包或凭据。
-- 若有发布方认可的解锁导出，在 Host 组装 RPC 时注入 `authorizeMotionGit(bytes, { signal })`：验证收件人、原包与导出资格，成功只返回内容包 ZIP 字节，拒绝返回 `null`，并遵守取消信号。插件不接受页面传入的密钥、解锁地址或包内执行命令。
-- 覆盖重点：事件翻译与顺序、思考与工具行、错误分类、模板复制/限额/链接拒绝、草稿原子性与冲突、会话归属、`.film/opened`、CLI 动词收窄、诊断判词。
-- 上游界面断言在 `tests/kernel-shell-match.test.mjs`：检查补丁里必须出现的标记（`data-thought`、`data-tool-name`、`kind:'image'`、`InlinePicture`），改界面时补丁要一起更新。
-- 新增行为必须带测试；本仓历史 bug 大多是"逻辑没问题但顺序/形状假设错"。
-- CI（`.github/workflows/ci.yml`）跑 `windows-latest`：`npm ci` → `npm run check` → 无构建产物 → 工作区干净。**只在 Windows 跑是有意的**（支持面就是 Windows 桌面集成，见 workflow 顶部注释）；加系统进矩阵要同时做真机验收。
-- 行尾统一 LF（`.gitattributes`）：Windows runner 默认 `core.autocrlf=true`，不锁行尾时逐字节比较与钉死哈希会在 runner 上假红。
-
----
-
-## 11. 升级上游
-
-见 [`playbooks/upstream-bump.md`](playbooks/upstream-bump.md)。一句话：`package.json` tarball、`manifest.version/commit`、`official-shell.mjs` 的 `OFFICIAL_COMMIT` 三处一起动；补丁按文件重放，冲突按文件报告；运行时不要装 `latest`。
-
----
-
-## 12. 已知边界（不是 bug）
-
-- DSH 的 Web GUI 无法嵌入面板（跨源、无会话深链、无 embed 参数、`app.asar` 不可改）。所以"搬 DSH 的对话框"不存在，我们只搬表达。
-- `window.openfilmNative` 是唯一消不掉的注入（网页没有原生桥）。
-- 底部状态条（缓存命中 / 步数 / tokens）**故意不做**。
-- 审批走 DSH 自己的界面；插件不会静默放行。
-- 上游快照不是字节级一致：有本地改动的文件全部记录在 `patches/series.json`，打包器拒绝计划外改动。
+桌面验收使用临时项目：打开两条对话、切换导航、刷新和断线，检查历史隔离；取消恢复预览后再确认并重复扫描，检查无重复且归档不变。结果记入[状态页](STATE.md)。安装与回滚见[发布手册](playbooks/publish.md)。

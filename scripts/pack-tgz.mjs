@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
@@ -275,6 +275,15 @@ if (existsSync(stagedVisionAssetsPath)) {
     "  if (process.env.NO996_NO_AUTO_VISION_DOWNLOAD === '1') { const err = new Error('Vision model not installed locally: ' + name); err.code = 'VISION_MODEL_NOT_INSTALLED'; throw err; }\n" + loadingAnchor
   )
   writeFileSync(stagedVisionAssetsPath, src, 'utf8')
+}
+
+// Validate the staged files with the production loader before replacing any tarball.
+try {
+  const shell = await import(pathToFileURL(join(pkgDir, 'src/official/official-shell.mjs')).href)
+  await shell.resolveOfficialShell()
+} catch (cause) {
+  rmSync(stagingRoot, { recursive: true, force: true })
+  throw new Error('pack: staged shell failed startup validation; regenerate the pinned snapshot before shell:bake', { cause })
 }
 
 mkdirSync(outDir, { recursive: true })

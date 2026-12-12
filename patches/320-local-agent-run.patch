@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index 510ddb8..37162e2 100644
+index 510ddb8..6a88404 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -50,7 +50,7 @@ import {
@@ -11,7 +11,7 @@ index 510ddb8..37162e2 100644
  }
  
  export function isLocalAgentTurnId(id: string): boolean {
-@@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
+@@ -134,9 +134,101 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
   */
  export function ourToolName(title: string | undefined, rawInput: unknown): string | undefined {
    const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as { server?: unknown; tool?: unknown };
@@ -33,47 +33,90 @@ index 510ddb8..37162e2 100644
 + * tool row — so a turn with dozens of Host tools looks like endless thinking with no work. Map them
 + * onto closed acts that stay in the transcript.
 + */
-+export function hostOpenfilmActivity(mcpName: string): LocalActivity {
++function formatFrameTime(value: unknown): string | undefined {
++  const n = Number(value);
++  if (!Number.isFinite(n) || n < 0) return undefined;
++  const total = Math.round(n);
++  const mins = Math.floor(total / 60);
++  const secs = total % 60;
++  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
++}
++
++function baseFileName(raw: unknown): string | undefined {
++  if (typeof raw !== 'string') return undefined;
++  const clean = raw.trim().replace(/[\\/]+$/, '');
++  if (!clean) return undefined;
++  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
++  return clipDetail(idx >= 0 ? clean.slice(idx + 1) : clean);
++}
++
++export function hostOpenfilmActivity(mcpName: string, rawArgs?: unknown): LocalActivity {
 +  const raw = mcpName.replace(/^mcp__openfilm__/i, '');
-+  const short = raw.replace(/^(?:no996|openfilm)_/i, '');
++  const short = raw.replace(/^(?:no996|openfilm)_/i, '').toLowerCase();
++  const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Record<string, unknown>;
 +  switch (short) {
 +    case 'transcribe':
-+      return { act: 'audio.transcribe' };
-+    case 'frame':
++      return { act: 'audio.transcribe', detail: baseFileName(args.path ?? args.file ?? args.src) };
++    case 'frame': {
++      const t = args.time ?? args.at ?? args.t ?? args.timestamp ?? args.seconds;
++      const detail = t !== undefined ? formatFrameTime(t)
++        : Array.isArray(args.times) ? args.times.slice(0, 3).map(formatFrameTime).filter(Boolean).join(', ') || undefined
++          : args.poster === true ? '封面画面' : undefined;
++      return { act: 'film.frames', detail };
++    }
 +    case 'face_analysis':
 +    case 'cutout':
-+      return { act: 'film.frames' };
-+    case 'film':
-+    case 'storyboard':
++    case 'vision_detect':
++    case 'vision_segment':
++    case 'vision_matting':
++    case 'vision_track':
++      return { act: 'film.frames', detail: baseFileName(args.path ?? args.src ?? args.file) };
++    case 'film': {
++      const mode = typeof args.detail === 'string' ? args.detail.toLowerCase() : '';
++      return { act: 'film.review', detail: mode === 'editable' ? '可编辑性检查' : mode === 'full' ? '完整影片结构' : '影片摘要' };
++    }
++    case 'storyboard': {
++      const action = typeof args.action === 'string' ? args.action.toLowerCase() : '';
++      const writing = ['write', 'update', 'save', 'create', 'set'].includes(action);
++      return { act: writing ? 'scene.write' : 'film.review', detail: clipDetail(typeof args.title === 'string' ? args.title : (writing ? '规划分镜' : '查看分镜')) };
++    }
 +    case 'mode':
-+      return { act: 'film.review' };
-+    case 'clip':
++      return { act: 'film.review', detail: typeof args.phase === 'string' && args.phase ? clipDetail(`阶段：${args.phase}`) : '工作阶段' };
++    case 'batch':
++      return { act: args.action === 'start' ? 'film.arrange' : 'film.review', detail: args.action === 'start' ? '执行批量任务' : '规划批量任务' };
++    case 'template': {
++      const applying = args.action === 'apply' || Boolean(args.take);
++      return { act: applying ? 'scene.edit' : 'research.read', detail: clipDetail(String(args.templateId ?? args.id ?? args.query ?? '模板')) };
++    }
 +    case 'sfx':
++      return { act: 'audio.sfx', detail: typeof args.query === 'string' ? clipDetail(args.query) : typeof args.name === 'string' ? clipDetail(args.name) : undefined };
++    case 'clip':
 +    case 'audio':
-+      return { act: 'film.arrange' };
++    case 'rhythm':
++      return { act: 'film.arrange', detail: typeof args.action === 'string' ? clipDetail(args.action) : baseFileName(args.path ?? args.src) };
 +    case 'export':
-+      return { act: 'film.check' };
++    case 'cli':
++      return { act: 'film.check', detail: typeof args.command === 'string' ? clipDetail(args.command) : typeof args.action === 'string' ? clipDetail(args.action) : undefined };
 +    case 'guide':
 +    case 'library':
 +    case 'kit':
-+    case 'rhythm':
 +    case 'fonts':
-+      return { act: 'research.read' };
++    case 'brand':
++      return { act: 'research.read', detail: typeof args.query === 'string' ? clipDetail(args.query) : typeof args.kind === 'string' ? clipDetail(args.kind) : undefined };
 +    case 'assets':
 +    case 'get':
-+      return { act: 'files.read', detail: clipDetail(raw) };
++      return { act: 'files.read', detail: typeof args.query === 'string' ? clipDetail(args.query) : baseFileName(args.path) };
 +    case 'generate_image':
 +      return { act: 'asset.genImage' };
 +    case 'draft':
-+      return { act: 'scene.write' };
-+    case 'cli':
++      return { act: 'scene.write', detail: typeof args.title === 'string' ? clipDetail(args.title) : undefined };
 +    default:
-+      return { act: 'command.run', detail: clipDetail(raw || 'no996') };
++      return { act: 'tool.call' };
 +  }
  }
  
  /**
-@@ -162,7 +211,20 @@ export function localToolActivity(
+@@ -162,7 +254,20 @@ export function localToolActivity(
       rawInput.arguments (next to server / tool). Recognize that first. */
    const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown> & { server?: unknown; tool?: unknown; arguments?: unknown };
    const tool = ourToolName(name, rawInput);
@@ -85,17 +128,17 @@ index 510ddb8..37162e2 100644
 +       Host openfilm_* always land there, so promote them to a lasting row. */
 +    if (activity && activity.act !== 'working') return activity;
 +    if (activity === null) return null;
-+    return hostOpenfilmActivity(tool);
++    return hostOpenfilmActivity(tool, args);
 +  }
 +  /* Our Host MCP under an unrecognized title still belongs on the film row, not the status line. */
 +  if (input.server === 'no996-openfilm' || input.server === 'openfilm') {
 +    const tip = typeof input.tool === 'string' ? input.tool : name;
-+    return hostOpenfilmActivity(`mcp__openfilm__${tip}`);
++    return hostOpenfilmActivity(`mcp__openfilm__${tip}`, input.arguments ?? rawInput);
 +  }
    /* Other MCP tools (Codex's own browser, computer use…): not film work, not drawn */
    if (typeof input.server === 'string' || /^mcp[._]/.test(name)) return null;
    const files = touchedFiles(extra, input);
-@@ -231,15 +293,34 @@ export function acpUpdateToEvent(
+@@ -231,15 +336,34 @@ export function acpUpdateToEvent(
        if (content?.type !== 'text' || !content.text) return null;
        return { type: 'agent-text', turnNo: ctx.turnNo, partId: `${ctx.turnNo}:${ctx.part}`, text: content.text };
      }
@@ -134,7 +177,7 @@ index 510ddb8..37162e2 100644
        if (!activity) return null;
        return {
          type: 'agent-act',
-@@ -247,6 +328,9 @@ export function acpUpdateToEvent(
+@@ -247,6 +371,9 @@ export function acpUpdateToEvent(
          turnNo: ctx.turnNo,
          act: activity.act,
          ...(activity.query ? { query: activity.query } : {}),
@@ -144,7 +187,48 @@ index 510ddb8..37162e2 100644
        };
      }
      case 'tool_call_update': {
-@@ -377,7 +461,11 @@ export class LocalAgentTurn {
+@@ -331,9 +458,40 @@ export class LocalAgentTurn {
+   /** The model that answered, when its session names none (GitHub Copilot's, from its record): for the footer. */
+   model: string | null = null;
+ 
++  /** Track consumed SSE event sequences & committed messageIds so reconnect replays never double-apply. */
++  private seenSeqs = new Set<number>();
++  private seenMessageIds = new Set<string>();
++
++  /** Mark a transport sequence as seen; returns false if it was already consumed. */
++  consumeSeq(seq: unknown): boolean {
++    if (typeof seq !== 'number' || !Number.isFinite(seq)) return true;
++    if (this.seenSeqs.has(seq)) return false;
++    this.seenSeqs.add(seq);
++    if (this.seenSeqs.size > 4096) {
++      const oldest = this.seenSeqs.values().next().value;
++      if (typeof oldest === 'number') this.seenSeqs.delete(oldest);
++    }
++    return true;
++  }
++
+   apply(update: AcpUpdate): void {
+     this.lastEventAt = Date.now();
+     const kind = update.sessionUpdate;
++    const messageId = typeof (update as { messageId?: unknown }).messageId === 'string'
++      ? (update as { messageId: string }).messageId
++      : '';
++    if (messageId && (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk')) {
++      const dedupeKey = `${kind}:${messageId}`;
++      if (this.seenMessageIds.has(dedupeKey)) {
++        recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'live-stream', reason: 'message-id' });
++        return;
++      }
++      this.seenMessageIds.add(dedupeKey);
++      if (this.seenMessageIds.size > 512) {
++        const oldest = this.seenMessageIds.values().next().value;
++        if (typeof oldest === 'string') this.seenMessageIds.delete(oldest);
++      }
++    }
+     if (this.recoveryPrefix && (kind === 'tool_call' || kind === 'tool_call_update') && update.toolCallId != null) {
+       update = { ...update, toolCallId: this.recoveryPrefix + String(update.toolCallId) };
+     }
+@@ -377,7 +535,13 @@ export class LocalAgentTurn {
      if (kind === 'tool_call_update') this.refineAct(update);
      if (!event) { if (closed || kind === 'tool_call_update') this.emit(); return; }
      if (event.type === 'agent-text') {
@@ -153,11 +237,13 @@ index 510ddb8..37162e2 100644
 +      /* no996-editor: the Host streams word deltas, then commits the full paragraph;
 +         take the commit over instead of appending it behind what streamed. */
 +      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
-+      const full = committed && prev && event.text.startsWith(prev) ? event.text : prev + event.text;
++      const full = committed && prev && (event.text.startsWith(prev) || prev.startsWith(event.text) || event.text.trim() === prev.trim())
++        ? (event.text.length >= prev.length ? event.text : prev)
++        : prev + event.text;
        this.partText.set(this.part, full);
        event = { ...event, text: full };
      }
-@@ -426,7 +514,11 @@ export class LocalAgentTurn {
+@@ -426,7 +590,14 @@ export class LocalAgentTurn {
        this.items = [...this.items, { id: this.openThought, kind: 'thought', text, turnNo: this.turnNo, pending: true, startedAt: Date.now() }];
      } else if (text) {
        const prev = this.items.find((item) => item.id === this.openThought);
@@ -166,25 +252,356 @@ index 510ddb8..37162e2 100644
 +      /* no996-editor: word deltas accumulate here; the committed block carries the
 +         whole paragraph, so take it over instead of doubling what streamed. */
 +      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
-+      this.patchItem(this.openThought, { text: committed && prevText && text.startsWith(prevText) ? text : prevText + text });
++      const mergedThought = committed && prevText && (text.startsWith(prevText) || prevText.startsWith(text) || text.trim() === prevText.trim())
++        ? (text.length >= prevText.length ? text : prevText)
++        : prevText + text;
++      this.patchItem(this.openThought, { text: mergedThought });
      }
      if (!this.state.thinking) this.state = { ...this.state, thinking: true };
      this.emit();
-@@ -577,13 +669,116 @@ interface LiveSession {
+@@ -577,13 +748,402 @@ interface LiveSession {
  
  const sessions = new Map<string, LiveSession>();
  
-+const attaching = new Map<string, Promise<LiveSession | null>>();
++interface AttachingEntry {
++  cwd: string;
++  epoch: number;
++  promise: Promise<LiveSession | null>;
++}
++
++const attaching = new Map<string, AttachingEntry>();
 +const lastAttachedSessionKey = new Map<LocalAgentId, string>();
++let attachEpoch = 0;
++
++/* ── Session health telemetry (bounded, privacy-safe, rate-limited) ── */
++export type ChatDiagEventName =
++  | 'CHAT_SESSION_CLICK'
++  | 'CHAT_SESSION_SWITCH'
++  | 'CHAT_DRAFT_CREATE'
++  | 'CHAT_SESSION_CREATE'
++  | 'CHAT_ATTACH_START'
++  | 'CHAT_ATTACH_REUSE'
++  | 'CHAT_ATTACH_DUPLICATE'
++  | 'CHAT_ATTACH_READY'
++  | 'CHAT_HISTORY_LOAD'
++  | 'CHAT_HISTORY_MERGE'
++  | 'CHAT_DUPLICATE_DROP'
++  | 'CHAT_STALE_RESPONSE'
++  | 'CHAT_INPUT_BLOCKED'
++  | 'CHAT_UI_STALL'
++  | 'CHAT_OVERLAY_BLOCKED'
++  | 'CHAT_STREAM_RECONNECT'
++  | 'CHAT_TURN_SETTLED';
++
++export interface ChatDiagRecord {
++  ts: string;
++  event: ChatDiagEventName;
++  sessionHash?: string;
++  requestHash?: string;
++  durationMs?: number;
++  detail?: Record<string, string | number | boolean | null>;
++}
++
++export interface ChatHealthSnapshot {
++  sessionStatus: 'idle' | 'draft' | 'connecting' | 'connected' | 'error';
++  historyStatus: 'idle' | 'loading' | 'ready' | 'error';
++  activeConnections: number;
++  inflightConnections: number;
++  sseSubscriptions: number;
++  duplicateAttachBlocked: number;
++  duplicateMessagesBlocked: number;
++  staleResponsesDropped: number;
++  inputStatus: 'ready' | 'blocked';
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++  recentEvents: ChatDiagRecord[];
++}
++
++const CHAT_DIAG_RING_LIMIT = 80;
++const chatDiagRing: ChatDiagRecord[] = [];
++const chatDiagRateWindow = new Map<string, { count: number; resetAt: number }>();
++const chatHealthCounters = {
++  duplicateAttachBlocked: 0,
++  duplicateMessagesBlocked: 0,
++  staleResponsesDropped: 0,
++  lastSwitchDurationMs: null as number | null,
++  sessionStatus: 'idle' as ChatHealthSnapshot['sessionStatus'],
++  historyStatus: 'idle' as ChatHealthSnapshot['historyStatus'],
++  inputStatus: 'ready' as ChatHealthSnapshot['inputStatus'],
++  inputBlockReason: '',
++  lastError: '',
++};
++
++/** Fast non-cryptographic short hash for privacy-safe session/request correlation in browser logs. */
++export function shortDiagHash(raw: string | null | undefined): string {
++  if (!raw) return '';
++  let h = 2166136261;
++  for (let i = 0; i < raw.length; i += 1) {
++    h ^= raw.charCodeAt(i);
++    h = Math.imul(h, 16777619);
++  }
++  return (h >>> 0).toString(16).padStart(8, '0').slice(0, 6);
++}
++
++function sanitizeDiagDetail(raw: Record<string, unknown> | undefined): Record<string, string | number | boolean | null> | undefined {
++  if (!raw) return undefined;
++  const out: Record<string, string | number | boolean | null> = {};
++  let count = 0;
++  for (const [k, v] of Object.entries(raw)) {
++    if (count >= 12) break;
++    if (v === undefined) continue;
++    if (v === null || typeof v === 'boolean') { out[k.slice(0, 32)] = v; count += 1; }
++    else if (typeof v === 'number' && Number.isFinite(v)) { out[k.slice(0, 32)] = Math.round(v); count += 1; }
++    else if (typeof v === 'string') {
++      if (/[A-Za-z]:[\\/]|^\/(?:Users|home|var|tmp|opt|etc)\/|@|Bearer\s|sk-/i.test(v)) out[k.slice(0, 32)] = '[redacted]';
++      else out[k.slice(0, 32)] = v.slice(0, 64);
++      count += 1;
++    }
++  }
++  return count > 0 ? out : undefined;
++}
++
++export function updateChatHealthState(patch: Partial<{
++  sessionStatus: ChatHealthSnapshot['sessionStatus'];
++  historyStatus: ChatHealthSnapshot['historyStatus'];
++  inputStatus: ChatHealthSnapshot['inputStatus'];
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++}>): void {
++  if (patch.sessionStatus !== undefined) chatHealthCounters.sessionStatus = patch.sessionStatus;
++  if (patch.historyStatus !== undefined) chatHealthCounters.historyStatus = patch.historyStatus;
++  if (patch.inputStatus !== undefined) chatHealthCounters.inputStatus = patch.inputStatus;
++  if (patch.inputBlockReason !== undefined) chatHealthCounters.inputBlockReason = patch.inputBlockReason.slice(0, 80);
++  if (patch.lastSwitchDurationMs !== undefined) chatHealthCounters.lastSwitchDurationMs = patch.lastSwitchDurationMs;
++  if (patch.lastError !== undefined) chatHealthCounters.lastError = patch.lastError.slice(0, 120);
++  publishChatHealthToWindow();
++}
++
++export function recordChatDiagEvent(
++  event: ChatDiagEventName,
++  fields?: Record<string, unknown>,
++  opts?: { sessionId?: string; requestId?: string; durationMs?: number },
++): void {
++  const now = Date.now();
++  const bucket = chatDiagRateWindow.get(event);
++  if (!bucket || now >= bucket.resetAt) {
++    chatDiagRateWindow.set(event, { count: 1, resetAt: now + 5000 });
++  } else {
++    bucket.count += 1;
++    if (bucket.count > 25) return;
++  }
++
++  if (event === 'CHAT_ATTACH_DUPLICATE') chatHealthCounters.duplicateAttachBlocked += 1;
++  if (event === 'CHAT_DUPLICATE_DROP') {
++    const n = typeof fields?.duplicateCount === 'number' && fields.duplicateCount > 0 ? Math.round(fields.duplicateCount) : 1;
++    chatHealthCounters.duplicateMessagesBlocked += n;
++  }
++  if (event === 'CHAT_STALE_RESPONSE') chatHealthCounters.staleResponsesDropped += 1;
++  if (event === 'CHAT_SESSION_SWITCH' && typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs)) {
++    chatHealthCounters.lastSwitchDurationMs = Math.max(0, Math.round(opts.durationMs));
++  }
++
++  const record: ChatDiagRecord = {
++    ts: new Date(now).toISOString(),
++    event,
++    ...(opts?.sessionId ? { sessionHash: shortDiagHash(opts.sessionId) } : {}),
++    ...(opts?.requestId ? { requestHash: shortDiagHash(opts.requestId) } : {}),
++    ...(typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs) ? { durationMs: Math.max(0, Math.round(opts.durationMs)) } : {}),
++    ...(fields ? { detail: sanitizeDiagDetail(fields) } : {}),
++  };
++  chatDiagRing.push(record);
++  if (chatDiagRing.length > CHAT_DIAG_RING_LIMIT) chatDiagRing.splice(0, chatDiagRing.length - CHAT_DIAG_RING_LIMIT);
++  publishChatHealthToWindow();
++
++  // Mirror into the page diagnostic buffer so DiagnosticLogsDrawer sees it immediately.
++  try {
++    const win = window as Window & {
++      __no996DiagBuffer?: Array<Record<string, unknown>>;
++      openfilmHost?: { rpc?: (channel: string, payload?: unknown) => Promise<unknown> };
++    };
++    if (Array.isArray(win.__no996DiagBuffer)) {
++      const level = event === 'CHAT_UI_STALL' || event === 'CHAT_OVERLAY_BLOCKED' || event === 'CHAT_ATTACH_DUPLICATE' || event === 'CHAT_DUPLICATE_DROP'
++        ? 'warn' : 'info';
++      win.__no996DiagBuffer.push({
++        id: `chat-${now}-${Math.random().toString(36).slice(2, 7)}`,
++        ts: record.ts,
++        level,
++        layer: 'ui',
++        code: event,
++        durationMs: record.durationMs ?? null,
++        summary: `${event}${record.sessionHash ? ` [${record.sessionHash}]` : ''}`,
++        detail: {
++          ...(record.sessionHash ? { sessionHash: record.sessionHash } : {}),
++          ...(record.requestHash ? { requestHash: record.requestHash } : {}),
++          ...(record.detail ?? {}),
++        },
++      });
++      if (win.__no996DiagBuffer.length > 200) win.__no996DiagBuffer.splice(0, win.__no996DiagBuffer.length - 200);
++    }
++    // Forward key session-health events to Host client:log (fire-and-forget, privacy-safe).
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event,
++          sessionHash: record.sessionHash ?? '',
++          requestHash: record.requestHash ?? '',
++          durationMs: record.durationMs ?? null,
++          detail: record.detail ?? null,
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++}
++
++export function getChatHealthSnapshot(): ChatHealthSnapshot {
++  const facadeHealth = (globalThis as { __no996FacadeHealth?: { sseSubscriptions?: number; duplicateAttachBlocked?: number; activeConnections?: number; inflightConnections?: number } }).__no996FacadeHealth;
++  return {
++    sessionStatus: chatHealthCounters.sessionStatus,
++    historyStatus: chatHealthCounters.historyStatus,
++    activeConnections: Math.max(sessions.size, facadeHealth?.activeConnections ?? 0),
++    inflightConnections: Math.max(attaching.size, facadeHealth?.inflightConnections ?? 0),
++    sseSubscriptions: facadeHealth?.sseSubscriptions ?? (unlisten ? 1 : 0),
++    duplicateAttachBlocked: chatHealthCounters.duplicateAttachBlocked + (facadeHealth?.duplicateAttachBlocked ?? 0),
++    duplicateMessagesBlocked: chatHealthCounters.duplicateMessagesBlocked,
++    staleResponsesDropped: chatHealthCounters.staleResponsesDropped,
++    inputStatus: chatHealthCounters.inputStatus,
++    inputBlockReason: chatHealthCounters.inputBlockReason,
++    lastSwitchDurationMs: chatHealthCounters.lastSwitchDurationMs,
++    lastError: chatHealthCounters.lastError,
++    recentEvents: chatDiagRing.slice(-30),
++  };
++}
++
++function publishChatHealthToWindow(): void {
++  try {
++    (globalThis as { __no996ChatHealth?: () => ChatHealthSnapshot }).__no996ChatHealth = getChatHealthSnapshot;
++  } catch { /* ignore */ }
++}
++publishChatHealthToWindow();
 +
  /**
   * Forget this agent's sessions here (the shell closes its side): the next turn starts a new one, signed
   * in as whatever account it is on now — not the one a session opened earlier was holding.
   */
  export function forgetLocalAgentSessions(agent: LocalAgentId): void {
++  attachEpoch += 1;
    for (const [k, s] of sessions) if (s.agent === agent) sessions.delete(k);
 +  attaching.clear();
 +  lastAttachedSessionKey.delete(agent);
++}
++
++interface EnsureAttachedParams {
++  projectId: string;
++  conversation: string;
++  resume?: string | null;
++  agent: LocalAgentId;
++  cwd: string;
++  meta?: Record<string, unknown>;
++  onSessionInfo?: (info: LocalAgentSessionInfo) => void;
++  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
++  source?: 'attach' | 'send' | 'option';
++}
++
++/**
++ * Unified single-flight attach path shared by session open/switch, prompt send,
++ * recovery, and live option updates. Guarantees at most one in-flight `bridge.start`
++ * per `(projectId, conversation, agent, cwd)` and rejects stale late completions.
++ */
++export async function ensureAttached({
++  projectId,
++  conversation,
++  resume = null,
++  agent,
++  cwd,
++  meta,
++  onSessionInfo,
++  onOptions,
++  source = 'attach',
++}: EnsureAttachedParams): Promise<LiveSession | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge) return null;
++  listen();
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  lastAttachedSessionKey.set(agent, sessionKey);
++
++  const existing = sessions.get(sessionKey);
++  if (existing && existing.cwd === cwd) {
++    recordChatDiagEvent('CHAT_ATTACH_REUSE', { source }, { sessionId: conversation });
++    updateChatHealthState({ sessionStatus: conversation.startsWith('draft-') ? 'draft' : 'connected', lastError: '' });
++    if (onOptions && existing.info.configOptions) onOptions(existing.info.configOptions);
++    tellContext();
++    return existing;
++  }
++
++  const inflight = attaching.get(sessionKey);
++  if (inflight && inflight.cwd === cwd && inflight.epoch === attachEpoch) {
++    recordChatDiagEvent('CHAT_ATTACH_DUPLICATE', { source, coalesced: true }, { sessionId: conversation });
++    const joined = await inflight.promise;
++    if (!joined) return null;
++    if (onOptions && joined.info.configOptions) onOptions(joined.info.configOptions);
++    return joined;
++  }
++
++  const myEpoch = attachEpoch;
++  const startedAt = Date.now();
++  recordChatDiagEvent('CHAT_ATTACH_START', { source, resumed: Boolean(resume) }, { sessionId: conversation });
++  updateChatHealthState({ sessionStatus: 'connecting' });
++
++  let entry: AttachingEntry;
++  const promise = (async (): Promise<LiveSession | null> => {
++    const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
++    if (!started.ok) {
++      updateChatHealthState({ sessionStatus: 'error', lastError: started.error || 'attach failed' });
++      throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
++    }
++    if (myEpoch !== attachEpoch) {
++      recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'attach', reason: 'epoch-changed' }, { sessionId: conversation });
++      return null;
++    }
++    const session: LiveSession = {
++      key: started.key,
++      agent,
++      cwd,
++      info: started.info,
++      projectId,
++      conversation,
++    };
++    sessions.set(sessionKey, session);
++    const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
++    if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
++      const prevUsage = contextByKey.get(started.key);
++      if (!prevUsage || prevUsage.used !== initialUsage.used || prevUsage.size !== initialUsage.size) {
++        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
++      }
++    }
++    const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
++    if (initialMode && typeof initialMode === 'object') {
++      recordWorkMode(started.key, initialMode as Partial<WorkModeState>);
++    }
++    tellContext();
++    onSessionInfo?.(started.info);
++    updateChatHealthState({ sessionStatus: conversation.startsWith('draft-') ? 'draft' : 'connected', lastError: '' });
++    recordChatDiagEvent('CHAT_ATTACH_READY', { source, resumed: Boolean(started.info.resumed) }, { sessionId: conversation, durationMs: Date.now() - startedAt });
++    return session;
++  })().finally(() => {
++    if (attaching.get(sessionKey) === entry) attaching.delete(sessionKey);
++    publishChatHealthToWindow();
++  });
++
++  entry = { cwd, epoch: myEpoch, promise };
++  attaching.set(sessionKey, entry);
++  publishChatHealthToWindow();
++
++  const session = await promise;
++  if (!session) return null;
++  if (onOptions && session.info.configOptions) onOptions(session.info.configOptions);
++  return session;
 +}
 +
 +/**
@@ -208,50 +625,8 @@ index 510ddb8..37162e2 100644
 +  meta?: Record<string, unknown>;
 +  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
 +}): Promise<LocalAgentSessionInfo | null> {
-+  const bridge = desktopBridge()?.localAgents;
-+  if (!bridge) return null;
-+  listen();
-+  const sessionKey = `${projectId}:${conversation}:${agent}`;
-+  lastAttachedSessionKey.set(agent, sessionKey);
-+  const existing = sessions.get(sessionKey);
-+  if (existing && existing.cwd === cwd) {
-+    if (onOptions && existing.info.configOptions) onOptions(existing.info.configOptions);
-+    tellContext();
-+    return existing.info;
-+  }
-+  let pending = attaching.get(sessionKey);
-+  if (!pending) {
-+    pending = (async () => {
-+      const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
-+      if (!started.ok) throw new Error(started.error);
-+      const session: LiveSession = {
-+        key: started.key,
-+        agent,
-+        cwd,
-+        info: started.info,
-+        projectId,
-+        conversation,
-+      };
-+      sessions.set(sessionKey, session);
-+      const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
-+      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
-+        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
-+      }
-+      const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
-+      if (initialMode && typeof initialMode === 'object') {
-+        recordWorkMode(started.key, initialMode as Partial<WorkModeState>);
-+      }
-+      tellContext();
-+      return session;
-+    })().finally(() => {
-+      if (attaching.get(sessionKey) === pending) attaching.delete(sessionKey);
-+    });
-+    attaching.set(sessionKey, pending);
-+  }
-+  const session = await pending;
-+  if (!session) return null;
-+  onOptions?.(session.info.configOptions);
-+  return session.info;
++  const session = await ensureAttached({ projectId, conversation, resume, agent, cwd, meta, onOptions, source: 'attach' });
++  return session?.info ?? null;
 +}
 +
 +/**
@@ -269,7 +644,7 @@ index 510ddb8..37162e2 100644
 +  const preferredKey = `${scope.projectId}:${scope.conversation}:${agent}`;
 +  if (preferredKey) {
 +    const inflight = attaching.get(preferredKey);
-+    if (inflight) await inflight.catch(() => null);
++    if (inflight) await inflight.promise.catch(() => null);
 +  }
 +  const target = sessions.get(preferredKey);
 +  if (!target) return null;
@@ -287,32 +662,52 @@ index 510ddb8..37162e2 100644
  /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
     the agent's own chat shows it. By session: each conversation has its own. ── */
  
-@@ -605,6 +800,76 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+@@ -605,6 +1165,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
    );
  }
  
-+export type WorkMode = 'auto' | 'chat' | 'design' | 'batch' | 'produce';
++export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
 +export type WorkPhase = 'chat' | 'design' | 'produce';
-+export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
++export interface WorkModeState {
++  mode: WorkMode;
++  choice?: WorkMode;
++  effective: WorkPhase;
++  autoExport: boolean;
++  reason: string;
++  revision?: string;
++  updatedAt: number;
++}
 +
-+const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
++const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', choice: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
 +const workModeByKey = new Map<string, WorkModeState>();
 +const modeListeners = new Set<() => void>();
 +const tellMode = () => { for (const listener of modeListeners) listener(); };
 +
 +function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
-+  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' || raw?.mode === 'batch' ? raw.mode : 'auto';
++  const rawChoice = raw?.choice ?? raw?.mode;
++  const mode: WorkMode = rawChoice === 'chat' || rawChoice === 'design' || rawChoice === 'produce' ? rawChoice : 'auto';
 +  const effective: WorkPhase = mode === 'design' || mode === 'produce' ? mode
 +    : mode === 'auto' && (raw?.effective === 'design' || raw?.effective === 'produce') ? raw.effective : 'chat';
 +  const autoExport = raw?.autoExport === true;
 +  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
++  const revision = typeof raw?.revision === 'string' ? raw.revision : undefined;
 +  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
-+  return { mode, effective, autoExport, reason, updatedAt };
++  return { mode, choice: mode, effective, autoExport, reason, ...(revision ? { revision } : {}), updatedAt };
 +}
 +
 +function recordWorkMode(key: string, raw: Partial<WorkModeState> | undefined): void {
 +  if (!key || !raw) return;
-+  workModeByKey.set(key, normalizeWorkMode(raw));
++  const next = normalizeWorkMode(raw);
++  const prev = workModeByKey.get(key);
++  if (prev
++    && prev.mode === next.mode
++    && prev.effective === next.effective
++    && prev.autoExport === next.autoExport
++    && prev.revision === next.revision
++    && prev.reason === next.reason) {
++    return;
++  }
++  workModeByKey.set(key, next);
 +  tellMode();
 +}
 +
@@ -333,7 +728,7 @@ index 510ddb8..37162e2 100644
 +  agent: LocalAgentId,
 +  mode: WorkMode,
 +): Promise<WorkModeState | null> {
-+  return saveWorkMode(projectId, conversation, agent, { mode });
++  return saveWorkMode(projectId, conversation, agent, { choice: mode });
 +}
 +
 +export async function setAgentAutoExport(
@@ -345,18 +740,23 @@ index 510ddb8..37162e2 100644
 +  return saveWorkMode(projectId, conversation, agent, { autoExport });
 +}
 +
-+async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { mode: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
++async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { choice: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
 +  const bridge = desktopBridge()?.localAgents;
 +  const sessionKey = `${projectId}:${conversation}:${agent}`;
 +  if (!bridge?.setOption || !projectId) return null;
-+  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.catch(() => null);
++  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.promise.catch(() => null);
 +  const target = sessions.get(sessionKey);
 +  if (!target) return null;
-+  const res = await bridge.setOption(target.key, 'work_mode', patch).catch(() => null);
++  const current = workModeByKey.get(target.key);
++  const operationId = `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
++  const res = await bridge.setOption(target.key, 'work_mode', {
++    ...patch,
++    ...(current?.revision ? { expectedRevision: current.revision } : {}),
++    operationId,
++  }).catch(() => null);
 +  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
 +  if (!res?.ok || !settled || sessions.get(sessionKey)?.key !== target.key) return null;
 +  const value = normalizeWorkMode(settled);
-+  if ((workModeByKey.get(target.key)?.updatedAt ?? 0) > value.updatedAt) return workModeByKey.get(target.key) ?? null;
 +  workModeByKey.set(target.key, value);
 +  tellMode();
 +  return value;
@@ -364,10 +764,14 @@ index 510ddb8..37162e2 100644
  /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
     command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
     as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
-@@ -678,6 +943,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+@@ -678,6 +1333,23 @@ const turnByKey = new Map<string, LocalAgentTurn>();
  
  /** One event from the shell into its turn (live, or replayed after a reload). */
  function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
++  if (!turn.consumeSeq(event.seq)) {
++    recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'sse-seq', kind: event.kind });
++    return;
++  }
 +  /* no996-editor: the bridging Host streams word deltas as kind:'stream' (the 0.4.0
 +     shell merged them live; 0.5.2 upstream drops them, so thinking never shows and
 +     text arrives in whole paragraphs). Feed deltas through apply(); the commit that
@@ -384,19 +788,40 @@ index 510ddb8..37162e2 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
-@@ -713,7 +991,7 @@ function listen(): void {
+@@ -711,9 +1383,19 @@ function listen(): void {
+       }
+       return;
      }
++    if (event.kind === 'update' && event.update.sessionUpdate === 'mode_update') {
++      recordWorkMode(event.key, event.update as unknown as Partial<WorkModeState>);
++      return;
++    }
      if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
        const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
 -      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
-+      if (typeof used === 'number' && typeof size === 'number' && size >= 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
++      if (typeof used === 'number' && typeof size === 'number' && size >= 0) {
++        const prev = contextByKey.get(event.key);
++        if (!prev || prev.used !== used || prev.size !== size) {
++          contextByKey.set(event.key, { used, size });
++          tellContext();
++        }
++      }
        /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
        const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
        if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);
-@@ -859,18 +1137,7 @@ export async function runLocalAgentTurn({
-     session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
-     sessions.set(sessionKey, session);
-     tellContext();
+@@ -850,28 +1532,20 @@ export async function runLocalAgentTurn({
+   if (onStarted) startedHooks.set(turn, onStarted);
+ 
+   const sessionKey = `${projectId}:${conversation}:${agent}`;
+-  let session = sessions.get(sessionKey);
+-  if (!session || session.cwd !== cwd) {
+-    const started = await bridge.start(agent, cwd, resume, meta);
+-    if (!started.ok) {
+-      throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
+-    }
+-    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
+-    sessions.set(sessionKey, session);
+-    tellContext();
 -    /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
 -    if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
 -      if (meta?.recovery && !meta.handoff) {
@@ -409,11 +834,25 @@ index 510ddb8..37162e2 100644
 -      if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
 -      turn.notice('agent.sessionNotResumed');
 -    }
-+    if (started.info.sessionId !== conversation) { sessions.delete(sessionKey); throw new Error('会话已切换，本次消息未发送。'); }
-     onSessionInfo?.(started.info);
+-    onSessionInfo?.(started.info);
++  const session = await ensureAttached({
++    projectId,
++    conversation,
++    resume,
++    agent,
++    cwd,
++    meta: meta as Record<string, unknown> | undefined,
++    onSessionInfo,
++    onOptions,
++    source: 'send',
++  });
++  if (!session || session.info.sessionId !== conversation) {
++    sessions.delete(sessionKey);
++    throw new Error('会话已切换，本次消息未发送。');
    }
    /* a turn the agent was working on by itself ends as the person writes */
-@@ -1052,7 +1319,6 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
+   endUnprompted(session.key);
+@@ -1052,7 +1726,6 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
    const bridge = desktopBridge()?.localAgents;
    const turn = turns.get(turnId);
    if (!turn) return;
@@ -421,7 +860,7 @@ index 510ddb8..37162e2 100644
    if (!bridge) return;
    for (const [key, t] of turnByKey) {
      if (t !== turn) continue;
-@@ -1138,9 +1404,7 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
+@@ -1138,9 +1811,7 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
    if (typeof window === 'undefined') return [];
    return readSaved(projectId)
      .filter((x) => (!sessionId || x.turn.sessionId === sessionId) && !isEmptyBackgroundTurn(x.turn, x.items) && !undoneTurn(x.turn))

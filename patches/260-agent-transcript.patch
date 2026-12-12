@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/lib/agent-transcript.ts b/apps/desktop/chat/src/lib/agent-transcript.ts
-index 86a7af4..e9e0ad2 100644
+index 86a7af4..7af7bd7 100644
 --- a/apps/desktop/chat/src/lib/agent-transcript.ts
 +++ b/apps/desktop/chat/src/lib/agent-transcript.ts
 @@ -16,6 +16,7 @@ import {
@@ -106,13 +106,51 @@ index 86a7af4..e9e0ad2 100644
  
      /* The agent's question settled (answered / skipped / timed out): write it back to its row, so the conversation
         reads "asked what · answered what". The question's id is not the tool call's callId, so match the latest
-@@ -287,6 +353,9 @@ function traceLogItem(item: TranscriptItem): AgentActivityItem {
-       label: `act.${item.act ?? 'working'}`,
+@@ -260,6 +326,26 @@ export function toTraceLogItems(items: TranscriptItem[]): AgentActivityItem[] {
+   });
+ }
+ 
++function normalizeActKey(act: string | undefined, tool: string | undefined): string {
++  if (act && act !== 'read' && act !== 'working') return act;
++  const raw = (tool ?? '').replace(/^mcp__(?:no996[-_.])?openfilm__/i, '').trim().toLowerCase();
++  if (!raw) return act ?? 'working';
++  if (raw === 'no996_film' || raw === 'openfilm_film' || raw === 'no996_storyboard' || raw === 'no996_mode' || raw === 'no996_batch') return 'film.review';
++  if (raw === 'no996_frame' || raw === 'openfilm_frame' || raw.startsWith('no996_vision_') || raw === 'no996_face_analysis' || raw === 'no996_cutout') return 'film.frames';
++  if (raw === 'no996_clip' || raw === 'no996_audio' || raw === 'no996_rhythm') return 'film.arrange';
++  if (raw === 'no996_sfx') return 'audio.sfx';
++  if (raw === 'no996_transcribe') return 'audio.transcribe';
++  if (raw === 'no996_export' || raw === 'no996_cli') return 'film.check';
++  if (raw === 'no996_draft') return 'scene.write';
++  if (raw === 'no996_template' || raw === 'no996_guide' || raw === 'no996_library' || raw === 'no996_kit' || raw === 'no996_fonts' || raw === 'no996_brand' || raw === 'web_fetch' || raw === 'skill') return 'research.read';
++  if (raw === 'web_search' || raw === 'no996_web_search') return 'research.search';
++  if (raw === 'read' || raw === 'read_file' || raw === 'read_image' || raw === 'view_file' || raw === 'ops_inspect_local_file' || raw === 'no996_assets' || raw === 'no996_get') return 'files.read';
++  if (raw === 'glob' || raw === 'ops_glob' || raw === 'grep' || raw === 'ops_grep' || raw === 'search' || raw === 'find_files') return 'files.search';
++  if (raw === 'edit' || raw === 'edit_file' || raw === 'write' || raw === 'write_file') return 'files.edit';
++  if (raw === 'bash' || raw === 'pwsh' || raw === 'ops_bash' || raw === 'shell' || raw === 'terminal') return 'command.run';
++  return 'tool.call';
++}
++
+ function traceLogItem(item: TranscriptItem): AgentActivityItem {
+   if (item.kind === 'notice') {
+     return { kind: 'notice' as const, id: item.id, label: item.noticeKey ?? '', ...(item.text ? { text: item.text } : {}), ...(item.detail ? { detail: item.detail } : {}) };
+@@ -279,14 +365,19 @@ function traceLogItem(item: TranscriptItem): AgentActivityItem {
+     return { kind: 'plan' as const, id: item.id, label: 'plan', plan: item.plan ?? [], pending: item.pending };
+   }
+   if (item.kind === 'act') {
++    const resolvedAct = normalizeActKey(item.act, item.tool);
+     return {
+       kind: 'act' as const,
+       id: item.id,
+       // The copy key is the act itself. An unknown key renders an empty row, and acts are a closed set,
+       // so a missing line of copy is a slip tests can catch, not a leak in production.
+-      label: `act.${item.act ?? 'working'}`,
++      label: `act.${resolvedAct}`,
        ...(item.query ? { query: item.query } : {}),
        ...(item.detail ? { detail: item.detail } : {}),
 +      ...(item.tool ? { tool: item.tool } : {}),
 +      ...(item.command ? { command: item.command } : {}),
 +      ...(item.output ? { output: item.output } : {}),
++      ...((item as TranscriptItem & { failed?: boolean }).failed ? { failed: true } : {}),
        ...(item.ask ? { ask: item.ask } : {}),
        ...(item.asset ? { asset: item.asset } : {}),
        ...(item.turnNo != null ? { turnNo: item.turnNo } : {}),

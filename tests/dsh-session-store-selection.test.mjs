@@ -27,15 +27,14 @@ test('ownership never persists a second model catalog or a foreign session alias
   assert.deepEqual(store.getSession('proj_abc123', 'sess-1'), {sessionId:'sess-1'});
 });
 
-test('removing a binding clears its mode and cannot change another session', () => {
+test('removing a binding clears only that session and cannot change another session', () => {
   const store = createDshSessionStore();
   for (const id of ['one', 'two']) {
-    store.setSession('project1', id, {sessionId:id});
-    store.setWorkMode('project1', id, {mode:'produce'});
+    store.setSession('project1', id, { sessionId: id });
   }
-  store.removeSession('project1','one');
-  assert.equal(store.getWorkMode('project1','one'), undefined);
-  assert.deepEqual(store.getWorkMode('project1','two'), {mode:'produce'});
+  store.removeSession('project1', 'one');
+  assert.equal(store.getSession('project1', 'one'), undefined);
+  assert.deepEqual(store.getSession('project1', 'two'), { sessionId: 'two' });
 });
 
 test('a child session is remembered as its own binding, never as an ordinary one', () => {

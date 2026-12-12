@@ -1350,51 +1350,6 @@
     };
   }
 
-  // src/ui/agent-extension-controls.mjs
-  var ENDPOINT2 = "/api/no996-openfilm/agent-extensions";
-  function createAgentExtensionControls(React) {
-    const h = React.createElement;
-    return function AgentExtensionControls({ Row, Badge }) {
-      const [status, setStatus] = React.useState(null);
-      const [error, setError] = React.useState(false);
-      React.useEffect(() => {
-        const controller = new AbortController();
-        void fetch(ENDPOINT2, { credentials: "same-origin", signal: controller.signal, headers: { accept: "application/json" } }).then((response) => {
-          if (!response.ok) throw new Error("status unavailable");
-          return response.json();
-        }).then((value) => {
-          if (value?.tools?.supported !== false || value?.skills?.supported !== false || value?.hostMayExpose !== true) throw new Error("unsupported status");
-          if (!controller.signal.aborted) setStatus(value);
-        }).catch(() => {
-          if (!controller.signal.aborted) setError(true);
-        });
-        return () => controller.abort();
-      }, []);
-      if (error) return h(Row, {
-        label: "\u7B2C\u4E09\u65B9\u5DE5\u5177\u4E0E\u6280\u80FD",
-        badge: h(Badge, { tone: "error" }, "\u72B6\u6001\u4E0D\u53EF\u7528"),
-        detail: "\u65E0\u6CD5\u6838\u5B9E\u5F53\u524D\u63A5\u5165\u72B6\u6001\uFF1B\u8BF7\u91CD\u8BD5\u6216\u68C0\u67E5\u63D2\u4EF6\u72B6\u6001\u3002"
-      });
-      if (!status) return h(Row, { label: "\u7B2C\u4E09\u65B9\u5DE5\u5177\u4E0E\u6280\u80FD", detail: "\u6B63\u5728\u8BFB\u53D6\u63A5\u5165\u72B6\u6001\u2026" });
-      const toolDetail = status.tools.blocker === "REGISTRANT_UNVERIFIED" ? "\u65E0\u6CD5\u9A8C\u8BC1\u6BCF\u9879\u5DE5\u5177\u7531\u54EA\u4E2A\u63D2\u4EF6\u6CE8\u518C\uFF1B\u5168\u5C40\u63D2\u4EF6\u5DE5\u5177\u4ECD\u53EF\u80FD\u8FDB\u5165\u526A\u8F91\u5BF9\u8BDD\u3002" : "\u5F53\u524D\u5BBF\u4E3B\u5C1A\u672A\u9A8C\u8BC1\u9010\u9879\u9694\u79BB\uFF1B\u5168\u5C40\u63D2\u4EF6\u5DE5\u5177\u4ECD\u53EF\u80FD\u8FDB\u5165\u526A\u8F91\u5BF9\u8BDD\u3002";
-      const skillDetail = status.skills.blocker === "EXPLICIT_LOAD_UNVERIFIED" ? "\u9690\u85CF\u6280\u80FD\u76EE\u5F55\u4E0D\u80FD\u9650\u5236\u663E\u5F0F\u8C03\u7528\uFF1B\u5BBF\u4E3B\u5168\u5C40\u6280\u80FD\u4ECD\u53EF\u80FD\u663E\u793A\u6216\u88AB\u8C03\u7528\u3002\u6280\u80FD\u4E0D\u80FD\u6388\u4E88\u5DE5\u5177\u6743\u9650\u3002" : "\u5BBF\u4E3B\u5168\u5C40\u6280\u80FD\u4ECD\u53EF\u80FD\u663E\u793A\u6216\u88AB\u663E\u5F0F\u8C03\u7528\uFF1B\u6B64\u5904\u6682\u4E0D\u80FD\u9650\u5236\u3002\u6280\u80FD\u4E0D\u80FD\u6388\u4E88\u5DE5\u5177\u6743\u9650\u3002";
-      return h(
-        React.Fragment,
-        null,
-        h(Row, {
-          label: "\u7B2C\u4E09\u65B9\u5DE5\u5177",
-          badge: h(Badge, { tone: "idle" }, "\u6682\u4E0D\u53EF\u914D\u7F6E"),
-          detail: toolDetail
-        }),
-        h(Row, {
-          label: "\u7B2C\u4E09\u65B9\u6280\u80FD",
-          badge: h(Badge, { tone: "idle" }, "\u6682\u4E0D\u53EF\u914D\u7F6E"),
-          detail: skillDetail
-        })
-      );
-    };
-  }
-
   // src/ui/creation-library-controls.mjs
   var API = "/api/no996-openfilm/creation-library";
   var S = "data-no996-settings";
@@ -2681,7 +2636,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     const CreditChip = createCreditChip(React, { Icon });
     const LoginDialog = createLoginDialog(React, kit);
     const CapabilityControls = createCapabilityControls(React);
-    const AgentExtensionControls = createAgentExtensionControls(React);
     const CreationLibraryControls = createCreationLibraryControls(React);
     async function postAuth(payload) {
       const surface = `${window.location.protocol}//${window.location.host}`;
@@ -2726,17 +2680,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         }
       };
       const [tab, setTab] = React.useState("overview");
-      const [focusExtensions, setFocusExtensions] = React.useState(false);
-      const extensionsAnchor = React.useRef(null);
-      React.useEffect(() => {
-        if (tab !== "tools" || !focusExtensions) return;
-        extensionsAnchor.current?.focus();
-        setFocusExtensions(false);
-      }, [tab, focusExtensions]);
-      const openExtensions = () => {
-        setFocusExtensions(true);
-        setTab("tools");
-      };
       const [perf, setPerf] = React.useState(null);
       const [perfPrefs, setPerfPrefs] = React.useState(null);
       const [perfNotice, setPerfNotice] = React.useState("");
@@ -2976,8 +2919,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             // plugins can make the actual step differ from this static directory.
             h(
               Row,
-              { label: "\u5DE5\u5177\u4E0E\u6280\u80FD", detail: "\u526A\u8F91\u80FD\u529B\u6309\u4F1A\u8BDD\u548C\u5236\u7247\u6A21\u5F0F\u63D0\u4F9B\uFF1B\u5DE5\u5177\u76EE\u5F55\u89C1\u9AD8\u7EA7\u4E0E\u8BCA\u65AD" },
-              h(Btn, { onClick: openExtensions }, "\u7BA1\u7406\u7B2C\u4E09\u65B9")
+              { label: "\u5DE5\u5177\u4E0E\u6280\u80FD", detail: "\u526A\u8F91\u80FD\u529B\u6309\u4F1A\u8BDD\u548C\u5DE5\u4F5C\u6A21\u5F0F\u63D0\u4F9B\uFF1B\u5DE5\u5177\u76EE\u5F55\u89C1\u9AD8\u7EA7\u4E0E\u8BCA\u65AD" },
+              h(Btn, { onClick: () => setTab("tools") }, "\u7BA1\u7406\u80FD\u529B\u4E0E\u6280\u80FD")
             )
           )
         )),
@@ -3122,15 +3065,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             Card,
             { title: "\u521B\u4F5C\u80FD\u529B", hint: "\u7BA1\u7406\u526A\u8F91\u5BF9\u8BDD\u7684\u6280\u80FD\u548C\u80FD\u529B" },
             h(CapabilityControls, { Row, Badge, Switch })
-          ),
-          h(
-            "div",
-            { ref: extensionsAnchor, tabIndex: -1, "data-no996-extension-anchor": "1" },
-            h(
-              Card,
-              { title: "\u7B2C\u4E09\u65B9\u5DE5\u5177\u4E0E\u6280\u80FD", hint: "\u53EA\u5F71\u54CD\u526A\u8F91\u5BF9\u8BDD\uFF1B\u4E0D\u4F1A\u4FEE\u6539 DSH \u7684\u5168\u5C40\u63D2\u4EF6\u914D\u7F6E\u3002" },
-              h(AgentExtensionControls, { Row, Badge })
-            )
           ),
           h(
             Card,
@@ -3468,7 +3402,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     type: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
     dot: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
-    clapper: '<path d="M20.2 6 3 11l-.9-2.4a2 2 0 0 1 1.3-2.5l13.5-4a2 2 0 0 1 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'
+    clapper: '<path d="M20.2 6 3 11l-.9-2.4a2 2 0 0 1 1.3-2.5l13.5-4a2 2 0 0 1 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    spinner: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>'
   };
   function findHeader(doc) {
     const labelOk = (span) => LABELS2.has(text(span.textContent));
@@ -3614,7 +3549,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       lostTicks = 0;
       if (pollTimer !== null) {
         doc.defaultView?.clearInterval?.(pollTimer);
-        doc.defaultView?.removeEventListener?.("focus", refresh);
+        doc.defaultView?.removeEventListener?.("focus", onVisibleRefresh);
+        doc.removeEventListener?.("visibilitychange", onVisibleRefresh);
         pollTimer = null;
       }
       closePopover();
@@ -3686,6 +3622,10 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         "@keyframes n996-fade{from{opacity:0}to{opacity:1}}",
         "@keyframes n996-pop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}",
         "@keyframes n996-toast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}",
+        "@keyframes n996-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}",
+        "[data-no996-running-spinner]{display:inline-flex;flex:none;align-items:center;justify-content:center;width:14px;height:14px;color:var(--dsw-alias-brand-primary,var(--accent,#ff6400))}",
+        "[data-no996-running-spinner] svg{animation:n996-spin .9s linear infinite}",
+        "@media (prefers-reduced-motion: reduce){[data-no996-running-spinner] svg{animation:none;opacity:.85}}",
         "[data-no996-row-menu],[data-no996-view-menu],[data-no996-workspace-popover]{animation:n996-rise .13s cubic-bezier(.2,.8,.2,1);transform-origin:top left}",
         "[data-no996-modal]{animation:n996-fade .12s ease-out}",
         "[data-no996-modal] > div{animation:n996-pop .16s cubic-bezier(.2,.8,.2,1)}",
@@ -3904,13 +3844,28 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           if (session.pinned) title.append(pinBadge());
           if (session.archived) title.append("\u5DF2\u5F52\u6863 \xB7 ");
           else if (session.unavailable) title.append("\u5F85\u786E\u8BA4 \xB7 ");
-          else if (session.running) title.append("\u8FD0\u884C\u4E2D \xB7 ");
           appendHighlight(title, sessionDisplayTitle(session), query);
           title.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-          const time = doc.createElement("span");
-          time.textContent = relative(session.updatedAt);
-          time.style.cssText = "flex:none;font-size:11px;opacity:.45;";
-          open.append(title, time);
+          const statusSlot = doc.createElement("span");
+          const waitingAuth = Boolean(session.waiting || Array.isArray(session.pending) && session.pending.length > 0);
+          if (waitingAuth) {
+            statusSlot.setAttribute("data-no996-waiting-indicator", "");
+            statusSlot.setAttribute("role", "status");
+            statusSlot.setAttribute("aria-label", "\u7B49\u5F85\u6388\u6743\u6216\u8F93\u5165");
+            statusSlot.title = "\u7B49\u5F85\u6388\u6743\u6216\u8F93\u5165";
+            statusSlot.textContent = "\u5F85\u786E\u8BA4";
+            statusSlot.style.cssText = "flex:none;font-size:11px;color:var(--dsw-alias-state-warning-primary,#d97706);";
+          } else if (session.running && !session.archived && !session.unavailable) {
+            statusSlot.setAttribute("data-no996-running-spinner", "");
+            statusSlot.setAttribute("role", "status");
+            statusSlot.setAttribute("aria-label", "\u8FD0\u884C\u4E2D");
+            statusSlot.title = "\u6B63\u5728\u6267\u884C";
+            statusSlot.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${ICONS.spinner}</svg>`;
+          } else {
+            statusSlot.textContent = relative(session.updatedAt);
+            statusSlot.style.cssText = "flex:none;font-size:11px;opacity:.45;";
+          }
+          open.append(title, statusSlot);
           open.addEventListener("mouseenter", () => {
             open.style.background = "var(--bg-hover, rgba(127,127,127,.12))";
           });
@@ -4007,15 +3962,21 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     };
     let lastKey = "";
     let pollTimer = null;
+    const onVisibleRefresh = () => {
+      if (doc.visibilityState === "visible" && list && list.isConnected && list.offsetParent !== null) {
+        refresh();
+      }
+    };
     const startPolling = () => {
       if (pollTimer !== null) return;
       const view2 = doc.defaultView;
       if (!view2?.setInterval) return;
       pollTimer = view2.setInterval(() => {
-        if (doc.visibilityState === "hidden" || !list || !list.isConnected) return;
+        if (doc.visibilityState === "hidden" || !list || !list.isConnected || list.offsetParent === null) return;
         refresh();
-      }, 2e3);
-      view2.addEventListener?.("focus", refresh);
+      }, 3e4);
+      view2.addEventListener?.("focus", onVisibleRefresh);
+      doc.addEventListener?.("visibilitychange", onVisibleRefresh);
     };
     const menuButton = (parent, label, onClick, { checked = false, danger = false, icon: iconName = "" } = {}) => {
       const button = doc.createElement("button");
@@ -5084,66 +5045,147 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
 
   // src/ui/film-mode-control.mjs
   var ICON = ["M3 10h18", "M6 10V6l4 2 2-4 4 2V10", "M4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9", "M8 14h3", "M14 14h2"];
+  function makeOpId() {
+    return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
   function createFilmModeControl(React) {
     const h = React.createElement;
-    async function post(payload) {
+    async function post(payload, signal) {
       const response = await fetch("/api/no996-openfilm/film-mode", {
         method: "POST",
         credentials: "same-origin",
+        signal,
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(payload)
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.ok) throw new Error(data?.code || `HTTP ${response.status}`);
-      return data;
+      if (response.status === 409 && data) {
+        return { conflict: true, data };
+      }
+      if (!response.ok || !data?.ok) {
+        throw Object.assign(new Error(data?.code || `HTTP ${response.status}`), { code: data?.code || `HTTP_${response.status}` });
+      }
+      return { conflict: false, data };
     }
     return function FilmModeControl({ sessionId }) {
       const [data, setData] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState("");
       const [open, setOpen] = React.useState(false);
       const anchor = React.useRef(null);
       const menu = React.useRef(null);
+      const epochRef = React.useRef(0);
+      const activeSessionRef = React.useRef("");
+      const positionMenu = React.useCallback(() => {
+        const popup = menu.current;
+        const rect = anchor.current?.getBoundingClientRect();
+        if (!popup || !rect || !popup.matches?.(":popover-open")) return;
+        const box = popup.getBoundingClientRect();
+        const above = rect.top - box.height - 6;
+        popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8))}px`;
+        popup.style.top = `${Math.max(8, Math.min(above >= 8 ? above : rect.bottom + 6, window.innerHeight - box.height - 8))}px`;
+      }, []);
       React.useEffect(() => {
         if (typeof sessionId !== "string" || !sessionId) return void 0;
-        let live = true;
-        post({ action: "get", sessionId }).then((value) => {
-          if (live) setData(value);
+        epochRef.current += 1;
+        const myEpoch = epochRef.current;
+        activeSessionRef.current = sessionId;
+        setError("");
+        setBusy(false);
+        try {
+          menu.current?.hidePopover?.();
+        } catch {
+        }
+        const controller = new AbortController();
+        post({ action: "get", sessionId }, controller.signal).then(({ data: value }) => {
+          if (epochRef.current !== myEpoch || activeSessionRef.current !== sessionId) return;
+          setData(value);
         }).catch(() => {
-          if (live) setData({ ok: false, visible: false });
+          if (controller.signal.aborted || epochRef.current !== myEpoch) return;
+          setData({ ok: false, visible: false });
         });
+        const onFocus = () => {
+          if (epochRef.current !== myEpoch || activeSessionRef.current !== sessionId) return;
+          post({ action: "get", sessionId }).then(({ data: value }) => {
+            if (epochRef.current !== myEpoch || activeSessionRef.current !== sessionId) return;
+            setData(value);
+          }).catch(() => {
+          });
+        };
+        window.addEventListener("focus", onFocus);
         return () => {
-          live = false;
+          controller.abort();
+          window.removeEventListener("focus", onFocus);
         };
       }, [sessionId]);
-      const choose = React.useCallback(async (patch) => {
-        if (busy) return;
+      React.useEffect(() => {
+        if (!open) return void 0;
+        positionMenu();
+        const onRelayout = () => positionMenu();
+        window.addEventListener("resize", onRelayout);
+        window.addEventListener("scroll", onRelayout, true);
+        return () => {
+          window.removeEventListener("resize", onRelayout);
+          window.removeEventListener("scroll", onRelayout, true);
+        };
+      }, [open, positionMenu]);
+      const choose = React.useCallback(async (patch, closeAfter = false) => {
+        if (busy || !sessionId) return;
+        const myEpoch = epochRef.current;
+        const targetSession = sessionId;
+        const expectedRevision = typeof data?.state?.revision === "string" ? data.state.revision : void 0;
         setBusy(true);
+        setError("");
         try {
-          const next = await post({ action: "set", sessionId, ...patch });
-          setData(next);
+          const res = await post({
+            action: "set",
+            sessionId: targetSession,
+            ...patch,
+            ...expectedRevision ? { expectedRevision } : {},
+            operationId: makeOpId()
+          });
+          if (epochRef.current !== myEpoch || activeSessionRef.current !== targetSession) return;
+          if (res.conflict) {
+            if (res.data?.latest) {
+              setData((prev) => prev ? { ...prev, state: res.data.latest } : prev);
+            }
+            setError("\u72B6\u6001\u5DF2\u5728\u53E6\u4E00\u7AEF\u66F4\u65B0\uFF0C\u5DF2\u540C\u6B65\u6700\u65B0\u503C\uFF0C\u8BF7\u91CD\u9009\u3002");
+            return;
+          }
+          setData(res.data);
+          if (closeAfter) {
+            try {
+              menu.current?.hidePopover?.();
+            } catch {
+            }
+            anchor.current?.focus?.();
+          }
         } catch {
+          if (epochRef.current === myEpoch && activeSessionRef.current === targetSession) {
+            setError("\u672A\u4FDD\u5B58 \xB7 \u8BF7\u91CD\u8BD5");
+          }
         } finally {
-          setBusy(false);
+          if (epochRef.current === myEpoch && activeSessionRef.current === targetSession) {
+            setBusy(false);
+          }
         }
-      }, [busy, sessionId]);
+      }, [busy, sessionId, data?.state?.revision]);
       const toggle = () => {
         const popup = menu.current;
         if (!popup) return;
         if (popup.matches(":popover-open")) {
           popup.hidePopover();
+          anchor.current?.focus?.();
           return;
         }
-        const rect = anchor.current?.getBoundingClientRect();
         popup.showPopover();
-        if (!rect) return;
-        const box = popup.getBoundingClientRect();
-        const above = rect.top - box.height - 6;
-        popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8))}px`;
-        popup.style.top = `${Math.max(8, Math.min(above >= 8 ? above : rect.bottom + 6, window.innerHeight - box.height - 8))}px`;
+        positionMenu();
       };
       if (!data?.visible) return null;
       const state = data.state ?? {};
+      const currentChoice = state.choice || state.mode || "auto";
       const options = Array.isArray(data.options) ? data.options : [];
+      const bound = data.scope === "bound" || data.scope === "work" || data.scope === "panel";
       return h(
         React.Fragment,
         null,
@@ -5153,10 +5195,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             ref: anchor,
             type: "button",
             className: "no996-fm-trigger",
-            "data-no996-film-mode": state.mode || "",
+            "data-no996-film-mode": currentChoice,
+            "data-no996-film-phase": state.effective || "chat",
             title: `${state.label || "\u5236\u7247\u6A21\u5F0F"}\uFF1A${state.description || ""}`,
             "aria-haspopup": "menu",
             "aria-expanded": open,
+            disabled: busy,
             onClick: toggle
           },
           h(
@@ -5164,7 +5208,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
             ICON.map((d) => h("path", { key: d, d }))
           ),
-          h("span", { className: "no996-fm-label" }, state.shortLabel || state.label || "\u5236\u7247\u6A21\u5F0F")
+          h("span", { className: "no996-fm-label" }, state.shortLabel || state.label || "\u81EA\u52A8")
         ),
         h(
           "div",
@@ -5174,27 +5218,38 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             popover: "auto",
             role: "menu",
             "aria-label": "\u5236\u7247\u6A21\u5F0F",
-            onToggle: (event) => setOpen(event.newState === "open")
+            onToggle: (event) => {
+              const isOpen = event.newState === "open";
+              setOpen(isOpen);
+              if (!isOpen) anchor.current?.focus?.();
+            },
+            onKeyDown: (event) => {
+              if (event.key === "Escape") {
+                try {
+                  menu.current?.hidePopover?.();
+                } catch {
+                }
+                anchor.current?.focus?.();
+              }
+            }
           },
+          error ? h("p", { className: "no996-fm-error", role: "alert" }, error) : null,
           options.map((option) => h(
             "button",
             {
               key: option.id,
               type: "button",
               role: "menuitemradio",
-              "aria-checked": option.id === state.mode ? "true" : "false",
+              "aria-checked": option.id === currentChoice ? "true" : "false",
               className: "no996-fm-option",
               disabled: busy,
-              onClick: () => {
-                menu.current?.hidePopover?.();
-                void choose({ mode: option.id });
-              }
+              onClick: () => void choose({ choice: option.id }, true)
             },
             h(
               "span",
               { className: "no996-fm-option-main" },
               h("span", { className: "no996-fm-option-label" }, option.label),
-              option.id === state.mode ? h("span", { className: "no996-fm-current" }, "\u5F53\u524D") : null
+              option.id === currentChoice ? h("span", { className: "no996-fm-current" }, "\u5F53\u524D") : null
             ),
             h("span", { className: "no996-fm-option-hint" }, option.description)
           )),
@@ -5205,14 +5260,14 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
               type: "checkbox",
               checked: state.autoExport === true,
               disabled: busy,
-              onChange: (event) => void choose({ autoExport: event.target.checked })
+              onChange: (event) => void choose({ autoExport: event.target.checked }, false)
             }),
             h("span", null, "\u5B8C\u6210\u540E\u81EA\u52A8\u5BFC\u51FA")
           ),
           h(
             "p",
             { className: "no996-fm-note" },
-            data.scope === "panel" ? "\u526A\u8F91\u5DE5\u5177\u6309\u6A21\u5F0F\u542F\u7528\uFF1B\u5B9E\u9645\u5DE5\u5177\u4EE5\u672C\u8F6E\u8BF7\u6C42\u4E3A\u51C6\u3002" : "\u7ED1\u5B9A\u526A\u8F91\u9879\u76EE\u540E\u6309\u6A21\u5F0F\u542F\u7528\u526A\u8F91\u5DE5\u5177\u3002"
+            bound ? `\u5DF2\u5173\u8054\u5F71\u7247 \xB7 \u5F53\u524D\u9636\u6BB5 ${state.effective || "chat"} \xB7 \u4E0B\u6B21\u51C6\u5907\u5DE5\u5177\u65F6\u751F\u6548` : "\u526A\u8F91\u9884\u8BBE \xB7 \u672A\u5173\u8054\u5F71\u7247\uFF0C\u6253\u5F00\u5F71\u7247\u9879\u76EE\u540E\u542F\u7528\u9879\u76EE\u5DE5\u5177\u3002"
           )
         )
       );
@@ -5221,13 +5276,15 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   function installFilmModeStyle(doc) {
     const style = doc.createElement("style");
     style.textContent = `
-  .no996-fm-trigger{display:inline-flex;align-items:center;gap:6px;height:28px;max-width:200px;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer}
+  .no996-fm-trigger{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;min-width:6.2em;max-width:7.5em;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex:none}
   .no996-fm-trigger:hover,.no996-fm-trigger[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
   .no996-fm-trigger:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}
+  .no996-fm-trigger:disabled{opacity:.6;cursor:wait}
   .no996-fm-trigger>svg{flex:none}
   .no996-fm-label{overflow:hidden;text-overflow:ellipsis}
-  @container (width<=560px){.no996-fm-label{display:none}.no996-fm-trigger{padding:0 6px}}
-  .no996-fm-menu{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:248px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay,#242428));color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:var(--dsw-elevation-prominent);backdrop-filter:none}
+  @container (width<=560px){.no996-fm-label{display:none}.no996-fm-trigger{min-width:28px;padding:0 6px}}
+  .no996-fm-menu{position:fixed;inset:auto;z-index:1100;margin:0;box-sizing:border-box;width:256px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay,#242428));color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:var(--dsw-elevation-prominent);backdrop-filter:none}
+  .no996-fm-error{margin:2px 4px 4px;padding:4px 6px;border-radius:6px;background:rgba(239,68,68,.12);color:var(--dsw-alias-label-primary);font-size:11px;line-height:1.35}
   .no996-fm-option{display:flex;width:100%;flex-direction:column;gap:1px;padding:6px 8px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
   .no996-fm-option:hover{background:var(--dsw-alias-interactive-bg-hover)}
   .no996-fm-option:focus-visible{outline:1px solid var(--dsw-alias-label-primary);outline-offset:-2px}
@@ -5236,7 +5293,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   .no996-fm-current{padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:16px}
   .no996-fm-option-hint{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.35}
   .no996-fm-toggle{display:flex;align-items:center;gap:8px;margin-top:2px;padding:6px 8px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
-  .no996-fm-note{margin:0;padding:2px 8px 4px;color:var(--dsw-alias-label-tertiary);font-size:11px}
+  .no996-fm-note{margin:0;padding:4px 8px 4px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.35}
   `;
     doc.head.append(style);
     return () => style.remove();

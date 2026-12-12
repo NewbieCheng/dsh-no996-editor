@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 export const inject = ['skills'];
 
 const defaultSkillsDir = () => join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'skills');
+const cachedByDir = new Map();
 
 /** Parse minimal YAML frontmatter (`name`, `description`) and markdown body. */
 function parseSkillMarkdown(raw, fallbackName) {
@@ -25,13 +26,15 @@ function parseSkillMarkdown(raw, fallbackName) {
 }
 
 /**
- * Register every `SKILL.md` under `skillsDir` into the current Cordis scope.
- * @param {object} ctx - Preset-scoped Cordis context with `ctx.skills`
- * @param {{ skillsDir?: string }} [config]
+ * Read every `SKILL.md` under `skillsDir` with in-process read-only caching
+ * so repeated menu opens do not rescan disk synchronously.
  */
 export function bundledFilmSkills(dir = defaultSkillsDir()) {
+  if (cachedByDir.has(dir)) return cachedByDir.get(dir);
   if (!existsSync(dir)) return [];
-  const entries = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
+  const entries = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
   const skills = [];
   for (const entry of entries) {
     const skillDir = join(dir, entry.name);
@@ -39,13 +42,24 @@ export function bundledFilmSkills(dir = defaultSkillsDir()) {
     if (!existsSync(file)) continue;
     const raw = readFileSync(file, 'utf8');
     const parsed = parseSkillMarkdown(raw, entry.name);
-    skills.push({ ...parsed, path: file, source: 'bundled', resourceBase: { kind: 'directory', path: skillDir } });
+    skills.push(Object.freeze({
+      ...parsed,
+      path: file,
+      source: 'bundled',
+      resourceBase: Object.freeze({ kind: 'directory', path: skillDir }),
+    }));
   }
-  return skills;
+  const frozen = Object.freeze(skills);
+  cachedByDir.set(dir, frozen);
+  return frozen;
+}
+
+export function clearBundledFilmSkillsCache() {
+  cachedByDir.clear();
 }
 
 export function apply(ctx, config = {}) {
-  const disposers = bundledFilmSkills(config.skillsDir || undefined).map(skill => ctx.skills.register(skill));
+  const disposers = bundledFilmSkills(config.skillsDir || undefined).map((skill) => ctx.skills.register(skill));
   return () => {
     for (const dispose of disposers) {
       try { dispose?.(); } catch { /* already disposed */ }

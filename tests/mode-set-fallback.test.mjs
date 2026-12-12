@@ -15,8 +15,8 @@ test('without an agent, the fallback store still takes a mode change', async () 
     set: async (projectId, conversation, patch) => { calls.push([projectId, conversation, patch]); return (state = { ...patch, effective: 'chat' }); },
   });
   const result = await rpc('agent:mode-set', { projectId: 'project1', conversation: 's1', mode: 'chat' });
-  assert.deepEqual(calls, [['project1', 's1', { mode: 'chat' }]]);
-  assert.deepEqual(result, { mode: 'chat', effective: 'chat' });
+  assert.deepEqual(calls, [['project1', 's1', { choice: 'chat', mode: 'chat' }]]);
+  assert.deepEqual(result, { choice: 'chat', mode: 'chat', effective: 'chat' });
   assert.deepEqual(await rpc('agent:mode', { projectId: 'project1', conversation: 's1' }), result);
 });
 

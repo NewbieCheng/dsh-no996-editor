@@ -400,7 +400,7 @@ const dispose = ctx.skills.registerProvider(control => ({
 | PR 3 · 操作体验 P0 | `src/ui/film-mode-control.mjs`、`settings-section.mjs`、`studio-entry.js`、`CHAT/App.tsx`、`components/{WorkModePill,ConversationSessionBar}.tsx`、`lib/local-agent-run.ts`、各语言文案；拆批量面板 | 只切模式不跳页，只有点作品才导航；活动任务不中断；键盘可达；窄屏不挤压发送 | 整包回退，不动任务数据 |
 | PR 4 · 技能与提示 P1 | `+skill-catalog`、`+film-skill-provider`；`openfilm-skills`、`film-skill-selection`、`creation-library`、`openfilm-prompt`、`film-intent`、`cordis.patch.yml` 和两端发送参数 | 三类来源分清，关闭/修改/跨项目/同名冲突均有自动化；不重复注入；手选与自动选用权限独立 | provider 关闭，保留原引用；不删除本地技能 |
 | PR 5 · 可观测与性能 P1 | `+film-trace`、`diagnostic-log`、`diagnostic-snapshot`、`host-diagnostics`、`sidebar-editing`、`gateway`、任务面板；逐个试点延迟加载 | 诊断能解释未加载与拒绝；隐私哨兵通过，停用释放监听；提供 P50/P95 和请求字节对比 | 分别关闭延迟加载、缓存和采样，保留错误记录与复核 |
-| PR 6 · 分包 P2 | `+scripts/report-package-layout.mjs`、`scripts/pack-tgz.mjs`、`tests/pack-split-verify.test.mjs`、模板源；更新[分发说明](../reference/packaging-and-distribution.md) | 同一提交的全包与 slim 有独立证据；无素材/禁网/已有影片均通过；重新安装和回退可复现 | 恢复上一次同风味包和锁文件，不更改用户工程 |
+| PR 6 · 分包 P2 | `+scripts/report-package-layout.mjs`、`scripts/pack-tgz.mjs`、`tests/pack-split-verify.test.mjs`、模板源；更新[分发说明](../playbooks/publish.md#分包与兼容) | 同一提交的全包与 slim 有独立证据；无素材/禁网/已有影片均通过；重新安装和回退可复现 | 恢复上一次同风味包和锁文件，不更改用户工程 |
 
 **上线顺序**：Host、Client 和 Studio 共享单一协议，同一候选包一起交付；外置自动技能、延迟 Schema、重依赖懒加载单独控制，默认关闭至离线门槛达标。避免两套状态双写。停用或卸载插件时关闭订阅、取消未完成的读取、释放 tool/provider/context/guard 注册；不取消用户已经确认的后台作业，除非其生命周期契约要求且界面已明确告知。
 
@@ -451,4 +451,4 @@ npm run check
 
 每个阶段提交给维护者：源文件清单、协议差异、风险与关闭方式、实际运行的验证及跳过项、构建指纹。最终附同风味包体对照、两端模式操作证据、技能来源矩阵、一个成功和一个失败的脱敏追踪。若发现原生会话串写、静默重发、无确认派发、用户数据变化、预设污染、错误工作树或日志泄密，立即停止交付。先恢复安全策略和已验证版本，再查根因。
 
-本计划不是安装、发布、切换用户预设或修改真实影片的授权。开发规范见 [AGENTS](../../AGENTS.md)，原生身份与历史边界见[会话说明](../native-session-v2.md)，当前交付状态见[状态页](../STATE.md)。
+本计划不是安装、发布、切换用户预设或修改真实影片的授权。开发规范见 [AGENTS](../../AGENTS.md)，原生身份与历史边界见[会话说明](../reference/storage.md#找回剪辑对话)，当前交付状态见[状态页](../STATE.md)。

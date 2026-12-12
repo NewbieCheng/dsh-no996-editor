@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/App.tsx b/apps/desktop/chat/src/App.tsx
-index 001a31f..015d9ad 100644
+index 001a31f..4d065e0 100644
 --- a/apps/desktop/chat/src/App.tsx
 +++ b/apps/desktop/chat/src/App.tsx
 @@ -8,22 +8,23 @@
@@ -38,7 +38,7 @@ index 001a31f..015d9ad 100644
  import { deriveProjectTurns } from '@/lib/project-versions';
  import { makePlaceholder, mergeAssetLists } from '@/lib/asset-lists';
  import { isEmptyBackgroundTurn } from '@/lib/unprompted';
-@@ -46,26 +46,22 @@ import {
+@@ -46,26 +46,24 @@ import {
    localAgentTurn,
    makeLocalAgentTurnId,
    onUnpromptedTurn,
@@ -51,6 +51,8 @@ index 001a31f..015d9ad 100644
    saveLocalAgentTurn,
    undoLocalAgentTurn,
 +  attachLocalAgentSession,
++  recordChatDiagEvent,
++  updateChatHealthState,
    useAgentContext,
    useLocalAgentTurn,
    useRunningLocalTurns,
@@ -66,7 +68,7 @@ index 001a31f..015d9ad 100644
  import { referencePictures } from '@/lib/ref-pictures';
  import type { TurnFileChanges } from '@/lib/file-changes';
  import { readBalance, type TurnBalance } from '@/lib/balance';
-@@ -76,16 +72,18 @@ import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
+@@ -76,16 +74,18 @@ import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
  import { accountName, accountTrouble } from '@/lib/account-trouble';
  import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
  import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-film';
@@ -90,18 +92,18 @@ index 001a31f..015d9ad 100644
  import type { TranscriptItem } from '@/lib/agent-transcript';
  import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
  import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
-@@ -94,8 +92,9 @@ import { Divider } from './components/Divider';
+@@ -94,8 +94,9 @@ import { Divider } from './components/Divider';
  import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
  import { inChat } from './lib/chat-layer';
  import { escStopper } from './lib/esc-stop';
 -import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
-+import { readNativePage, useProjectChat } from './lib/chat-store';
++import { isSameTurnIdentity, readNativePage, turnRequestId, useProjectChat } from './lib/chat-store';
  import { givenAfter, pagesToSend } from './lib/skill-pages';
 +import { switchesNote } from './lib/plugin-switches';
  import { ChatProjectContext, WaitingContext } from './lib/developer';
  
  const NO_ITEMS: TranscriptItem[] = [];
-@@ -109,13 +108,8 @@ interface ChatMessage {
+@@ -109,15 +110,10 @@ interface ChatMessage {
    refs: Reference[];
    files: Array<Omit<DesktopAttachment, 'file' | 'previewUrl'>>;
    skills: string[];
@@ -113,9 +115,12 @@ index 001a31f..015d9ad 100644
 -const queued = messageQueue<{ message: ChatMessage; files: DesktopAttachment[] }>();
 -
  /** A stop during preparation leaves the original message ready to send when the task is continued. */
- type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+-type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
++type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure; requestId?: string; nativeSeq?: number };
  
-@@ -165,7 +159,18 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+ const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
+ const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
+@@ -165,7 +161,18 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
    React.useEffect(() => app.onAddSkill?.(() => setAddingSkill(true)), []);
  
    /* the project's chat record, read from its folder before its conversation shows */
@@ -135,7 +140,7 @@ index 001a31f..015d9ad 100644
    const ffState = typeof ffmpeg === 'object' && ffmpeg ? ffmpeg : null;
    /* what Studio and its tools tell, as notices on the composer: each closed stays closed for what it said */
    const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
-@@ -175,7 +180,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -175,7 +182,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
    const banners = (
      <>
        {studioFailed ? notice(`studio:${studioFailed}`, 'error', t('banner.studioFailed').replace('{error}', studioFailed)) : null}
@@ -144,7 +149,7 @@ index 001a31f..015d9ad 100644
        {ffState?.state === 'downloading' ? notice('ffmpeg:downloading', 'info', t('banner.ffmpegDownloading').replace('{n}', String(Math.round((ffState.progress ?? 0) * 100)))) : null}
        {ffState?.state === 'failed' ? notice(`ffmpeg:${ffState.message ?? ''}`, 'error', t('banner.ffmpegFailed').replace('{error}', ffState.message ?? '')) : null}
        {browser?.state === 'downloading' ? notice('browser:downloading', 'info', t('banner.browserDownloading')) : null}
-@@ -194,21 +199,13 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -194,21 +201,13 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
        {/* shell.css owns the single line below the window's top bar. The seam on the right is the resize handle. */}
        <Divider />
        <div className="flex min-h-0 flex-1 flex-col">
@@ -168,7 +173,7 @@ index 001a31f..015d9ad 100644
                <div className="flex shrink-0 flex-col gap-2 px-4 pb-3 empty:hidden">{banners}</div>
              </aside>
            )}
-@@ -224,34 +221,127 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
+@@ -224,34 +223,129 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
  /** the app tells no placement: nothing to listen to */
  const noPlacementChange = () => () => {};
  
@@ -253,6 +258,8 @@ index 001a31f..015d9ad 100644
 +  }, [project.id, projectKey, requested, requestAttempt]);
    const shownSession = React.useRef(sessionId);
 -  React.useEffect(() => { saveLastSession(projectKey, sessionId); }, [projectKey, sessionId]);
++  const sessionSwitchGen = React.useRef(0);
++  const loadedSessions = React.useRef(new Set<string>());
 +
 +  const [listError, setListError] = React.useState('');
 +  React.useEffect(() => {
@@ -308,20 +315,22 @@ index 001a31f..015d9ad 100644
    }, [projectKey]);
    /* the conversation shown is read: its unread mark (the sidebar's dot) goes as it is opened */
    React.useEffect(() => {
-@@ -262,10 +352,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -262,10 +356,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* ── turns: the ones kept on this Mac, and the one running now ── */
    const readTurns = (id: string): Turn[] => {
 +    if (!id || id.startsWith('draft-')) return [];
      const saved = loadLocalAgentTurns(projectKey, id);
      for (const entry of saved) primeStoredTranscript(entry.turn.id, entry.items);
-     const live = runningLocalTurns(projectKey).filter((r) => r.sessionId === id).map((r) => r.turn);
+-    const live = runningLocalTurns(projectKey).filter((r) => r.sessionId === id).map((r) => r.turn);
 -    return mergeAssetLists([...saved.map((entry) => entry.turn), ...live], []);
-+    return mergeAssetLists([...live, ...saved.filter(x => !live.some(t => t.id === x.turn.id)).map(x => x.turn)], []);
++    const live = runningLocalTurns(projectKey).filter((r) => r.sessionId === id).map((r) => r.turn as ChatTurn);
++    const dedupedSaved = saved.filter(x => !live.some(t => isSameTurnIdentity(t, x.turn))).map(x => x.turn);
++    return mergeAssetLists([...live, ...dedupedSaved], []);
    };
    const [turns, setTurns] = React.useState<Turn[]>(() => readTurns(sessionId));
    const resumeRequests = React.useRef(new Map<string, () => void>());
-@@ -282,9 +373,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -282,19 +378,21 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /** This turn is over: the Mac keeps it, the conversation shows it as it ended. */
    function settleLocalTurn(meta: LocalAgentTurnMeta, turn: LocalAgentTurn, patch: Partial<ChatTurn & TurnBalance>): ChatTurn {
      const id = meta.turnId;
@@ -331,7 +340,25 @@ index 001a31f..015d9ad 100644
      finishRunningLocalTurn(id);
      /* the model that answered, for an agent whose session names none (GitHub Copilot's): its footer says it */
      if (turn.model) patch = { ...patch, localAgent: { id: meta.agent, model: turn.model } };
-@@ -307,36 +395,42 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+-    const done: ChatTurn = { ...(meta.turn as ChatTurn), ...patch, updatedAt: new Date().toISOString() };
++    const reqId = turnRequestId(meta.turn as ChatTurn) || turnRequestId({ id });
++    const done: ChatTurn = { ...(meta.turn as ChatTurn), ...patch, ...(reqId ? { requestId: reqId } : {}), updatedAt: new Date().toISOString() };
+     primeStoredTranscript(id, turn.items);
+     saveLocalAgentTurn(meta.projectId, done, turn.items);
++    recordChatDiagEvent('CHAT_TURN_SETTLED', {
++      status: done.status || 'unknown',
++      hasError: Boolean(done.error),
++    }, { sessionId: meta.sessionId, requestId: reqId || id, durationMs: meta.startedAt ? Date.now() - meta.startedAt : undefined });
+     /* a turn the agent started by itself that ended with nothing in it leaves no line behind */
+     setTurns((list) => (isEmptyBackgroundTurn(done, turn.items)
+-      ? list.filter((item) => item.id !== id)
+-      : list.map((item) => (item.id === id ? { ...item, ...patch, updatedAt: done.updatedAt } : item))));
++      ? list.filter((item) => !isSameTurnIdentity(item as ChatTurn, done))
++      : list.map((item) => (isSameTurnIdentity(item as ChatTurn, done) ? { ...item, ...patch, ...(reqId ? { requestId: reqId } : {}), updatedAt: done.updatedAt } : item))));
+     return done;
+   }
+ 
+@@ -307,36 +405,120 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => { current = false; };
    }, [project.id]);
  
@@ -341,11 +368,16 @@ index 001a31f..015d9ad 100644
 +  const [pageError, setPageError] = React.useState('');
 +  const [before, setBefore] = React.useState<number | null>(null);
 +  const [nativeState, setNativeState] = React.useState('');
++  const [historyStatus, setHistoryStatus] = React.useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
 +  const [reload, retryPage] = React.useReducer(n => n + 1, 0);
 +  const earlier = React.useRef<() => void>(() => {});
 +  const summary = sessions.find(s => s.id === sessionId) as (ProjectSessionItem & { running?: boolean; unavailable?: boolean }) | undefined;
++  const summaryRunningRef = React.useRef(false);
++  summaryRunningRef.current = Boolean(summary?.running);
 +  const isDraft = sessionId.startsWith('draft-');
-+  const chatRestored = Boolean(sessionId && (isDraft || (pageFor === sessionId && !pageError && !nativeState && summary && !summary.unavailable && !summary.archived)));
++  const historyReady = Boolean(sessionId && (isDraft || pageFor === sessionId || loadedSessions.current.has(sessionId)));
++  const chatRestored = Boolean(sessionId && (isDraft || (historyReady && !pageError && !nativeState && summary && !summary.unavailable && !summary.archived)));
++
    React.useEffect(() => {
 -    let alive = true;
 -    void recoverLocalAgentTurns(projectKey).then((list) => {
@@ -354,8 +386,68 @@ index 001a31f..015d9ad 100644
 -        registerRunningLocalTurn({
 -          id: r.meta.turnId, projectId: projectKey, projectTitle: r.meta.projectTitle, sessionId: r.meta.sessionId,
 -          agent: r.meta.agent, prompt: r.meta.prompt, startedAt: r.meta.startedAt, turn: r.meta.turn as Turn,
--        });
--        bump();
++    let disposed = false, loading = false, observing = false;
++    let older: number | null = null;
++    const myGen = sessionSwitchGen.current;
++    const current = () => !disposed && sessionId === shownSession.current && myGen === sessionSwitchGen.current;
++
++    if (!sessionId || isDraft) {
++      setBefore(null);
++      setPageError('');
++      setNativeState('');
++      setHistoryStatus('ready');
++      updateChatHealthState({ historyStatus: 'ready', sessionStatus: isDraft ? 'draft' : 'idle', lastError: '' });
++      return;
++    }
++
++    const alreadyLoaded = loadedSessions.current.has(sessionId);
++    if (!alreadyLoaded) {
++      // First time entering this session: show non-blocking loading indicator without locking the chat pane.
++      setBefore(null);
++      setPageError('');
++      setNativeState('');
++      setHistoryStatus('loading');
++      updateChatHealthState({ historyStatus: 'loading' });
++    } else {
++      // Already opened session: silent background refresh — keep existing history & input intact.
++      setPageError('');
++    }
++
++    const read = async (more = false) => {
++      if (!current() || loading || (more && older == null)) return;
++      loading = true;
++      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
++      try {
++        const timeout = new Promise<never>((_, reject) => {
++          timeoutHandle = setTimeout(() => reject(new Error('读取原生会话超时，请点击重新载入。')), 15000);
++          if (typeof timeoutHandle === 'object' && timeoutHandle && 'unref' in timeoutHandle) {
++            (timeoutHandle as { unref: () => void }).unref();
++          }
+         });
++        const page = await Promise.race([
++          readNativePage(projectKey, sessionId, current, more ? older! : undefined),
++          timeout,
++        ]);
++        if (!page || !current()) {
++          if (!current()) recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'history-effect', reason: 'stale-gen' }, { sessionId });
++          return;
++        }
++        observing = Boolean(page.running || page.queued || page.pending?.length);
++        older = page.beforeSeq;
++        loadedSessions.current.add(sessionId);
++        setBefore(older);
++        const localRunningNow = runningLocalTurns(projectKey).some(r => r.sessionId === sessionId);
++        setNativeState(
++          page.archived ? '已归档，请先恢复对话。'
++            : page.pending?.length ? '等待输入或授权，请查看 DSH。'
++              : page.queued ? `排队中（${page.queued}）`
++                : (page.running && !localRunningNow) ? 'DSH 正在执行，已接回此会话。如需停止，请在 DSH 操作。' : '',
++        );
++        setPageError('');
++        setPageFor(sessionId);
++        setHistoryStatus('ready');
++        updateChatHealthState({ historyStatus: 'ready', lastError: '' });
+         bump();
 -        void r.finished.then((result) => {
 -          if (result.ok) settleLocalTurn(r.meta, r.turn, result.stopReason === 'cancelled' ? STOPPED : { status: 'ready' });
 -          else if (r.turn.interrupted) settleLocalTurn(r.meta, r.turn, STOPPED);
@@ -366,7 +458,14 @@ index 001a31f..015d9ad 100644
 -            settleLocalTurn(r.meta, r.turn, { status: 'error', error: reason, modelConnection: result.modelConnection, ...(balance ? { balance } : {}) });
 -          }
 -        }).finally(() => { r.ack(); bump(); afterStop(r.meta.turnId); });
--      }
++      } catch (error) {
++        if (current()) {
++          const msg = String(error);
++          setPageError(msg);
++          setHistoryStatus('error');
++          updateChatHealthState({ historyStatus: 'error', lastError: msg });
++        }
+       }
 -      /* then the turns only the logs have (the app closed on them before they were kept): made again, and shown */
 -      return recoverLoggedTurns(projectKey).then((made) => { if (made && alive) bump(); });
 -    }).catch(() => {}).finally(() => { if (alive) setChatRestored(true); });
@@ -374,36 +473,39 @@ index 001a31f..015d9ad 100644
 -    // settleLocalTurn only reads stable setters
 -    // eslint-disable-next-line react-hooks/exhaustive-deps
 -  }, [projectKey]);
-+    let disposed = false, loading = false, observing = false;
-+    let older: number | null = null;
-+    const current = () => !disposed && sessionId === shownSession.current;
-+    setBefore(null); setPageError(''); setNativeState(''); setPageFor('');
-+    if (!sessionId || isDraft) return;
-+    const read = async (more = false) => {
-+      if (!current() || loading || (more && older == null)) return;
-+      loading = true;
-+      try {
-+        const page = await readNativePage(projectKey, sessionId, current, more ? older! : undefined);
-+        if (!page || !current()) return;
-+        observing = Boolean(page.running || page.queued || page.pending?.length);
-+        older = page.beforeSeq;
-+        setBefore(older);
-+        setNativeState(page.archived ? '已归档，请先恢复对话。' : page.pending?.length ? '等待输入或授权，请查看 DSH。' : page.queued ? `排队中（${page.queued}）` : page.running ? 'DSH 正在执行，已接回此会话。如需停止，请在 DSH 操作。' : '');
-+        setPageError(''); setPageFor(sessionId); bump();
-+      } catch (error) { if (current()) setPageError(String(error)); }
-+      finally { loading = false; }
++      finally {
++        if (timeoutHandle !== null) clearTimeout(timeoutHandle);
++        loading = false;
++      }
 +    };
 +    earlier.current = () => { void read(true); };
 +    void read();
 +    const timer = window.setInterval(() => {
-+      if (!document.hidden && !runningLocalTurns(projectKey).some(r => r.sessionId === sessionId) && (observing || summary?.running || sessionId.startsWith('work-'))) void read();
++      if (!document.hidden && !runningLocalTurns(projectKey).some(r => r.sessionId === sessionId) && (observing || summaryRunningRef.current || sessionId.startsWith('work-'))) void read();
 +    }, 3000);
 +    return () => { disposed = true; window.clearInterval(timer); };
-+  }, [projectKey, sessionId, isDraft, summary?.updatedAt, summary?.running, summary?.archived, reload]);
++  }, [projectKey, sessionId, isDraft, reload]);
++
++  /* Lightweight UI-stall (longtask > 500ms) observer for diagnostics */
++  React.useEffect(() => {
++    if (typeof PerformanceObserver === 'undefined') return undefined;
++    let observer: PerformanceObserver | null = null;
++    try {
++      observer = new PerformanceObserver((list) => {
++        for (const entry of list.getEntries()) {
++          if (entry.duration >= 500) {
++            recordChatDiagEvent('CHAT_UI_STALL', { name: entry.name || 'longtask' }, { sessionId: shownSession.current, durationMs: entry.duration });
++          }
++        }
++      });
++      observer.observe({ entryTypes: ['longtask'] });
++    } catch { /* longtask not supported in this browser */ }
++    return () => { try { observer?.disconnect(); } catch { /* ignore */ } };
++  }, []);
  
    /* the shown conversation's only: for the moment after another tab is shown, `turns` are still the last one's */
    const ordered = React.useMemo(
-@@ -370,18 +464,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -370,18 +552,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const lastTurnAgent = asset?.sessionId === sessionId ? asset.localAgent?.id : undefined;
    const usedAgent = [overrides?.agent, lastTurnAgent].find((id): id is LocalAgentId => Boolean(id) && isAgentId(id));
    const agent = conversationAgent(usedAgent, la.roster, currentAgent(la));
@@ -428,7 +530,7 @@ index 001a31f..015d9ad 100644
    }, [projectKey, sessionId]);
  
    /* what an agent's command asks before it spends: above the composer, as the agent's own questions are */
-@@ -394,6 +486,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -394,6 +574,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const [scrolled, setScrolled] = React.useState(false);
    const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
    const composerRef = React.useRef<PromptEditorHandle>(null);
@@ -454,7 +556,7 @@ index 001a31f..015d9ad 100644
    /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
       are open, the drawer above meeting it */
    const composerBlockRef = React.useRef<HTMLDivElement>(null);
-@@ -459,18 +570,136 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -459,18 +658,136 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    /* Skills and references open as typing `/` and `@` does, where the caret is */
    const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
    const [dropping, setDropping] = React.useState(false);
@@ -596,7 +698,7 @@ index 001a31f..015d9ad 100644
    /** skills named with the Skills button or `/` (each pill turns into the skill's name, its SKILL.md after the message) */
    const [skillRefs, setSkillRefs] = React.useState<PromptReference[]>([]);
    const composerPills = React.useMemo(
-@@ -491,21 +720,72 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -491,21 +808,72 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return state === 'pending' || state === 'failed' ? state : null;
    }, [attachmentOf]);
    const opensPill = React.useCallback((pill: PromptReference) => isAttachmentPill(pill.id), []);
@@ -673,7 +775,7 @@ index 001a31f..015d9ad 100644
      ])).catch(() => {});
    }, []);
    /** Studio's things become this message's pills (what each points at is kept by its pill's id) */
-@@ -525,6 +805,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -525,6 +893,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      });
      return pills;
    }, []);
@@ -701,7 +803,7 @@ index 001a31f..015d9ad 100644
    /* how full the agent's context is in this conversation: said only once it is nearly full */
    const agentContext = useAgentContext(projectKey, sessionId, agent);
    const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-@@ -561,14 +862,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -561,14 +950,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      setSkillRefs((list) => (list.some((p) => p.id === pill.id) ? list : [...list, pill]));
      return pill;
    }, [skillWords]);
@@ -718,7 +820,7 @@ index 001a31f..015d9ad 100644
    }, [skillPill]);
    /* the skills a message can name: OpenFilm's, and of the agent's own those it has (let in, or all when it cannot be told) */
    const nameableSkills = React.useMemo(() => [
-@@ -579,7 +875,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -579,7 +963,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const newConversation = React.useRef<() => void>(() => {});
    React.useEffect(() => app.onUseSkill?.((skill) => {
      if (skill.newConversation) newConversation.current();
@@ -727,7 +829,7 @@ index 001a31f..015d9ad 100644
    }), [pickSkill]);
    /* a skill added from the examples (AddSkillDialog, at the chat's root), or turned on or off in them: the list read
       again, and the agents' sessions take it up; "make one with the agent" there: its message put in the composer */
-@@ -590,6 +886,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -590,6 +974,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      window.addEventListener(MAKE_SKILL, make);
      return () => { window.removeEventListener(SKILLS_CHANGED, changed); window.removeEventListener(MAKE_SKILL, make); };
    }, [reloadSkills, skillListing, t]);
@@ -760,7 +862,7 @@ index 001a31f..015d9ad 100644
    const mentionProviders = React.useMemo<MentionProvider[]>(() => {
      const picked = selection?.refs ?? [];
      const range = selection ? selectionRange(selection) : null;
-@@ -625,30 +947,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -625,30 +1035,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            select: () => takeStudioRefs(picked),
          }],
        },
@@ -791,7 +893,7 @@ index 001a31f..015d9ad 100644
        {
          id: 'asset',
          groupLabel: t('mention.groupAssets'),
-@@ -661,60 +959,56 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -661,60 +1047,56 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            };
          }),
        },
@@ -877,7 +979,7 @@ index 001a31f..015d9ad 100644
  
    /* A reference from Studio or the conversation becomes a pill where the cursor is. */
    const insertReference = React.useCallback((pill: PromptReference) => {
-@@ -748,11 +1042,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -748,11 +1130,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
  
    /* a question Studio wrote for the person (an example's "Explain how it's made"): in the composer, for them to send */
    React.useEffect(() => app.onAsk?.((request) => {
@@ -907,7 +1009,7 @@ index 001a31f..015d9ad 100644
      });
    }), [takeStudioRefs]);
  
-@@ -801,10 +1109,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -801,10 +1197,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        else if (file.previewUrl) setOpenedFile({ name: file.name, kind: file.kind, url: file.previewUrl, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
        return;
      }
@@ -918,7 +1020,7 @@ index 001a31f..015d9ad 100644
      const ref = refFromPill(pill);
      if (ref) app.showInStudio(ref);
    }, [attachmentOf]);
-@@ -867,31 +1171,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -867,31 +1259,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const stopTurn = React.useCallback((id: string) => {
      if (resumeRequests.current.delete(id)) { renderResume(); return; }
      if (stopRequests.current.has(id)) return;
@@ -960,7 +1062,7 @@ index 001a31f..015d9ad 100644
  
    /**
     * One turn of the conversation: shown at once, kept, and settled by `settlers` when the agent is done with it. The
-@@ -905,15 +1195,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -905,15 +1283,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
      } = {},
    ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; markSent: () => void } {
@@ -976,7 +1078,23 @@ index 001a31f..015d9ad 100644
      const agent = by;
      const sessionId = conversation;
      const shown = conversation === shownSession.current;
-@@ -955,9 +1236,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -942,22 +1311,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     if (resumedWith) turn.notice('composer.resumedWith', resumedWith);
+     const started: ChatTurn = recovery ? {
+       ...recovery, status: 'generating', error: null, cancelReason: null, unsent: undefined, modelConnection: undefined, localAgent,
++      requestId: turnRequestId(recovery) || turnRequestId({ id }),
+       updatedAt: new Date().toISOString(),
+     } : {
+       ...makePlaceholder(id, 'video', instruction, { projectId: projectKey, sessionId }),
++      requestId: turnRequestId({ id }),
+       ...(promptDisplay ? { promptDisplay } : {}),
+       ...(attachments?.length ? { attachments } : {}),
+       localAgent,
+       ...(origin ? { origin } : {}),
+-    } as Turn;
++    } as ChatTurn;
+     if (shown) setTurns((list) => mergeAssetLists([started], list));
+     /* the conversation is named by the words: a reference reads as its name there, not as "[1: name]" */
      const title = instruction.replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
      /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
         A turn the agent started by itself keeps no options: the person chose none there */
@@ -987,7 +1105,7 @@ index 001a31f..015d9ad 100644
        agentPrefs: conversationPrefsAfterTurn(s, agent, origin ? undefined : keptPrefs(options, prefs)),
      }));
      const meta: LocalAgentTurnMeta = {
-@@ -971,8 +1251,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -971,8 +1341,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      /* the project's files as the turn found them (read before the agent is sent anything); once the turn settles,
         what it changed in them is kept with it and shown under its reply. The turn settles first: comparing the files
         is not worth keeping the person waiting for */
@@ -998,7 +1116,7 @@ index 001a31f..015d9ad 100644
      /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
         interrupted, what it did so far shown and the next message going on from there */
      let keeping: ReturnType<typeof setTimeout> | null = null;
-@@ -1031,7 +1311,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1031,7 +1401,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        if (sessionId !== shownSession.current) editSession(sessionId, { unread: true });
      };
      /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
@@ -1007,7 +1125,7 @@ index 001a31f..015d9ad 100644
      const stopped = () => turn.interrupted || stopRequests.current.has(id);
      return Promise.all([prepared, ready]).then(([{ text, images, skills, said }]) => stopped()
        ? { stopReason: 'cancelled', lastTurnId: id }
-@@ -1045,7 +1325,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1045,7 +1415,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            images,
            turn,
            options: prefs,
@@ -1016,18 +1134,15 @@ index 001a31f..015d9ad 100644
            onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
            /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
            onStarted: said,
-@@ -1064,9 +1344,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1064,7 +1434,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          })).then(
        ({ stopReason, lastTurnId }) => finish(lastTurnId, stopReason === 'cancelled' ? STOPPED : { status: 'ready' }),
        (error: unknown) => {
 -        if (stopped()) { finish(id, STOPPED); return; }
          /* the ACP adapter wraps the agent's own message as JSON-RPC "Internal error: …": the message is the reason */
          const reason = (error instanceof Error ? error.message : String(error)).replace(/^Internal error:\s*/i, '').trim() || String(error);
-+        if (sessionId === shownSession.current) setFollowUpError(reason);
          /* the service the app's own agent runs on has no balance left: said as such, with its page, not as an error */
-         const balance = readBalance((error as { balance?: unknown } | null)?.balance);
-         const modelConnection = (error as Partial<LocalAgentFailure> | null)?.modelConnection;
-@@ -1074,7 +1354,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1074,7 +1443,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          (localAgentTurn(lastTurnId ?? id) ?? turn).patch(balance ? { balance } : { error: reason });
          finish(lastTurnId, { status: 'error', error: reason, modelConnection, ...(balance ? { balance } : {}) });
        },
@@ -1036,7 +1151,7 @@ index 001a31f..015d9ad 100644
    }
  
    /* what the person undid in a conversation (its last turns, an earlier turn's changes), told with the next message
-@@ -1094,25 +1374,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1094,25 +1463,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      notesOfUndo.undone(sessionId, entry.agent ?? agent);
      const names = (list: string[]): string => list.slice(0, 3).join(', ') + (list.length > 3 ? ` (+${list.length - 3})` : '');
      const kept = done.kept ?? [];
@@ -1064,7 +1179,7 @@ index 001a31f..015d9ad 100644
      const studio = new Map<string, Reference>();
      const files: PromptReference[] = [];
      const named: PromptReference[] = [];
-@@ -1131,6 +1394,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1131,6 +1483,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    };
    const undoNow = React.useRef(undoTurn);
    undoNow.current = undoTurn;
@@ -1089,7 +1204,7 @@ index 001a31f..015d9ad 100644
    /* the last turn's Undo, for the conversation shown and none running: asked on the composer first */
    const [undoAsk, setUndoAsk] = React.useState<ProjectVersion | null>(null);
    const onUndo = React.useMemo(() => (
-@@ -1143,38 +1424,35 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1143,39 +1513,54 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
      const session = loadSessions(projectKey).find((s) => s.id === conversation);
      const agentSession = session?.agentSessions?.[by] ?? null;
@@ -1138,15 +1253,35 @@ index 001a31f..015d9ad 100644
    }
  
 -  function submitFollowUp(): void {
-+  const creating = React.useRef(false);
+-    if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
++  const creatingDraft = React.useRef<{ draftId: string; gen: number } | null>(null);
 +  async function submitFollowUp(): Promise<void> {
-+    if (creating.current || shownSession.current !== sessionId) return;
-+    if (runningLocalTurns(projectKey).some(row => row.sessionId === sessionId)) return;
-+    if (requested || !sessionId || !followUpFilled) return;
-     if (!latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
++    if (creatingDraft.current && creatingDraft.current.draftId === sessionId && creatingDraft.current.gen === sessionSwitchGen.current) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'creating-draft' }, { sessionId });
++      return;
++    }
++    if (shownSession.current !== sessionId) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'session-mismatch' }, { sessionId });
++      return;
++    }
++    if (runningLocalTurns(projectKey).some(row => row.sessionId === sessionId)) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'turn-running' }, { sessionId });
++      return;
++    }
++    if (requested || !sessionId || !followUpFilled) {
++      if (requested) recordChatDiagEvent('CHAT_INPUT_BLOCKED', { reason: 'pending-request' }, { sessionId });
++      return;
++    }
++    if (!latestDraft.current.trim() || !chatRestored || !online || !navigator.onLine) {
++      recordChatDiagEvent('CHAT_INPUT_BLOCKED', {
++        reason: (!online || !navigator.onLine) ? 'offline' : !chatRestored ? 'not-restored' : 'empty-draft',
++      }, { sessionId });
++      return;
++    }
      const attached = attachmentsInText(composerFiles.files, followUpRefs);
      const blocker = attachmentBlocker(attached, t);
-@@ -1194,16 +1472,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     if (blocker) { setFollowUpError(blocker); return; }
+@@ -1194,16 +1579,52 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
        return file ? attachmentWords(file) ?? '' : null;
      }).trim();
      if (!instruction) return;
@@ -1155,21 +1290,43 @@ index 001a31f..015d9ad 100644
 -    const meant = parts?.tabs.filter((tab) => tab.aim).map((tab) => tab.id) ?? [];
 +    let target = sessionId;
 +    if (isDraft) {
-+      creating.current = true;
++      const myGen = sessionSwitchGen.current;
++      const draftToken = { draftId: sessionId, gen: myGen };
++      creatingDraft.current = draftToken;
 +      const original = latestDraft.current;
++      const createStartedAt = Date.now();
 +      try {
 +        const created = await app.chat.create(projectKey, sessionId);
-+        if (shownSession.current !== sessionId || editingRouteProject() !== project.id || editingHost.__no996PendingSession) return;
++        if (shownSession.current !== sessionId || sessionSwitchGen.current !== myGen || editingRouteProject() !== project.id || editingHost.__no996PendingSession) {
++          recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'draft-create', reason: 'switched-away' }, { sessionId });
++          return;
++        }
 +        target = created.id;
 +        if (!target || target.startsWith('draft-')) throw new Error('无法确认创建结果');
++        /* Hand off the live workbench (editor, tabs, playhead, timeline) from draft -> real session
++           BEFORE setSessionId(target) notifies Studio, so the right pane never jumps to New Tab. */
++        try {
++          (globalThis as {
++            __no996AdoptConversationWorkbench?: (opts: { projectId: string; draftId: string; sessionId: string; reason: string }) => void;
++          }).__no996AdoptConversationWorkbench?.({
++            projectId: project.id,
++            draftId: sessionId,
++            sessionId: target,
++            reason: 'draft-materialized',
++          });
++        } catch { /* ignore */ }
++        loadedSessions.current.add(target);
++        setPageFor(target);
++        setHistoryStatus('ready');
 +        shownSession.current = target;
 +        setSessionId(target);
 +        const item = { ...newSession(), ...shownSessionItem, id: target, agentSessions: { [agent]: target } };
 +        const next = [item, ...loadSessions(projectKey).filter(s => s.id !== target && s.id !== sessionId)];
 +        saveSessions(projectKey, next); setSessions(next);
++        recordChatDiagEvent('CHAT_SESSION_CREATE', { fromDraft: true }, { sessionId: target, durationMs: Date.now() - createStartedAt });
 +        if (original !== latestDraft.current) return;
 +      } catch (error) { setFollowUpError(String(error)); return; }
-+      finally { creating.current = false; }
++      finally { if (creatingDraft.current === draftToken) creatingDraft.current = null; }
 +    }
      const message: ChatMessage = {
 -      id: makeLocalAgentTurnId(), sessionId, agent, instruction,
@@ -1182,7 +1339,7 @@ index 001a31f..015d9ad 100644
      };
      setFollowUpError(null);
      if (assetsOverlay) app.setAssetsOpen(false);
-@@ -1216,61 +1508,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1216,61 +1637,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      setSkillRefs([]);
      const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
      const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
@@ -1245,17 +1402,27 @@ index 001a31f..015d9ad 100644
    /* those waiting on the person's answer (a question, a permission): the sidebar's light says so */
    const waiting = useWaitingLocalTurns(runningHere);
    const taskPaused = !active && (asset?.status === 'cancelled' || asset?.status === 'error' || agentInterrupted);
-@@ -1280,30 +1523,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1280,37 +1652,49 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      && !followUpFilled);
    const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
      || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
 -  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : running.has(sessionId) ? 'composer.queueFollowUp' : 'project.sendFollowUp');
 -  const canSend = followUpFilled && chatRestored && online;
 +  const canSend = followUpFilled && chatRestored && online && !running.has(sessionId);
++  React.useEffect(() => {
++    const reason = !online ? 'offline'
++      : running.has(sessionId) ? 'running'
++        : !chatRestored ? (pageError ? 'history-error' : summary?.archived ? 'archived' : nativeState ? 'native-busy' : 'loading-history')
++          : '';
++    updateChatHealthState({
++      inputStatus: reason ? 'blocked' : 'ready',
++      inputBlockReason: reason,
++    });
++  }, [online, sessionId, running, chatRestored, pageError, summary?.archived, nativeState]);
 +  const zhComposer = locale.toLowerCase().startsWith('zh');
 +  const sendWait = editingHost.openfilmHost?.name === 'DSH' && !stopping
 +    ? !online ? (zhComposer ? '网络未连接，草稿已保留' : 'Offline. Draft retained.')
-+      : !chatRestored ? (zhComposer ? '正在连接剪辑对话，草稿已保留' : 'Connecting to the conversation. Draft retained.') : null
++      : (!chatRestored && historyStatus === 'loading' && !isDraft) ? (zhComposer ? '正在读取会话历史，草稿已保留' : 'Loading conversation history. Draft retained.') : null
 +    : null;
 +  const sendLabel = sendWait ?? t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
    const continueTask = () => {
@@ -1292,9 +1459,28 @@ index 001a31f..015d9ad 100644
    };
  
    const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
-@@ -1327,38 +1564,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+   const switchSession = (id: string) => {
+-    if (id === shownSession.current) return;
++    const switchStartedAt = performance.now();
++    // Manual switch or new-session creation always clears any stuck/failed sidebar request lock.
++    if (requested || editingHost.__no996PendingSession) {
++      editingHost.__no996PendingSession = undefined;
++      setRequestError(null);
++      setRequested(undefined);
++    }
++    if (id === shownSession.current && !requested) return;
++    sessionSwitchGen.current += 1;
+     const text = latestDraft.current;
+-    if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
++    if (shownSession.current && (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length)) {
+       drafts.current.set(shownSession.current, { text, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
+     }
+     const draft = drafts.current.get(id);
+@@ -1326,47 +1710,18 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+     setUndoAsk(null);
      composerRef.current?.setText(latestDraft.current, draft?.references);
      setSessionId(id);
++    recordChatDiagEvent('CHAT_SESSION_SWITCH', { toDraft: id.startsWith('draft-') }, { sessionId: id, durationMs: Math.round(performance.now() - switchStartedAt) });
    };
 -  /* what a timeline's tab asks of the chat (lib/part-tabs askChat): name it in the message being written, show the
 -     conversation of a turn that wrote it, or take that turn's changes back, asked on the composer as its footer's Undo
@@ -1331,16 +1517,23 @@ index 001a31f..015d9ad 100644
    /* a new conversation is only shown, not kept: it is on the list (here, the sidebar's, on disk) once a message is sent
       in it (touchSession) */
    const createSession = () => {
-@@ -1366,7 +1571,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+-    switchSession(newSession().id);
++    const nextId = newSession().id;
++    recordChatDiagEvent('CHAT_DRAFT_CREATE', { source: 'ui' }, { sessionId: nextId });
++    switchSession(nextId);
      composerRef.current?.focus();
    };
    const onNewSession = (): boolean => {
 -    if (shownSession.current !== sessionId || (blank && !running.has(sessionId))) {
-+    if (shownSession.current !== sessionId || (isDraft && blank)) {
++    if (!requested && isDraft && blank) {
        composerRef.current?.focus();
        return false;
      }
-@@ -1378,45 +1583,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1375,48 +1730,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+   };
+   newConversation.current = onNewSession;
+   const onSelectSession = (id: string) => {
++    recordChatDiagEvent('CHAT_SESSION_CLICK', { targetDraft: id.startsWith('draft-') }, { sessionId: id });
      switchSession(id);
      composerRef.current?.focus();
    };
@@ -1398,7 +1591,7 @@ index 001a31f..015d9ad 100644
    const shownSessions = React.useMemo(
      () => (sessions.some((s) => s.id === sessionId) ? sessions : [{ ...newSession(), id: sessionId }, ...sessions]),
      [sessions, sessionId],
-@@ -1464,8 +1643,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1464,8 +1794,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
    const editFromNavigation = React.useRef<(id: string, edit: HostConversationEdit) => boolean>(() => false);
    editFromNavigation.current = (id, edit) => {
      if ((edit.archived || edit.deleted) && running.has(id)) return false;
@@ -1408,7 +1601,7 @@ index 001a31f..015d9ad 100644
      if (edit.title !== undefined) onRenameSession(id, edit.title);
      if (edit.unread !== undefined) onUnreadSession(id, edit.unread);
      if (edit.pinned !== undefined) onPinSession(id, edit.pinned);
-@@ -1531,28 +1709,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1531,28 +1860,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
          }`}
        >
          {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
@@ -1440,7 +1633,7 @@ index 001a31f..015d9ad 100644
              <PromptEditor
                ref={composerRef}
                defaultValue=""
-@@ -1565,17 +1724,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1565,17 +1875,75 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                revealLabel={t('library.revealReference')}
                removeLabel={t('library.removeReference')}
                placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
@@ -1520,7 +1713,7 @@ index 001a31f..015d9ad 100644
              <button
                type="button"
                onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-@@ -1584,11 +1801,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1584,11 +1952,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
                aria-label={sendLabel}
              >
@@ -1549,7 +1742,7 @@ index 001a31f..015d9ad 100644
        <div className="flex items-center gap-0.5 px-0.5">
          <ModelPopover
            placement="top"
-@@ -1597,19 +1830,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1597,19 +1981,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
            prefs={agentPrefs}
            onPick={(id) => keepOnSession(() => ({ agent: id }))}
            onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
@@ -1570,7 +1763,7 @@ index 001a31f..015d9ad 100644
          <Tooltip label={t('project.assets')}>
            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
              <AssetsIcon />
-@@ -1629,8 +1852,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1629,8 +2003,48 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
      return () => window.removeEventListener('keydown', onKey);
    }, [active, asset, resumeWaiting, stopTurn]);
  
@@ -1588,9 +1781,16 @@ index 001a31f..015d9ad 100644
 +        <div role="status" className="flex flex-col items-center gap-3 text-center text-[13px] text-[var(--text)]">
 +          {!requestError && <Loader2 size={16} className="animate-spin text-[var(--text-faint)]" />}
 +          <span>{text}</span>
-+          {requestError && <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={() => { setRequestError(null); retryRequest(); }}>
-+            {zh ? '重试读取历史' : 'Retry reading history'}
-+          </button>}
++          {requestError && (
++            <div className="flex items-center gap-2">
++              <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={() => { setRequestError(null); retryRequest(); }}>
++                {zh ? '重试读取历史' : 'Retry reading history'}
++              </button>
++              <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={() => { createSession(); }}>
++                {zh ? '新建对话' : 'New chat'}
++              </button>
++            </div>
++          )}
 +        </div>
 +      </aside>
 +    );
@@ -1612,7 +1812,7 @@ index 001a31f..015d9ad 100644
        <PromptPillHoverContext.Provider value={pillHover.hover}>
          <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
            <StickToBottomContext.Provider value={thread}>
-@@ -1643,8 +1899,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1643,8 +2057,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
                    unread={Boolean(shownSessions.find(item => item.id === sessionId)?.unread)}
                    archived={Boolean(shownSessions.find(item => item.id === sessionId)?.archived)}
@@ -1622,18 +1822,15 @@ index 001a31f..015d9ad 100644
                    onNew={() => { onNewSession(); }}
                    editorHidden={editorHidden} onToggleEditor={toggleEditor}
                    placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
-@@ -1659,6 +1914,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1659,6 +2072,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    onArchiveSession={onArchiveSession}
                  />, managerSlot.node)}
                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-+                  {listError && <div role="alert" className="px-4 py-2 text-sm">{listError}</div>}
-+                  {pageError ? <div role="alert" className="break-words px-4 py-2 text-sm">{pageError} <button onClick={retryPage}>重新载入</button></div>
-+                    : !isDraft && <div role="status" className="px-4 text-xs">{summary?.archived ? '已归档，请先恢复。' : summary?.unavailable ? '会话状态待确认。' : nativeState || (pageFor !== sessionId ? '正在读取原生会话…' : '')}</div>}
-+                  {before !== null && <button type="button" className="py-2 text-xs" onClick={() => earlier.current()}>加载更早的消息</button>}
++                  {before !== null && <button type="button" className="py-2 text-xs text-[var(--text-muted)] transition hover:text-[var(--text)]" onClick={() => earlier.current()}>加载更早的消息</button>}
                    {/* the first message well below the session bar, as a chat app opens a conversation; the last well above
                        the composer, room for the way back to it */}
                    <div
-@@ -1671,11 +1930,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1671,11 +2085,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                      {blank ? (
                        <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                          <ProjectStarters />
@@ -1650,7 +1847,7 @@ index 001a31f..015d9ad 100644
                            <ProjectFolderContext.Provider value={projectFolder}>
                              <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
                                <LiveConversation
-@@ -1688,6 +1952,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1688,6 +2107,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                                />
                              </ConversationMenuProvider>
                            </ProjectFolderContext.Provider>
@@ -1658,7 +1855,7 @@ index 001a31f..015d9ad 100644
                            </TurnUndoContext.Provider>
                          </PromptPillRevealContext.Provider>
                        </div>
-@@ -1725,7 +1990,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1725,7 +2145,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                    {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                        own trouble, the asks waiting on the person, then this conversation's */}
                    {assetsOverlay ? null : banners}
@@ -1675,7 +1872,7 @@ index 001a31f..015d9ad 100644
                    {localTurn?.state.question ? (
                      <LocalAgentQuestionCard
                        key={localTurn.state.question.requestId}
-@@ -1750,6 +2023,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1750,6 +2178,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
                        {t('undo.description')}
                      </Notice>
                    ) : null}
@@ -1691,7 +1888,34 @@ index 001a31f..015d9ad 100644
                    {turnError && !closed.has(errorNoticeKey) ? (
                      <Notice tone="error" below onClose={() => close(errorNoticeKey)}
                        actions={<>
-@@ -1773,21 +2055,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+@@ -1768,26 +2205,32 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: {
+                     </Notice>
+                   ) : null}
+                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
+-                  {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
++                  {listError ? <Notice tone="error">{listError}</Notice> : null}
++                  {pageError && pageError.trim() !== (listError || '').trim() ? (
++                    <Notice tone="error" actions={<CardButton weight="secondary" onClick={retryPage}>重新载入</CardButton>}>{pageError}</Notice>
++                  ) : null}
++                  {followUpError && (!turnError || closed.has(errorNoticeKey) || followUpError.trim() !== turnError.trim()) && followUpError.trim() !== (pageError || '').trim() && followUpError.trim() !== (listError || '').trim() ? (
++                    <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice>
++                  ) : null}
++                  {!pageError && !isDraft && (() => {
++                    const statusText = summary?.archived ? '已归档，请先恢复。'
++                      : summary?.unavailable ? '会话状态待确认。'
++                        : nativeState || (historyStatus === 'loading' && !historyReady ? '正在读取原生会话…' : '');
++                    if (!statusText) return null;
++                    const loadingHistory = !summary?.archived && !summary?.unavailable && !nativeState && historyStatus === 'loading' && !historyReady;
++                    return (
++                      <div role="status" className="flex items-center gap-1.5 px-1 pb-0.5 text-[12px] text-[var(--text-muted)]">
++                        {loadingHistory ? (
++                          <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--border-strong)] border-t-[var(--text-muted)]" />
++                        ) : null}
++                        <span className="truncate">{statusText}</span>
++                      </div>
++                    );
++                  })()}
+                   {contextFull ? (
                      <Notice onClose={() => setContextNoticeOff(sessionId)}
                        actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
                    ) : null}
@@ -1742,7 +1966,7 @@ index 0234ebd..c102785 100644
      log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;
      reveal(project: string, turnId?: string): Promise<unknown>;
 diff --git a/apps/desktop/chat/src/components/AgentActivityRow.tsx b/apps/desktop/chat/src/components/AgentActivityRow.tsx
-index 29b1930..774fa59 100644
+index 29b1930..dbf2f0c 100644
 --- a/apps/desktop/chat/src/components/AgentActivityRow.tsx
 +++ b/apps/desktop/chat/src/components/AgentActivityRow.tsx
 @@ -45,6 +45,15 @@ export interface AgentActivityItem {
@@ -1761,7 +1985,41 @@ index 29b1930..774fa59 100644
    plan?: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>;
    /** The question the agent asks the user (chat.ask). */
    ask?: { question: string; options: Array<{ label: string; description?: string }>; answer?: string; status?: 'answered' | 'skipped' | 'timeout' };
-@@ -98,9 +107,11 @@ function actCopyKey(label: string, pending?: boolean): string {
+@@ -90,17 +99,45 @@ function rowElement(run: ActivityRun, key: string): React.ReactElement {
+   return made;
+ }
+ 
++const MISSING_I18N_REPORTED = new Set<string>();
++
+ function actCopyKey(label: string, pending?: boolean): string {
+   if (pending || EPHEMERAL_ACT_LABELS.has(label) || !label.startsWith('act.')) return label;
+   return `actDone.${label.slice(4)}`;
+ }
+ 
++/** Never expose raw translation keys (e.g. `actDone.read`) to users; fall back to generic tool label. */
++function safeActLabel(t: (key: string) => string, label: string, pending?: boolean, failed?: boolean): string {
++  const key = actCopyKey(label, pending);
++  let text = t(key);
++  if (!text || text === key || text.startsWith('actDone.') || text.startsWith('act.')) {
++    if (!MISSING_I18N_REPORTED.has(key)) {
++      MISSING_I18N_REPORTED.add(key);
++      try {
++        void fetch('/__dsh/official-rpc', {
++          method: 'POST',
++          credentials: 'same-origin',
++          headers: { 'content-type': 'application/json' },
++          body: JSON.stringify({ channel: 'client:log', payload: { event: 'I18N_KEY_MISSING', detail: { key } } }),
++        }).catch(() => {});
++      } catch { /* ignore */ }
++    }
++    const fallbackKey = pending ? 'act.tool.call' : 'actDone.tool.call';
++    const fallback = t(fallbackKey);
++    text = fallback && fallback !== fallbackKey ? fallback : (pending ? '正在调用工具' : '已调用工具');
++  }
++  if (failed) return `${text}（失败）`;
++  return text;
++}
++
  export const AgentActivityList = React.memo(function AgentActivityList({
    items,
    keyPrefix = 'row',
@@ -1773,7 +2031,7 @@ index 29b1930..774fa59 100644
  }) {
    /* Folding depends only on the list. While streaming, every delta gives the list a new identity and this
       loop reruns, but its nodes take row objects cached per item (see toTraceLogItems), so the memoized rows
-@@ -111,12 +122,15 @@ export const AgentActivityList = React.memo(function AgentActivityList({
+@@ -111,12 +148,15 @@ export const AgentActivityList = React.memo(function AgentActivityList({
    const nodes = React.useMemo(
      () => {
        const runs = buildRuns(items);
@@ -1790,7 +2048,7 @@ index 29b1930..774fa59 100644
    );
    return <>{nodes}</>;
  });
-@@ -183,36 +197,47 @@ export function formatWorkDuration(ms: number): string {
+@@ -183,36 +223,47 @@ export function formatWorkDuration(ms: number): string {
  }
  
  /**
@@ -1851,16 +2109,40 @@ index 29b1930..774fa59 100644
            <Markdown text={text} muted />
          </div>
        ) : null}
-@@ -403,7 +428,7 @@ function ActRow({ item }: { item: AgentActivityItem }) {
+@@ -290,6 +341,7 @@ const ACT_ICONS: Record<string, LucideIcon> = {
+   'act.files.edit': FilePen,
+   'act.command.run': SquareTerminal,
+   'act.chat.ask': MessageCircleQuestion,
++  'act.tool.call': Layers,
+ };
+ 
+ /**
+@@ -322,8 +374,8 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
+   /* At most three kinds, the rest as a count: seven or eight cut off by an ellipsis tell the reader nothing. */
+   const shown = parts.slice(0, GROUP_PARTS_MAX);
+   const rest = parts.slice(GROUP_PARTS_MAX).reduce((n, part) => n + part.count, 0);
+-  const full = parts.map((part) => `${t(actCopyKey(part.label))}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
+-  const summary = shown.map((part) => `${t(actCopyKey(part.label))}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
++  const full = parts.map((part) => `${safeActLabel(t, part.label)}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
++  const summary = shown.map((part) => `${safeActLabel(t, part.label)}${part.count > 1 ? ` ×${part.count}` : ''}`).join(' · ');
+   const Icon = ACT_ICONS[parts[0]?.label ?? ''] ?? Layers;
+ 
+   const toggle = () => {
+@@ -400,10 +452,11 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
+  */
+ function ActRow({ item }: { item: AgentActivityItem }) {
+   const t = useT();
++  const failed = Boolean((item as AgentActivityItem & { failed?: boolean }).failed);
    return (
      <div className="min-w-0 py-1">
-       <ActivityLine Icon={ACT_ICONS[item.label]} label={t(actCopyKey(item.label, item.pending))} query={item.query}
+-      <ActivityLine Icon={ACT_ICONS[item.label]} label={t(actCopyKey(item.label, item.pending))} query={item.query}
 -        detail={item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
++      <ActivityLine Icon={ACT_ICONS[item.label] ?? Layers} label={safeActLabel(t, item.label, item.pending, failed)} query={item.query}
 +        detail={item.detail} tool={item.tool} since={item.pending ? item.startedAt : undefined} activity={item} />
        {item.asset || item.ask?.status ? (
          <div className="ml-[21px]">
            {item.asset ? <AssetPreview asset={item.asset} /> : null}
-@@ -415,11 +440,12 @@ function ActRow({ item }: { item: AgentActivityItem }) {
+@@ -415,26 +468,29 @@ function ActRow({ item }: { item: AgentActivityItem }) {
  }
  
  /** Keep the baseline and clock steady. An icon, when present, starts at the left edge. */
@@ -1874,19 +2156,26 @@ index 29b1930..774fa59 100644
    since?: number;
    activity?: AgentActivityItem;
    shimmer?: boolean;
-@@ -433,6 +459,12 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
-         <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
+ }) {
++  const cleanDetail = detail && (!tool || detail.trim().toLowerCase() !== tool.trim().toLowerCase()) ? detail : undefined;
++  const rowTitle = tool ? (cleanDetail ? `${tool} · ${cleanDetail}` : tool) : cleanDetail;
+   return (
+     <div role={activity ? undefined : 'status'} data-activity-header={activity ? '' : undefined}
+-      data-activity-id={activity?.id} aria-busy={activity ? Boolean(activity.pending) : undefined}
++      data-activity-id={activity?.id} data-tool-name={tool || undefined} title={rowTitle} aria-busy={activity ? Boolean(activity.pending) : undefined}
+       className="flex h-6 min-w-0 items-center gap-2 text-[14px] leading-6 text-[var(--text-faint)]">
+       {Icon ? <Icon size={13} className="shrink-0" aria-hidden /> : null}
+       <div className="flex min-w-0 flex-1 items-center gap-1.5">
+-        <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
++        <span data-activity-label="" className={`min-w-0 truncate ${query || cleanDetail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
            {label}
          </span>
-+        {tool ? (
-+          <span data-tool-name={tool} title={tool}
-+            className="min-w-0 shrink-0 truncate rounded-[4px] bg-[var(--border)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-faint)]">
-+            {tool}
-+          </span>
-+        ) : null}
          {query ? <span className="min-w-0 truncate opacity-80" title={query}>{activity ? `“${query}”` : query}</span> : null}
-         {detail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={detail}>{detail}</span> : null}
+-        {detail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={detail}>{detail}</span> : null}
++        {cleanDetail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={cleanDetail}>{cleanDetail}</span> : null}
        </div>
+       <span className="flex w-12 shrink-0 justify-end">
+         {since != null ? <PendingElapsed startedAt={since} /> : null}
 diff --git a/apps/desktop/chat/src/components/BrandLogo.tsx b/apps/desktop/chat/src/components/BrandLogo.tsx
 index 683c9b4..3f19a16 100644
 --- a/apps/desktop/chat/src/components/BrandLogo.tsx
@@ -3014,7 +3303,7 @@ index 0000000..a41f4d0
 +}
 \ No newline at end of file
 diff --git a/apps/desktop/chat/src/components/Popover.tsx b/apps/desktop/chat/src/components/Popover.tsx
-index 0349db0..a843641 100644
+index 0349db0..587000e 100644
 --- a/apps/desktop/chat/src/components/Popover.tsx
 +++ b/apps/desktop/chat/src/components/Popover.tsx
 @@ -43,6 +43,7 @@ export function Popover({
@@ -3061,6 +3350,14 @@ index 0349db0..a843641 100644
  
    React.useLayoutEffect(() => {
      if (!open) {
+@@ -169,6 +177,7 @@ export function Popover({
+       <div
+         ref={panelRef}
+         data-popover-panel="true"
++        data-popover-bare={bare ? 'true' : undefined}
+         /* not bare: the popup menu's card (Studio's globals.css .of-menu) */
+         className={bare ? undefined : 'of-menu'}
+         style={bare ? panelStyle : { minWidth: 140, ...panelStyle, overflowY: 'auto' }}
 diff --git a/apps/desktop/chat/src/components/ProjectConversation.tsx b/apps/desktop/chat/src/components/ProjectConversation.tsx
 index fe82426..4146f08 100644
 --- a/apps/desktop/chat/src/components/ProjectConversation.tsx
@@ -3333,10 +3630,10 @@ index 0000000..ee4fb56
 +}
 diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
 new file mode 100644
-index 0000000..827395f
+index 0000000..07f7739
 --- /dev/null
 +++ b/apps/desktop/chat/src/components/WorkModePill.tsx
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,364 @@
 +'use client';
 +
 +import React from 'react';
@@ -3354,7 +3651,6 @@ index 0000000..827395f
 +  { id: 'auto', icon: Sparkles },
 +  { id: 'chat', icon: MessageSquare },
 +  { id: 'design', icon: Compass },
-+  { id: 'batch', icon: Clapperboard },
 +  { id: 'produce', icon: Clapperboard },
 +];
 +
@@ -3385,12 +3681,8 @@ index 0000000..827395f
 +    ? (effective === 'design' ? Compass : effective === 'produce' ? Clapperboard : Sparkles)
 +    : (MODES.find((m) => m.id === activeMode)?.icon ?? Sparkles);
 +
-+  const baseShort = activeMode === 'auto' && effective !== 'chat'
-+    ? `${t('workMode.shortAuto')}·${t(effective === 'design' ? 'workMode.shortDesign' : 'workMode.shortProduce')}`
-+    : t(`workMode.short_${activeMode}` as Parameters<typeof t>[0]);
-+  const shortText = autoExport && activeMode !== 'chat'
-+    ? `${baseShort}·${t('workMode.shortExport')}`
-+    : baseShort;
++  // Fixed short label on the trigger button so mode/phase/autoExport changes never shift layout.
++  const shortText = t(`workMode.short_${activeMode}` as Parameters<typeof t>[0]);
 +
 +  const accentClass = activeMode === 'design' || (activeMode === 'auto' && effective === 'design')
 +    ? 'text-[#f0b44b]'
@@ -3427,7 +3719,7 @@ index 0000000..827395f
 +            data-chat-work-mode={activeMode}
 +            data-chat-work-phase={effective}
 +            data-chat-auto-export={autoExport ? 'true' : 'false'}
-+            className="group inline-flex h-8 max-w-[152px] items-center gap-1 rounded-full px-2 text-[12px] font-medium transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
++            className="group inline-flex h-8 w-[6.5em] shrink-0 items-center justify-center gap-1 rounded-full px-2 text-[12px] font-medium transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
 +          >
 +            <Icon size={12.5} strokeWidth={1.9} className={`shrink-0 transition ${accentClass}`} />
 +            <span className="truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]">
@@ -3454,6 +3746,8 @@ index 0000000..827395f
 +            <button
 +              key={id}
 +              type="button"
++              role="menuitemradio"
++              aria-checked={selected}
 +              onMouseDown={keepFocus}
 +              disabled={!bound || saving}
 +              onClick={() => pick(id)}
@@ -3463,12 +3757,12 @@ index 0000000..827395f
 +              <div className="min-w-0 flex-1">
 +                <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text)]">
 +                  <span className="truncate">{t(`workMode.label_${id}` as Parameters<typeof t>[0])}</span>
-+                  {selected && id === 'auto' && effective !== 'chat' ? (
-+                    <span className="rounded bg-[var(--bg-hover)] px-1 py-0.5 text-[10px] font-normal text-[var(--text-muted)]">
-+                      {t(effective === 'design' ? 'workMode.shortDesign' : 'workMode.shortProduce')}
-+                    </span>
-+                  ) : null}
 +                </div>
++                {selected && id === 'auto' ? (
++                  <div className="mt-0.5 text-[11px] font-medium text-[var(--text-muted)]" data-work-mode-effective={effective}>
++                    {`当前阶段：${t(`workMode.label_${effective}` as Parameters<typeof t>[0])}`}
++                  </div>
++                ) : null}
 +                <div className="mt-0.5 text-[11px] leading-snug text-[var(--text-faint)]">
 +                  {t(`workMode.desc_${id}` as Parameters<typeof t>[0])}
 +                </div>
@@ -3578,20 +3872,37 @@ index 0000000..827395f
 +    let timer: ReturnType<typeof setTimeout> | undefined;
 +    setBatches([]);
 +    if (!projectId) return;
++    const hasActiveWork = (list: BatchView[]) =>
++      list.some((b) => b.works.some((w) => w.state !== 'delivered'));
 +    const tick = async () => {
 +      try {
 +        if (document.visibilityState !== 'hidden') {
 +          const value = await callBatch({ action: 'list', projectId, ...(conversation ? { conversation } : {}) }, request.signal);
-+          if (!request.signal.aborted) setBatches(Array.isArray(value?.batches) ? value.batches : []);
++          if (!request.signal.aborted) {
++            const next = Array.isArray(value?.batches) ? value.batches : [];
++            setBatches(next);
++            setError('');
++            if (hasActiveWork(next) || open) {
++              timer = setTimeout(tick, 10000);
++            }
++          }
 +        }
-+        if (!request.signal.aborted) timer = setTimeout(tick, 10000);
 +      } catch {
 +        if (!request.signal.aborted) setError('读不到制片进度');
 +      }
 +    };
++    const onFocus = () => {
++      if (timer) { clearTimeout(timer); timer = undefined; }
++      void tick();
++    };
 +    void tick();
-+    return () => { request.abort(); if (timer) clearTimeout(timer); };
-+  }, [projectId, conversation]);
++    window.addEventListener('focus', onFocus);
++    return () => {
++      request.abort();
++      if (timer) clearTimeout(timer);
++      window.removeEventListener('focus', onFocus);
++    };
++  }, [projectId, conversation, open]);
 +
 +  /* 只属于这一条对话所在的影片：切到别的影片时，这条胶囊不该跟着出现，
 +     否则会让人以为"新开的这个也在批量制片"。 */
@@ -4233,7 +4544,7 @@ index aafcec8..def8ede 100644
    turnAsk: {
      collapse: '접기',
 diff --git a/apps/desktop/chat/src/i18n/locales/zh-CN.ts b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
-index 9bf2e65..50ce289 100644
+index 9bf2e65..7ccb0e8 100644
 --- a/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 +++ b/apps/desktop/chat/src/i18n/locales/zh-CN.ts
 @@ -29,6 +29,22 @@ export const zhCN: Words = {
@@ -4259,7 +4570,7 @@ index 9bf2e65..50ce289 100644
    banner: {
      studioFailed: 'Studio 没有启动：{error}',
      ffmpegMissing: 'Studio 需要 ffmpeg 来显示视频画面、声音波形和导出。安装后重新打开 OpenFilm：',
-@@ -58,6 +74,7 @@ export const zhCN: Words = {
+@@ -58,21 +74,22 @@ export const zhCN: Words = {
      chat: {
        ask: '正在询问你',
      },
@@ -4267,14 +4578,51 @@ index 9bf2e65..50ce289 100644
      command: {
        run: '正在运行命令',
      },
-@@ -104,6 +121,7 @@ export const zhCN: Words = {
+     connecting: '正在重新连接',
+     files: {
+-      edit: '正在编辑文件',
++      edit: '正在修改文件',
+       read: '正在读取文件',
+-      search: '正在搜索文件',
++      search: '正在查找文件',
+     },
+     film: {
+-      arrange: '正在编排时间轴',
++      arrange: '正在调整片段',
+       check: '正在检查影片',
+       frames: '正在查看画面',
+       hear: '正在回听',
+-      review: '正在预览影片',
++      review: '正在读取影片',
+     },
+     planning: '正在思考',
+     research: {
+@@ -104,20 +121,21 @@ export const zhCN: Words = {
      chat: {
        ask: '已询问你',
      },
-+    tool: { call: '工具调用' },
++    tool: { call: '已调用工具' },
      command: {
        run: '已运行命令',
      },
+     files: {
+-      edit: '已编辑文件',
++      edit: '已修改文件',
+       read: '已读取文件',
+-      search: '已搜索文件',
++      search: '已查找文件',
+     },
+     film: {
+-      arrange: '已编排时间轴',
++      arrange: '已调整片段',
+       check: '已检查影片',
+       frames: '已查看画面',
+       hear: '已回听',
+-      review: '已预览影片',
++      review: '已读取影片',
+     },
+     research: {
+       read: '已阅读网页',
 @@ -148,6 +166,10 @@ export const zhCN: Words = {
      previewFailed: '无法读取此文件',
    },
@@ -4331,30 +4679,30 @@ index 9bf2e65..50ce289 100644
      unpin: '取消置顶',
    },
 +  workMode: {
-+    tooltip: '切换 AI 工作模式',
++    tooltip: '切换工作模式',
 +    needsProject: '接通项目后才能切模式：先在剪辑台打开这个项目，或点顶部的「重新定位剪辑会话」。',
 +    heading: '工作模式',
 +    shortAuto: '自动',
-+    shortDesign: '设计',
-+    shortProduce: '制片',
++    shortDesign: '出方案',
++    shortProduce: '动手剪辑',
 +    short_auto: '自动',
-+    short_chat: '对话',
-+    short_design: '设计',
-+    short_batch: '批量',
-+    short_produce: '制片',
-+    label_auto: '智能自动',
-+    label_chat: '快速对话',
-+    label_design: '导演设计',
-+    label_batch: '批量制片',
-+    label_produce: '制片执行',
-+    desc_auto: '按需求复杂度与素材状态自动切换设计或直接执行',
-+    desc_chat: '轻量问答、改单句字幕或微调，不开重分镜流程',
-+    desc_design: '先盘点素材出视觉设计卡与分镜，确认后再执行',
-+    desc_batch: '先说清做几条、每条差在哪，先出剧本，确认后逐条成片',
-+    desc_produce: '按分镜全速出片，过连续生长与 100 分自检后交付预览',
++    short_chat: '仅讨论',
++    short_design: '出方案',
++    short_batch: '出方案',
++    short_produce: '动手剪辑',
++    label_auto: '自动',
++    label_chat: '仅讨论',
++    label_design: '出方案',
++    label_batch: '出方案',
++    label_produce: '动手剪辑',
++    desc_auto: '根据本次需求选择讨论、方案或剪辑。',
++    desc_chat: '查看影片、回答问题、提供建议，不修改影片。',
++    desc_design: '分析素材、规划分镜，确认后再剪辑。',
++    desc_batch: '分析素材、规划分镜，确认后再剪辑。',
++    desc_produce: '根据要求修改影片，完成后提供预览。',
 +    shortExport: '导出',
 +    autoExportLabel: '完成后自动导出',
-+    autoExportDesc: '默认关闭：停在预览态，满意后在左侧手动导出成片',
++    autoExportDesc: '满足交付条件后自动导出，默认关闭。',
 +  },
    starter: {
 -    subtitle: '描述你想要的影片，智能体来做；也可以先放素材。',
@@ -4540,7 +4888,7 @@ index 603a205..4c805cd 100644
 +  return rawName || null;
 +}
 diff --git a/apps/desktop/chat/src/lib/agent-transcript.ts b/apps/desktop/chat/src/lib/agent-transcript.ts
-index 86a7af4..e9e0ad2 100644
+index 86a7af4..7af7bd7 100644
 --- a/apps/desktop/chat/src/lib/agent-transcript.ts
 +++ b/apps/desktop/chat/src/lib/agent-transcript.ts
 @@ -16,6 +16,7 @@ import {
@@ -4647,13 +4995,51 @@ index 86a7af4..e9e0ad2 100644
  
      /* The agent's question settled (answered / skipped / timed out): write it back to its row, so the conversation
         reads "asked what · answered what". The question's id is not the tool call's callId, so match the latest
-@@ -287,6 +353,9 @@ function traceLogItem(item: TranscriptItem): AgentActivityItem {
-       label: `act.${item.act ?? 'working'}`,
+@@ -260,6 +326,26 @@ export function toTraceLogItems(items: TranscriptItem[]): AgentActivityItem[] {
+   });
+ }
+ 
++function normalizeActKey(act: string | undefined, tool: string | undefined): string {
++  if (act && act !== 'read' && act !== 'working') return act;
++  const raw = (tool ?? '').replace(/^mcp__(?:no996[-_.])?openfilm__/i, '').trim().toLowerCase();
++  if (!raw) return act ?? 'working';
++  if (raw === 'no996_film' || raw === 'openfilm_film' || raw === 'no996_storyboard' || raw === 'no996_mode' || raw === 'no996_batch') return 'film.review';
++  if (raw === 'no996_frame' || raw === 'openfilm_frame' || raw.startsWith('no996_vision_') || raw === 'no996_face_analysis' || raw === 'no996_cutout') return 'film.frames';
++  if (raw === 'no996_clip' || raw === 'no996_audio' || raw === 'no996_rhythm') return 'film.arrange';
++  if (raw === 'no996_sfx') return 'audio.sfx';
++  if (raw === 'no996_transcribe') return 'audio.transcribe';
++  if (raw === 'no996_export' || raw === 'no996_cli') return 'film.check';
++  if (raw === 'no996_draft') return 'scene.write';
++  if (raw === 'no996_template' || raw === 'no996_guide' || raw === 'no996_library' || raw === 'no996_kit' || raw === 'no996_fonts' || raw === 'no996_brand' || raw === 'web_fetch' || raw === 'skill') return 'research.read';
++  if (raw === 'web_search' || raw === 'no996_web_search') return 'research.search';
++  if (raw === 'read' || raw === 'read_file' || raw === 'read_image' || raw === 'view_file' || raw === 'ops_inspect_local_file' || raw === 'no996_assets' || raw === 'no996_get') return 'files.read';
++  if (raw === 'glob' || raw === 'ops_glob' || raw === 'grep' || raw === 'ops_grep' || raw === 'search' || raw === 'find_files') return 'files.search';
++  if (raw === 'edit' || raw === 'edit_file' || raw === 'write' || raw === 'write_file') return 'files.edit';
++  if (raw === 'bash' || raw === 'pwsh' || raw === 'ops_bash' || raw === 'shell' || raw === 'terminal') return 'command.run';
++  return 'tool.call';
++}
++
+ function traceLogItem(item: TranscriptItem): AgentActivityItem {
+   if (item.kind === 'notice') {
+     return { kind: 'notice' as const, id: item.id, label: item.noticeKey ?? '', ...(item.text ? { text: item.text } : {}), ...(item.detail ? { detail: item.detail } : {}) };
+@@ -279,14 +365,19 @@ function traceLogItem(item: TranscriptItem): AgentActivityItem {
+     return { kind: 'plan' as const, id: item.id, label: 'plan', plan: item.plan ?? [], pending: item.pending };
+   }
+   if (item.kind === 'act') {
++    const resolvedAct = normalizeActKey(item.act, item.tool);
+     return {
+       kind: 'act' as const,
+       id: item.id,
+       // The copy key is the act itself. An unknown key renders an empty row, and acts are a closed set,
+       // so a missing line of copy is a slip tests can catch, not a leak in production.
+-      label: `act.${item.act ?? 'working'}`,
++      label: `act.${resolvedAct}`,
        ...(item.query ? { query: item.query } : {}),
        ...(item.detail ? { detail: item.detail } : {}),
 +      ...(item.tool ? { tool: item.tool } : {}),
 +      ...(item.command ? { command: item.command } : {}),
 +      ...(item.output ? { output: item.output } : {}),
++      ...((item as TranscriptItem & { failed?: boolean }).failed ? { failed: true } : {}),
        ...(item.ask ? { ask: item.ask } : {}),
        ...(item.asset ? { asset: item.asset } : {}),
        ...(item.turnNo != null ? { turnNo: item.turnNo } : {}),
@@ -4688,10 +5074,10 @@ index 0000000..bad2d13
 +  chat.last ??= typeof kept?.last === 'string' ? kept.last : null;
 +}
 diff --git a/apps/desktop/chat/src/lib/chat-store.ts b/apps/desktop/chat/src/lib/chat-store.ts
-index a167a47..c5d9782 100644
+index a167a47..83b6621 100644
 --- a/apps/desktop/chat/src/lib/chat-store.ts
 +++ b/apps/desktop/chat/src/lib/chat-store.ts
-@@ -1,14 +1,4 @@
+@@ -1,85 +1,94 @@
 -/**
 - * A project's chat record, kept by the app in the project's own folder (`.openfilm/chat`, src/chat-store.mjs): its
 - * conversations, the one shown last, and each finished turn with what the chat shows of it. Read once when the
@@ -4707,7 +5093,64 @@ index a167a47..c5d9782 100644
  import React from 'react';
  import type { Turn } from '@openfilm/shared';
  import type { TranscriptItem } from '@/lib/agent-transcript';
-@@ -23,63 +13,33 @@ const loading = new Map<string, Promise<void>>();
+ import type { ProjectSessionItem } from '@/lib/project-sessions';
+ import { app } from '../app-bridge';
++import { recordChatDiagEvent } from './local-agent-run';
+ 
+-export interface SavedTurn { turn: Turn; items: TranscriptItem[] }
++export interface SavedTurn { turn: Turn & { requestId?: string; nativeSeq?: number }; items: TranscriptItem[] }
+ export interface ProjectChat { sessions: ProjectSessionItem[]; last: string | null; turns: SavedTurn[] }
+ 
++/** Extract stable request/rpc identity from a turn without ever hashing prompt content. */
++export function turnRequestId(turn: { id?: string; requestId?: string } | null | undefined): string {
++  if (!turn) return '';
++  if (typeof turn.requestId === 'string' && turn.requestId) return turn.requestId;
++  if (typeof turn.id === 'string' && turn.id.startsWith('local:')) {
++    const bare = turn.id.slice(6);
++    if (bare && !bare.startsWith('native-')) return bare;
++  }
++  return '';
++}
++
++/**
++ * Canonical turn identity match across optimistic local turns, SSE live turns,
++ * and native history rows. Matches strictly on (sessionId + turnId / requestId / nativeSeq)
++ * — never on prompt text so identical consecutive prompts are always preserved.
++ */
++export function isSameTurnIdentity(
++  a: { id?: string; sessionId?: string; requestId?: string; nativeSeq?: number } | null | undefined,
++  b: { id?: string; sessionId?: string; requestId?: string; nativeSeq?: number } | null | undefined,
++): boolean {
++  if (!a || !b) return false;
++  if (a.sessionId && b.sessionId && a.sessionId !== b.sessionId) return false;
++  if (a.id && b.id && a.id === b.id) return true;
++  const reqA = turnRequestId(a);
++  const reqB = turnRequestId(b);
++  if (reqA && reqB && reqA === reqB) return true;
++  if (typeof a.nativeSeq === 'number' && typeof b.nativeSeq === 'number' && a.nativeSeq === b.nativeSeq) return true;
++  return false;
++}
++
++function mergeSavedTurnInPlace(existing: SavedTurn, incoming: SavedTurn): SavedTurn {
++  const reqId = turnRequestId(incoming.turn) || turnRequestId(existing.turn);
++  const nativeSeq = typeof incoming.turn.nativeSeq === 'number' ? incoming.turn.nativeSeq : existing.turn.nativeSeq;
++  return {
++    turn: {
++      ...existing.turn,
++      ...incoming.turn,
++      // Keep canonical id if existing was already keyed by local:<rpcId>
++      id: incoming.turn.id || existing.turn.id,
++      ...(reqId ? { requestId: reqId } : {}),
++      ...(typeof nativeSeq === 'number' ? { nativeSeq } : {}),
++      ...(existing.turn.promptDisplay && !incoming.turn.promptDisplay ? { promptDisplay: existing.turn.promptDisplay } : {}),
++      ...(existing.turn.attachments?.length && !incoming.turn.attachments?.length ? { attachments: existing.turn.attachments } : {}),
++    },
++    items: incoming.items.length > 0 ? incoming.items : existing.items,
++  };
++}
++
+ const projects = new Map<string, ProjectChat>();
+ const loading = new Map<string, Promise<void>>();
  /** which project each folder's record was read for: a project deleted and another made in its folder (a new
   * "Untitled" where the last one was) is not the same project, and does not get its chat */
  const readFor = new Map<string, string>();
@@ -4779,7 +5222,7 @@ index a167a47..c5d9782 100644
    loading.set(key, pending);
    return pending;
  }
-@@ -90,91 +50,74 @@ const record = (project: string): ProjectChat => {
+@@ -90,91 +99,136 @@ const record = (project: string): ProjectChat => {
    return chat;
  };
  
@@ -4802,16 +5245,7 @@ index a167a47..c5d9782 100644
 +  if (JSON.stringify(sessions) === JSON.stringify(chat.sessions)) return false;
 +  chat.sessions = sessions;
 +  return true;
- }
--
--// Switching workbenches and closing a tab can happen just before a reload.
--if (typeof window !== 'undefined') window.addEventListener('pagehide', () => {
--  for (const project of sessionWrites.keys()) flushSessions(project);
--});
--
--function writeSessions(project: string) {
--  clearTimeout(sessionWrites.get(project));
--  sessionWrites.set(project, setTimeout(() => flushSessions(project), 150));
++}
 +export async function readRequestedConversation(project: string, id: string, sessionId: string, current: () => boolean) {
 +  await refreshChatSessions(project);
 +  if (!current() || readFor.get(project) !== id) return 'superseded';
@@ -4820,11 +5254,83 @@ index a167a47..c5d9782 100644
 +  if (matches[0]?.archived) return 'archived';
 +  return 'ready';
  }
--
--export const chatSessions = (project: string): ProjectSessionItem[] => projects.get(project)?.sessions ?? NO_SESSIONS;
--export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
 +export async function readNativePage(project: string, id: string, current: () => boolean, beforeSeq?: number) {
-   const chat = record(project);
++  const startedAt = Date.now();
++  const chat = record(project);
++  const page = await app.chat.history(project, id, beforeSeq);
++  const durationMs = Date.now() - startedAt;
++  if (!current() || record(project) !== chat) {
++    recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'native-history', reason: 'session-changed' }, { sessionId: id, durationMs });
++    return;
++  }
++  const rows = (page.turns as SavedTurn[]).filter(row => row.turn.sessionId === id);
++  const otherSessions = chat.turns.filter(row => row.turn.sessionId !== id);
++  const existingForSession = chat.turns.filter(row => row.turn.sessionId === id);
++  const beforeCount = existingForSession.length;
++  const incomingCount = rows.length;
++
++  let duplicateCount = 0;
++  const sessionMerged: SavedTurn[] = [];
++  const upsert = (candidate: SavedTurn) => {
++    const idx = sessionMerged.findIndex(item => isSameTurnIdentity(item.turn, candidate.turn));
++    if (idx >= 0) {
++      duplicateCount += 1;
++      sessionMerged[idx] = mergeSavedTurnInPlace(sessionMerged[idx]!, candidate);
++    } else {
++      sessionMerged.push(candidate);
++    }
++  };
+ 
+-// Switching workbenches and closing a tab can happen just before a reload.
+-if (typeof window !== 'undefined') window.addEventListener('pagehide', () => {
+-  for (const project of sessionWrites.keys()) flushSessions(project);
+-});
++  if (beforeSeq !== undefined) {
++    // Loading older page: keep existing turns and merge older rows without duplicating.
++    for (const row of rows) upsert(row);
++    for (const row of existingForSession) upsert(row);
++  } else {
++    // Authoritative head refresh: upgrade any existing optimistic turns in place by identity.
++    for (const row of rows) {
++      const priorMatch = existingForSession.find(item => isSameTurnIdentity(item.turn, row.turn));
++      if (priorMatch) {
++        duplicateCount += 1;
++        upsert(mergeSavedTurnInPlace(priorMatch, row));
++      } else {
++        upsert(row);
++      }
++    }
++    // Preserve in-flight optimistic turns that native history has not flushed yet so an
++    // early empty history read never wipes a sending turn from 1 -> 0.
++    for (const prior of existingForSession) {
++      if (prior.turn.status === 'generating' && !sessionMerged.some(item => isSameTurnIdentity(item.turn, prior.turn))) {
++        sessionMerged.push(prior);
++      }
++    }
++  }
+ 
+-function writeSessions(project: string) {
+-  clearTimeout(sessionWrites.get(project));
+-  sessionWrites.set(project, setTimeout(() => flushSessions(project), 150));
++  chat.turns = [...otherSessions, ...sessionMerged];
++  recordChatDiagEvent('CHAT_HISTORY_LOAD', { count: incomingCount, paging: beforeSeq !== undefined }, { sessionId: id, durationMs });
++  recordChatDiagEvent('CHAT_HISTORY_MERGE', {
++    source: 'native-history',
++    beforeCount,
++    incomingCount,
++    duplicateCount,
++    afterCount: sessionMerged.length,
++  }, { sessionId: id, durationMs });
++  if (duplicateCount > 0) {
++    recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'native-history', duplicateCount }, { sessionId: id });
++  }
++  return page;
+ }
+ 
+-export const chatSessions = (project: string): ProjectSessionItem[] => projects.get(project)?.sessions ?? NO_SESSIONS;
++export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
+ export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
+-  const chat = record(project);
 -  if (chat.sessions === sessions) return;
 -  chat.sessions = sessions;
 -  writeSessions(project);
@@ -4833,20 +5339,10 @@ index a167a47..c5d9782 100644
 -/** The list changed from what it is now (`change` given the list as it is, the same list back: nothing changed). */
 -export function updateChatSessions(project: string, change: (list: ProjectSessionItem[]) => ProjectSessionItem[]) {
 -  setChatSessions(project, change(chatSessions(project)));
-+  const page = await app.chat.history(project, id, beforeSeq);
-+  if (!current() || record(project) !== chat) return;
-+  const rows = (page.turns as SavedTurn[]).filter(row => row.turn.sessionId === id);
-+  const prior = chat.turns.filter(row => row.turn.sessionId !== id || beforeSeq !== undefined);
-+  const merged = new Map([...rows, ...prior].map(row => [row.turn.id, row]));
-+  chat.turns = [...merged.values()];
-+  return page;
- }
+-}
 -/** The project's conversations as held here, the chat drawn again as they change. */
 -export function useChatSessions(project: string): ProjectSessionItem[] {
 -  return React.useSyncExternalStore(subscribe, () => chatSessions(project), () => NO_SESSIONS);
-+
-+export const chatSessions = (project: string): ProjectSessionItem[] => record(project).sessions;
-+export function setChatSessions(project: string, sessions: ProjectSessionItem[]) {
 +  record(project).sessions = sessions;
  }
  
@@ -4869,8 +5365,16 @@ index a167a47..c5d9782 100644
 +export const chatTurns = (project: string): SavedTurn[] => record(project).turns;
  export function putChatTurn(project: string, entry: SavedTurn) {
    const chat = record(project);
-   chat.turns = [...chat.turns.filter((t) => t.turn.id !== entry.turn.id), entry];
+-  chat.turns = [...chat.turns.filter((t) => t.turn.id !== entry.turn.id), entry];
 -  void app.chat.saveTurn(project, entry.turn, entry.items).catch(() => { /* kept for this launch */ });
++  const idx = chat.turns.findIndex((t) => isSameTurnIdentity(t.turn, entry.turn));
++  if (idx >= 0) {
++    const next = [...chat.turns];
++    next[idx] = mergeSavedTurnInPlace(next[idx]!, entry);
++    chat.turns = next;
++  } else {
++    chat.turns = [...chat.turns, entry];
++  }
 +}
 +
 +/** Whether `project`'s record has been read (reading it if not): the chat shows the project once it has. */
@@ -5299,7 +5803,7 @@ index 0000000..5a7f9b2
 +  };
 +}
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index 510ddb8..37162e2 100644
+index 510ddb8..6a88404 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
 @@ -50,7 +50,7 @@ import {
@@ -5311,7 +5815,7 @@ index 510ddb8..37162e2 100644
  }
  
  export function isLocalAgentTurnId(id: string): boolean {
-@@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
+@@ -134,9 +134,101 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
   */
  export function ourToolName(title: string | undefined, rawInput: unknown): string | undefined {
    const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as { server?: unknown; tool?: unknown };
@@ -5333,47 +5837,90 @@ index 510ddb8..37162e2 100644
 + * tool row — so a turn with dozens of Host tools looks like endless thinking with no work. Map them
 + * onto closed acts that stay in the transcript.
 + */
-+export function hostOpenfilmActivity(mcpName: string): LocalActivity {
++function formatFrameTime(value: unknown): string | undefined {
++  const n = Number(value);
++  if (!Number.isFinite(n) || n < 0) return undefined;
++  const total = Math.round(n);
++  const mins = Math.floor(total / 60);
++  const secs = total % 60;
++  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
++}
++
++function baseFileName(raw: unknown): string | undefined {
++  if (typeof raw !== 'string') return undefined;
++  const clean = raw.trim().replace(/[\\/]+$/, '');
++  if (!clean) return undefined;
++  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
++  return clipDetail(idx >= 0 ? clean.slice(idx + 1) : clean);
++}
++
++export function hostOpenfilmActivity(mcpName: string, rawArgs?: unknown): LocalActivity {
 +  const raw = mcpName.replace(/^mcp__openfilm__/i, '');
-+  const short = raw.replace(/^(?:no996|openfilm)_/i, '');
++  const short = raw.replace(/^(?:no996|openfilm)_/i, '').toLowerCase();
++  const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Record<string, unknown>;
 +  switch (short) {
 +    case 'transcribe':
-+      return { act: 'audio.transcribe' };
-+    case 'frame':
++      return { act: 'audio.transcribe', detail: baseFileName(args.path ?? args.file ?? args.src) };
++    case 'frame': {
++      const t = args.time ?? args.at ?? args.t ?? args.timestamp ?? args.seconds;
++      const detail = t !== undefined ? formatFrameTime(t)
++        : Array.isArray(args.times) ? args.times.slice(0, 3).map(formatFrameTime).filter(Boolean).join(', ') || undefined
++          : args.poster === true ? '封面画面' : undefined;
++      return { act: 'film.frames', detail };
++    }
 +    case 'face_analysis':
 +    case 'cutout':
-+      return { act: 'film.frames' };
-+    case 'film':
-+    case 'storyboard':
++    case 'vision_detect':
++    case 'vision_segment':
++    case 'vision_matting':
++    case 'vision_track':
++      return { act: 'film.frames', detail: baseFileName(args.path ?? args.src ?? args.file) };
++    case 'film': {
++      const mode = typeof args.detail === 'string' ? args.detail.toLowerCase() : '';
++      return { act: 'film.review', detail: mode === 'editable' ? '可编辑性检查' : mode === 'full' ? '完整影片结构' : '影片摘要' };
++    }
++    case 'storyboard': {
++      const action = typeof args.action === 'string' ? args.action.toLowerCase() : '';
++      const writing = ['write', 'update', 'save', 'create', 'set'].includes(action);
++      return { act: writing ? 'scene.write' : 'film.review', detail: clipDetail(typeof args.title === 'string' ? args.title : (writing ? '规划分镜' : '查看分镜')) };
++    }
 +    case 'mode':
-+      return { act: 'film.review' };
-+    case 'clip':
++      return { act: 'film.review', detail: typeof args.phase === 'string' && args.phase ? clipDetail(`阶段：${args.phase}`) : '工作阶段' };
++    case 'batch':
++      return { act: args.action === 'start' ? 'film.arrange' : 'film.review', detail: args.action === 'start' ? '执行批量任务' : '规划批量任务' };
++    case 'template': {
++      const applying = args.action === 'apply' || Boolean(args.take);
++      return { act: applying ? 'scene.edit' : 'research.read', detail: clipDetail(String(args.templateId ?? args.id ?? args.query ?? '模板')) };
++    }
 +    case 'sfx':
++      return { act: 'audio.sfx', detail: typeof args.query === 'string' ? clipDetail(args.query) : typeof args.name === 'string' ? clipDetail(args.name) : undefined };
++    case 'clip':
 +    case 'audio':
-+      return { act: 'film.arrange' };
++    case 'rhythm':
++      return { act: 'film.arrange', detail: typeof args.action === 'string' ? clipDetail(args.action) : baseFileName(args.path ?? args.src) };
 +    case 'export':
-+      return { act: 'film.check' };
++    case 'cli':
++      return { act: 'film.check', detail: typeof args.command === 'string' ? clipDetail(args.command) : typeof args.action === 'string' ? clipDetail(args.action) : undefined };
 +    case 'guide':
 +    case 'library':
 +    case 'kit':
-+    case 'rhythm':
 +    case 'fonts':
-+      return { act: 'research.read' };
++    case 'brand':
++      return { act: 'research.read', detail: typeof args.query === 'string' ? clipDetail(args.query) : typeof args.kind === 'string' ? clipDetail(args.kind) : undefined };
 +    case 'assets':
 +    case 'get':
-+      return { act: 'files.read', detail: clipDetail(raw) };
++      return { act: 'files.read', detail: typeof args.query === 'string' ? clipDetail(args.query) : baseFileName(args.path) };
 +    case 'generate_image':
 +      return { act: 'asset.genImage' };
 +    case 'draft':
-+      return { act: 'scene.write' };
-+    case 'cli':
++      return { act: 'scene.write', detail: typeof args.title === 'string' ? clipDetail(args.title) : undefined };
 +    default:
-+      return { act: 'command.run', detail: clipDetail(raw || 'no996') };
++      return { act: 'tool.call' };
 +  }
  }
  
  /**
-@@ -162,7 +211,20 @@ export function localToolActivity(
+@@ -162,7 +254,20 @@ export function localToolActivity(
       rawInput.arguments (next to server / tool). Recognize that first. */
    const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown> & { server?: unknown; tool?: unknown; arguments?: unknown };
    const tool = ourToolName(name, rawInput);
@@ -5385,17 +5932,17 @@ index 510ddb8..37162e2 100644
 +       Host openfilm_* always land there, so promote them to a lasting row. */
 +    if (activity && activity.act !== 'working') return activity;
 +    if (activity === null) return null;
-+    return hostOpenfilmActivity(tool);
++    return hostOpenfilmActivity(tool, args);
 +  }
 +  /* Our Host MCP under an unrecognized title still belongs on the film row, not the status line. */
 +  if (input.server === 'no996-openfilm' || input.server === 'openfilm') {
 +    const tip = typeof input.tool === 'string' ? input.tool : name;
-+    return hostOpenfilmActivity(`mcp__openfilm__${tip}`);
++    return hostOpenfilmActivity(`mcp__openfilm__${tip}`, input.arguments ?? rawInput);
 +  }
    /* Other MCP tools (Codex's own browser, computer use…): not film work, not drawn */
    if (typeof input.server === 'string' || /^mcp[._]/.test(name)) return null;
    const files = touchedFiles(extra, input);
-@@ -231,15 +293,34 @@ export function acpUpdateToEvent(
+@@ -231,15 +336,34 @@ export function acpUpdateToEvent(
        if (content?.type !== 'text' || !content.text) return null;
        return { type: 'agent-text', turnNo: ctx.turnNo, partId: `${ctx.turnNo}:${ctx.part}`, text: content.text };
      }
@@ -5434,7 +5981,7 @@ index 510ddb8..37162e2 100644
        if (!activity) return null;
        return {
          type: 'agent-act',
-@@ -247,6 +328,9 @@ export function acpUpdateToEvent(
+@@ -247,6 +371,9 @@ export function acpUpdateToEvent(
          turnNo: ctx.turnNo,
          act: activity.act,
          ...(activity.query ? { query: activity.query } : {}),
@@ -5444,7 +5991,48 @@ index 510ddb8..37162e2 100644
        };
      }
      case 'tool_call_update': {
-@@ -377,7 +461,11 @@ export class LocalAgentTurn {
+@@ -331,9 +458,40 @@ export class LocalAgentTurn {
+   /** The model that answered, when its session names none (GitHub Copilot's, from its record): for the footer. */
+   model: string | null = null;
+ 
++  /** Track consumed SSE event sequences & committed messageIds so reconnect replays never double-apply. */
++  private seenSeqs = new Set<number>();
++  private seenMessageIds = new Set<string>();
++
++  /** Mark a transport sequence as seen; returns false if it was already consumed. */
++  consumeSeq(seq: unknown): boolean {
++    if (typeof seq !== 'number' || !Number.isFinite(seq)) return true;
++    if (this.seenSeqs.has(seq)) return false;
++    this.seenSeqs.add(seq);
++    if (this.seenSeqs.size > 4096) {
++      const oldest = this.seenSeqs.values().next().value;
++      if (typeof oldest === 'number') this.seenSeqs.delete(oldest);
++    }
++    return true;
++  }
++
+   apply(update: AcpUpdate): void {
+     this.lastEventAt = Date.now();
+     const kind = update.sessionUpdate;
++    const messageId = typeof (update as { messageId?: unknown }).messageId === 'string'
++      ? (update as { messageId: string }).messageId
++      : '';
++    if (messageId && (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk')) {
++      const dedupeKey = `${kind}:${messageId}`;
++      if (this.seenMessageIds.has(dedupeKey)) {
++        recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'live-stream', reason: 'message-id' });
++        return;
++      }
++      this.seenMessageIds.add(dedupeKey);
++      if (this.seenMessageIds.size > 512) {
++        const oldest = this.seenMessageIds.values().next().value;
++        if (typeof oldest === 'string') this.seenMessageIds.delete(oldest);
++      }
++    }
+     if (this.recoveryPrefix && (kind === 'tool_call' || kind === 'tool_call_update') && update.toolCallId != null) {
+       update = { ...update, toolCallId: this.recoveryPrefix + String(update.toolCallId) };
+     }
+@@ -377,7 +535,13 @@ export class LocalAgentTurn {
      if (kind === 'tool_call_update') this.refineAct(update);
      if (!event) { if (closed || kind === 'tool_call_update') this.emit(); return; }
      if (event.type === 'agent-text') {
@@ -5453,11 +6041,13 @@ index 510ddb8..37162e2 100644
 +      /* no996-editor: the Host streams word deltas, then commits the full paragraph;
 +         take the commit over instead of appending it behind what streamed. */
 +      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
-+      const full = committed && prev && event.text.startsWith(prev) ? event.text : prev + event.text;
++      const full = committed && prev && (event.text.startsWith(prev) || prev.startsWith(event.text) || event.text.trim() === prev.trim())
++        ? (event.text.length >= prev.length ? event.text : prev)
++        : prev + event.text;
        this.partText.set(this.part, full);
        event = { ...event, text: full };
      }
-@@ -426,7 +514,11 @@ export class LocalAgentTurn {
+@@ -426,7 +590,14 @@ export class LocalAgentTurn {
        this.items = [...this.items, { id: this.openThought, kind: 'thought', text, turnNo: this.turnNo, pending: true, startedAt: Date.now() }];
      } else if (text) {
        const prev = this.items.find((item) => item.id === this.openThought);
@@ -5466,25 +6056,356 @@ index 510ddb8..37162e2 100644
 +      /* no996-editor: word deltas accumulate here; the committed block carries the
 +         whole paragraph, so take it over instead of doubling what streamed. */
 +      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
-+      this.patchItem(this.openThought, { text: committed && prevText && text.startsWith(prevText) ? text : prevText + text });
++      const mergedThought = committed && prevText && (text.startsWith(prevText) || prevText.startsWith(text) || text.trim() === prevText.trim())
++        ? (text.length >= prevText.length ? text : prevText)
++        : prevText + text;
++      this.patchItem(this.openThought, { text: mergedThought });
      }
      if (!this.state.thinking) this.state = { ...this.state, thinking: true };
      this.emit();
-@@ -577,13 +669,116 @@ interface LiveSession {
+@@ -577,13 +748,402 @@ interface LiveSession {
  
  const sessions = new Map<string, LiveSession>();
  
-+const attaching = new Map<string, Promise<LiveSession | null>>();
++interface AttachingEntry {
++  cwd: string;
++  epoch: number;
++  promise: Promise<LiveSession | null>;
++}
++
++const attaching = new Map<string, AttachingEntry>();
 +const lastAttachedSessionKey = new Map<LocalAgentId, string>();
++let attachEpoch = 0;
++
++/* ── Session health telemetry (bounded, privacy-safe, rate-limited) ── */
++export type ChatDiagEventName =
++  | 'CHAT_SESSION_CLICK'
++  | 'CHAT_SESSION_SWITCH'
++  | 'CHAT_DRAFT_CREATE'
++  | 'CHAT_SESSION_CREATE'
++  | 'CHAT_ATTACH_START'
++  | 'CHAT_ATTACH_REUSE'
++  | 'CHAT_ATTACH_DUPLICATE'
++  | 'CHAT_ATTACH_READY'
++  | 'CHAT_HISTORY_LOAD'
++  | 'CHAT_HISTORY_MERGE'
++  | 'CHAT_DUPLICATE_DROP'
++  | 'CHAT_STALE_RESPONSE'
++  | 'CHAT_INPUT_BLOCKED'
++  | 'CHAT_UI_STALL'
++  | 'CHAT_OVERLAY_BLOCKED'
++  | 'CHAT_STREAM_RECONNECT'
++  | 'CHAT_TURN_SETTLED';
++
++export interface ChatDiagRecord {
++  ts: string;
++  event: ChatDiagEventName;
++  sessionHash?: string;
++  requestHash?: string;
++  durationMs?: number;
++  detail?: Record<string, string | number | boolean | null>;
++}
++
++export interface ChatHealthSnapshot {
++  sessionStatus: 'idle' | 'draft' | 'connecting' | 'connected' | 'error';
++  historyStatus: 'idle' | 'loading' | 'ready' | 'error';
++  activeConnections: number;
++  inflightConnections: number;
++  sseSubscriptions: number;
++  duplicateAttachBlocked: number;
++  duplicateMessagesBlocked: number;
++  staleResponsesDropped: number;
++  inputStatus: 'ready' | 'blocked';
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++  recentEvents: ChatDiagRecord[];
++}
++
++const CHAT_DIAG_RING_LIMIT = 80;
++const chatDiagRing: ChatDiagRecord[] = [];
++const chatDiagRateWindow = new Map<string, { count: number; resetAt: number }>();
++const chatHealthCounters = {
++  duplicateAttachBlocked: 0,
++  duplicateMessagesBlocked: 0,
++  staleResponsesDropped: 0,
++  lastSwitchDurationMs: null as number | null,
++  sessionStatus: 'idle' as ChatHealthSnapshot['sessionStatus'],
++  historyStatus: 'idle' as ChatHealthSnapshot['historyStatus'],
++  inputStatus: 'ready' as ChatHealthSnapshot['inputStatus'],
++  inputBlockReason: '',
++  lastError: '',
++};
++
++/** Fast non-cryptographic short hash for privacy-safe session/request correlation in browser logs. */
++export function shortDiagHash(raw: string | null | undefined): string {
++  if (!raw) return '';
++  let h = 2166136261;
++  for (let i = 0; i < raw.length; i += 1) {
++    h ^= raw.charCodeAt(i);
++    h = Math.imul(h, 16777619);
++  }
++  return (h >>> 0).toString(16).padStart(8, '0').slice(0, 6);
++}
++
++function sanitizeDiagDetail(raw: Record<string, unknown> | undefined): Record<string, string | number | boolean | null> | undefined {
++  if (!raw) return undefined;
++  const out: Record<string, string | number | boolean | null> = {};
++  let count = 0;
++  for (const [k, v] of Object.entries(raw)) {
++    if (count >= 12) break;
++    if (v === undefined) continue;
++    if (v === null || typeof v === 'boolean') { out[k.slice(0, 32)] = v; count += 1; }
++    else if (typeof v === 'number' && Number.isFinite(v)) { out[k.slice(0, 32)] = Math.round(v); count += 1; }
++    else if (typeof v === 'string') {
++      if (/[A-Za-z]:[\\/]|^\/(?:Users|home|var|tmp|opt|etc)\/|@|Bearer\s|sk-/i.test(v)) out[k.slice(0, 32)] = '[redacted]';
++      else out[k.slice(0, 32)] = v.slice(0, 64);
++      count += 1;
++    }
++  }
++  return count > 0 ? out : undefined;
++}
++
++export function updateChatHealthState(patch: Partial<{
++  sessionStatus: ChatHealthSnapshot['sessionStatus'];
++  historyStatus: ChatHealthSnapshot['historyStatus'];
++  inputStatus: ChatHealthSnapshot['inputStatus'];
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++}>): void {
++  if (patch.sessionStatus !== undefined) chatHealthCounters.sessionStatus = patch.sessionStatus;
++  if (patch.historyStatus !== undefined) chatHealthCounters.historyStatus = patch.historyStatus;
++  if (patch.inputStatus !== undefined) chatHealthCounters.inputStatus = patch.inputStatus;
++  if (patch.inputBlockReason !== undefined) chatHealthCounters.inputBlockReason = patch.inputBlockReason.slice(0, 80);
++  if (patch.lastSwitchDurationMs !== undefined) chatHealthCounters.lastSwitchDurationMs = patch.lastSwitchDurationMs;
++  if (patch.lastError !== undefined) chatHealthCounters.lastError = patch.lastError.slice(0, 120);
++  publishChatHealthToWindow();
++}
++
++export function recordChatDiagEvent(
++  event: ChatDiagEventName,
++  fields?: Record<string, unknown>,
++  opts?: { sessionId?: string; requestId?: string; durationMs?: number },
++): void {
++  const now = Date.now();
++  const bucket = chatDiagRateWindow.get(event);
++  if (!bucket || now >= bucket.resetAt) {
++    chatDiagRateWindow.set(event, { count: 1, resetAt: now + 5000 });
++  } else {
++    bucket.count += 1;
++    if (bucket.count > 25) return;
++  }
++
++  if (event === 'CHAT_ATTACH_DUPLICATE') chatHealthCounters.duplicateAttachBlocked += 1;
++  if (event === 'CHAT_DUPLICATE_DROP') {
++    const n = typeof fields?.duplicateCount === 'number' && fields.duplicateCount > 0 ? Math.round(fields.duplicateCount) : 1;
++    chatHealthCounters.duplicateMessagesBlocked += n;
++  }
++  if (event === 'CHAT_STALE_RESPONSE') chatHealthCounters.staleResponsesDropped += 1;
++  if (event === 'CHAT_SESSION_SWITCH' && typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs)) {
++    chatHealthCounters.lastSwitchDurationMs = Math.max(0, Math.round(opts.durationMs));
++  }
++
++  const record: ChatDiagRecord = {
++    ts: new Date(now).toISOString(),
++    event,
++    ...(opts?.sessionId ? { sessionHash: shortDiagHash(opts.sessionId) } : {}),
++    ...(opts?.requestId ? { requestHash: shortDiagHash(opts.requestId) } : {}),
++    ...(typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs) ? { durationMs: Math.max(0, Math.round(opts.durationMs)) } : {}),
++    ...(fields ? { detail: sanitizeDiagDetail(fields) } : {}),
++  };
++  chatDiagRing.push(record);
++  if (chatDiagRing.length > CHAT_DIAG_RING_LIMIT) chatDiagRing.splice(0, chatDiagRing.length - CHAT_DIAG_RING_LIMIT);
++  publishChatHealthToWindow();
++
++  // Mirror into the page diagnostic buffer so DiagnosticLogsDrawer sees it immediately.
++  try {
++    const win = window as Window & {
++      __no996DiagBuffer?: Array<Record<string, unknown>>;
++      openfilmHost?: { rpc?: (channel: string, payload?: unknown) => Promise<unknown> };
++    };
++    if (Array.isArray(win.__no996DiagBuffer)) {
++      const level = event === 'CHAT_UI_STALL' || event === 'CHAT_OVERLAY_BLOCKED' || event === 'CHAT_ATTACH_DUPLICATE' || event === 'CHAT_DUPLICATE_DROP'
++        ? 'warn' : 'info';
++      win.__no996DiagBuffer.push({
++        id: `chat-${now}-${Math.random().toString(36).slice(2, 7)}`,
++        ts: record.ts,
++        level,
++        layer: 'ui',
++        code: event,
++        durationMs: record.durationMs ?? null,
++        summary: `${event}${record.sessionHash ? ` [${record.sessionHash}]` : ''}`,
++        detail: {
++          ...(record.sessionHash ? { sessionHash: record.sessionHash } : {}),
++          ...(record.requestHash ? { requestHash: record.requestHash } : {}),
++          ...(record.detail ?? {}),
++        },
++      });
++      if (win.__no996DiagBuffer.length > 200) win.__no996DiagBuffer.splice(0, win.__no996DiagBuffer.length - 200);
++    }
++    // Forward key session-health events to Host client:log (fire-and-forget, privacy-safe).
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event,
++          sessionHash: record.sessionHash ?? '',
++          requestHash: record.requestHash ?? '',
++          durationMs: record.durationMs ?? null,
++          detail: record.detail ?? null,
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++}
++
++export function getChatHealthSnapshot(): ChatHealthSnapshot {
++  const facadeHealth = (globalThis as { __no996FacadeHealth?: { sseSubscriptions?: number; duplicateAttachBlocked?: number; activeConnections?: number; inflightConnections?: number } }).__no996FacadeHealth;
++  return {
++    sessionStatus: chatHealthCounters.sessionStatus,
++    historyStatus: chatHealthCounters.historyStatus,
++    activeConnections: Math.max(sessions.size, facadeHealth?.activeConnections ?? 0),
++    inflightConnections: Math.max(attaching.size, facadeHealth?.inflightConnections ?? 0),
++    sseSubscriptions: facadeHealth?.sseSubscriptions ?? (unlisten ? 1 : 0),
++    duplicateAttachBlocked: chatHealthCounters.duplicateAttachBlocked + (facadeHealth?.duplicateAttachBlocked ?? 0),
++    duplicateMessagesBlocked: chatHealthCounters.duplicateMessagesBlocked,
++    staleResponsesDropped: chatHealthCounters.staleResponsesDropped,
++    inputStatus: chatHealthCounters.inputStatus,
++    inputBlockReason: chatHealthCounters.inputBlockReason,
++    lastSwitchDurationMs: chatHealthCounters.lastSwitchDurationMs,
++    lastError: chatHealthCounters.lastError,
++    recentEvents: chatDiagRing.slice(-30),
++  };
++}
++
++function publishChatHealthToWindow(): void {
++  try {
++    (globalThis as { __no996ChatHealth?: () => ChatHealthSnapshot }).__no996ChatHealth = getChatHealthSnapshot;
++  } catch { /* ignore */ }
++}
++publishChatHealthToWindow();
 +
  /**
   * Forget this agent's sessions here (the shell closes its side): the next turn starts a new one, signed
   * in as whatever account it is on now — not the one a session opened earlier was holding.
   */
  export function forgetLocalAgentSessions(agent: LocalAgentId): void {
++  attachEpoch += 1;
    for (const [k, s] of sessions) if (s.agent === agent) sessions.delete(k);
 +  attaching.clear();
 +  lastAttachedSessionKey.delete(agent);
++}
++
++interface EnsureAttachedParams {
++  projectId: string;
++  conversation: string;
++  resume?: string | null;
++  agent: LocalAgentId;
++  cwd: string;
++  meta?: Record<string, unknown>;
++  onSessionInfo?: (info: LocalAgentSessionInfo) => void;
++  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
++  source?: 'attach' | 'send' | 'option';
++}
++
++/**
++ * Unified single-flight attach path shared by session open/switch, prompt send,
++ * recovery, and live option updates. Guarantees at most one in-flight `bridge.start`
++ * per `(projectId, conversation, agent, cwd)` and rejects stale late completions.
++ */
++export async function ensureAttached({
++  projectId,
++  conversation,
++  resume = null,
++  agent,
++  cwd,
++  meta,
++  onSessionInfo,
++  onOptions,
++  source = 'attach',
++}: EnsureAttachedParams): Promise<LiveSession | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge) return null;
++  listen();
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  lastAttachedSessionKey.set(agent, sessionKey);
++
++  const existing = sessions.get(sessionKey);
++  if (existing && existing.cwd === cwd) {
++    recordChatDiagEvent('CHAT_ATTACH_REUSE', { source }, { sessionId: conversation });
++    updateChatHealthState({ sessionStatus: conversation.startsWith('draft-') ? 'draft' : 'connected', lastError: '' });
++    if (onOptions && existing.info.configOptions) onOptions(existing.info.configOptions);
++    tellContext();
++    return existing;
++  }
++
++  const inflight = attaching.get(sessionKey);
++  if (inflight && inflight.cwd === cwd && inflight.epoch === attachEpoch) {
++    recordChatDiagEvent('CHAT_ATTACH_DUPLICATE', { source, coalesced: true }, { sessionId: conversation });
++    const joined = await inflight.promise;
++    if (!joined) return null;
++    if (onOptions && joined.info.configOptions) onOptions(joined.info.configOptions);
++    return joined;
++  }
++
++  const myEpoch = attachEpoch;
++  const startedAt = Date.now();
++  recordChatDiagEvent('CHAT_ATTACH_START', { source, resumed: Boolean(resume) }, { sessionId: conversation });
++  updateChatHealthState({ sessionStatus: 'connecting' });
++
++  let entry: AttachingEntry;
++  const promise = (async (): Promise<LiveSession | null> => {
++    const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
++    if (!started.ok) {
++      updateChatHealthState({ sessionStatus: 'error', lastError: started.error || 'attach failed' });
++      throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
++    }
++    if (myEpoch !== attachEpoch) {
++      recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'attach', reason: 'epoch-changed' }, { sessionId: conversation });
++      return null;
++    }
++    const session: LiveSession = {
++      key: started.key,
++      agent,
++      cwd,
++      info: started.info,
++      projectId,
++      conversation,
++    };
++    sessions.set(sessionKey, session);
++    const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
++    if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
++      const prevUsage = contextByKey.get(started.key);
++      if (!prevUsage || prevUsage.used !== initialUsage.used || prevUsage.size !== initialUsage.size) {
++        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
++      }
++    }
++    const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
++    if (initialMode && typeof initialMode === 'object') {
++      recordWorkMode(started.key, initialMode as Partial<WorkModeState>);
++    }
++    tellContext();
++    onSessionInfo?.(started.info);
++    updateChatHealthState({ sessionStatus: conversation.startsWith('draft-') ? 'draft' : 'connected', lastError: '' });
++    recordChatDiagEvent('CHAT_ATTACH_READY', { source, resumed: Boolean(started.info.resumed) }, { sessionId: conversation, durationMs: Date.now() - startedAt });
++    return session;
++  })().finally(() => {
++    if (attaching.get(sessionKey) === entry) attaching.delete(sessionKey);
++    publishChatHealthToWindow();
++  });
++
++  entry = { cwd, epoch: myEpoch, promise };
++  attaching.set(sessionKey, entry);
++  publishChatHealthToWindow();
++
++  const session = await promise;
++  if (!session) return null;
++  if (onOptions && session.info.configOptions) onOptions(session.info.configOptions);
++  return session;
 +}
 +
 +/**
@@ -5508,50 +6429,8 @@ index 510ddb8..37162e2 100644
 +  meta?: Record<string, unknown>;
 +  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
 +}): Promise<LocalAgentSessionInfo | null> {
-+  const bridge = desktopBridge()?.localAgents;
-+  if (!bridge) return null;
-+  listen();
-+  const sessionKey = `${projectId}:${conversation}:${agent}`;
-+  lastAttachedSessionKey.set(agent, sessionKey);
-+  const existing = sessions.get(sessionKey);
-+  if (existing && existing.cwd === cwd) {
-+    if (onOptions && existing.info.configOptions) onOptions(existing.info.configOptions);
-+    tellContext();
-+    return existing.info;
-+  }
-+  let pending = attaching.get(sessionKey);
-+  if (!pending) {
-+    pending = (async () => {
-+      const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
-+      if (!started.ok) throw new Error(started.error);
-+      const session: LiveSession = {
-+        key: started.key,
-+        agent,
-+        cwd,
-+        info: started.info,
-+        projectId,
-+        conversation,
-+      };
-+      sessions.set(sessionKey, session);
-+      const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
-+      if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
-+        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
-+      }
-+      const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
-+      if (initialMode && typeof initialMode === 'object') {
-+        recordWorkMode(started.key, initialMode as Partial<WorkModeState>);
-+      }
-+      tellContext();
-+      return session;
-+    })().finally(() => {
-+      if (attaching.get(sessionKey) === pending) attaching.delete(sessionKey);
-+    });
-+    attaching.set(sessionKey, pending);
-+  }
-+  const session = await pending;
-+  if (!session) return null;
-+  onOptions?.(session.info.configOptions);
-+  return session.info;
++  const session = await ensureAttached({ projectId, conversation, resume, agent, cwd, meta, onOptions, source: 'attach' });
++  return session?.info ?? null;
 +}
 +
 +/**
@@ -5569,7 +6448,7 @@ index 510ddb8..37162e2 100644
 +  const preferredKey = `${scope.projectId}:${scope.conversation}:${agent}`;
 +  if (preferredKey) {
 +    const inflight = attaching.get(preferredKey);
-+    if (inflight) await inflight.catch(() => null);
++    if (inflight) await inflight.promise.catch(() => null);
 +  }
 +  const target = sessions.get(preferredKey);
 +  if (!target) return null;
@@ -5587,32 +6466,52 @@ index 510ddb8..37162e2 100644
  /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
     the agent's own chat shows it. By session: each conversation has its own. ── */
  
-@@ -605,6 +800,76 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+@@ -605,6 +1165,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
    );
  }
  
-+export type WorkMode = 'auto' | 'chat' | 'design' | 'batch' | 'produce';
++export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
 +export type WorkPhase = 'chat' | 'design' | 'produce';
-+export interface WorkModeState { mode: WorkMode; effective: WorkPhase; autoExport: boolean; reason: string; updatedAt: number }
++export interface WorkModeState {
++  mode: WorkMode;
++  choice?: WorkMode;
++  effective: WorkPhase;
++  autoExport: boolean;
++  reason: string;
++  revision?: string;
++  updatedAt: number;
++}
 +
-+const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
++const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', choice: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
 +const workModeByKey = new Map<string, WorkModeState>();
 +const modeListeners = new Set<() => void>();
 +const tellMode = () => { for (const listener of modeListeners) listener(); };
 +
 +function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
-+  const mode: WorkMode = raw?.mode === 'chat' || raw?.mode === 'design' || raw?.mode === 'produce' || raw?.mode === 'batch' ? raw.mode : 'auto';
++  const rawChoice = raw?.choice ?? raw?.mode;
++  const mode: WorkMode = rawChoice === 'chat' || rawChoice === 'design' || rawChoice === 'produce' ? rawChoice : 'auto';
 +  const effective: WorkPhase = mode === 'design' || mode === 'produce' ? mode
 +    : mode === 'auto' && (raw?.effective === 'design' || raw?.effective === 'produce') ? raw.effective : 'chat';
 +  const autoExport = raw?.autoExport === true;
 +  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
++  const revision = typeof raw?.revision === 'string' ? raw.revision : undefined;
 +  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
-+  return { mode, effective, autoExport, reason, updatedAt };
++  return { mode, choice: mode, effective, autoExport, reason, ...(revision ? { revision } : {}), updatedAt };
 +}
 +
 +function recordWorkMode(key: string, raw: Partial<WorkModeState> | undefined): void {
 +  if (!key || !raw) return;
-+  workModeByKey.set(key, normalizeWorkMode(raw));
++  const next = normalizeWorkMode(raw);
++  const prev = workModeByKey.get(key);
++  if (prev
++    && prev.mode === next.mode
++    && prev.effective === next.effective
++    && prev.autoExport === next.autoExport
++    && prev.revision === next.revision
++    && prev.reason === next.reason) {
++    return;
++  }
++  workModeByKey.set(key, next);
 +  tellMode();
 +}
 +
@@ -5633,7 +6532,7 @@ index 510ddb8..37162e2 100644
 +  agent: LocalAgentId,
 +  mode: WorkMode,
 +): Promise<WorkModeState | null> {
-+  return saveWorkMode(projectId, conversation, agent, { mode });
++  return saveWorkMode(projectId, conversation, agent, { choice: mode });
 +}
 +
 +export async function setAgentAutoExport(
@@ -5645,18 +6544,23 @@ index 510ddb8..37162e2 100644
 +  return saveWorkMode(projectId, conversation, agent, { autoExport });
 +}
 +
-+async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { mode: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
++async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { choice: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
 +  const bridge = desktopBridge()?.localAgents;
 +  const sessionKey = `${projectId}:${conversation}:${agent}`;
 +  if (!bridge?.setOption || !projectId) return null;
-+  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.catch(() => null);
++  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.promise.catch(() => null);
 +  const target = sessions.get(sessionKey);
 +  if (!target) return null;
-+  const res = await bridge.setOption(target.key, 'work_mode', patch).catch(() => null);
++  const current = workModeByKey.get(target.key);
++  const operationId = `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
++  const res = await bridge.setOption(target.key, 'work_mode', {
++    ...patch,
++    ...(current?.revision ? { expectedRevision: current.revision } : {}),
++    operationId,
++  }).catch(() => null);
 +  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
 +  if (!res?.ok || !settled || sessions.get(sessionKey)?.key !== target.key) return null;
 +  const value = normalizeWorkMode(settled);
-+  if ((workModeByKey.get(target.key)?.updatedAt ?? 0) > value.updatedAt) return workModeByKey.get(target.key) ?? null;
 +  workModeByKey.set(target.key, value);
 +  tellMode();
 +  return value;
@@ -5664,10 +6568,14 @@ index 510ddb8..37162e2 100644
  /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
     command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
     as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
-@@ -678,6 +943,19 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+@@ -678,6 +1333,23 @@ const turnByKey = new Map<string, LocalAgentTurn>();
  
  /** One event from the shell into its turn (live, or replayed after a reload). */
  function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
++  if (!turn.consumeSeq(event.seq)) {
++    recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'sse-seq', kind: event.kind });
++    return;
++  }
 +  /* no996-editor: the bridging Host streams word deltas as kind:'stream' (the 0.4.0
 +     shell merged them live; 0.5.2 upstream drops them, so thinking never shows and
 +     text arrives in whole paragraphs). Feed deltas through apply(); the commit that
@@ -5684,19 +6592,40 @@ index 510ddb8..37162e2 100644
    if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
    else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
    else if (event.kind === 'permission') {
-@@ -713,7 +991,7 @@ function listen(): void {
+@@ -711,9 +1383,19 @@ function listen(): void {
+       }
+       return;
      }
++    if (event.kind === 'update' && event.update.sessionUpdate === 'mode_update') {
++      recordWorkMode(event.key, event.update as unknown as Partial<WorkModeState>);
++      return;
++    }
      if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
        const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
 -      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
-+      if (typeof used === 'number' && typeof size === 'number' && size >= 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
++      if (typeof used === 'number' && typeof size === 'number' && size >= 0) {
++        const prev = contextByKey.get(event.key);
++        if (!prev || prev.used !== used || prev.size !== size) {
++          contextByKey.set(event.key, { used, size });
++          tellContext();
++        }
++      }
        /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
        const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
        if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);
-@@ -859,18 +1137,7 @@ export async function runLocalAgentTurn({
-     session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
-     sessions.set(sessionKey, session);
-     tellContext();
+@@ -850,28 +1532,20 @@ export async function runLocalAgentTurn({
+   if (onStarted) startedHooks.set(turn, onStarted);
+ 
+   const sessionKey = `${projectId}:${conversation}:${agent}`;
+-  let session = sessions.get(sessionKey);
+-  if (!session || session.cwd !== cwd) {
+-    const started = await bridge.start(agent, cwd, resume, meta);
+-    if (!started.ok) {
+-      throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
+-    }
+-    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
+-    sessions.set(sessionKey, session);
+-    tellContext();
 -    /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
 -    if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
 -      if (meta?.recovery && !meta.handoff) {
@@ -5709,11 +6638,25 @@ index 510ddb8..37162e2 100644
 -      if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
 -      turn.notice('agent.sessionNotResumed');
 -    }
-+    if (started.info.sessionId !== conversation) { sessions.delete(sessionKey); throw new Error('会话已切换，本次消息未发送。'); }
-     onSessionInfo?.(started.info);
+-    onSessionInfo?.(started.info);
++  const session = await ensureAttached({
++    projectId,
++    conversation,
++    resume,
++    agent,
++    cwd,
++    meta: meta as Record<string, unknown> | undefined,
++    onSessionInfo,
++    onOptions,
++    source: 'send',
++  });
++  if (!session || session.info.sessionId !== conversation) {
++    sessions.delete(sessionKey);
++    throw new Error('会话已切换，本次消息未发送。');
    }
    /* a turn the agent was working on by itself ends as the person writes */
-@@ -1052,7 +1319,6 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
+   endUnprompted(session.key);
+@@ -1052,7 +1726,6 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
    const bridge = desktopBridge()?.localAgents;
    const turn = turns.get(turnId);
    if (!turn) return;
@@ -5721,7 +6664,7 @@ index 510ddb8..37162e2 100644
    if (!bridge) return;
    for (const [key, t] of turnByKey) {
      if (t !== turn) continue;
-@@ -1138,9 +1404,7 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
+@@ -1138,9 +1811,7 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
    if (typeof window === 'undefined') return [];
    return readSaved(projectId)
      .filter((x) => (!sessionId || x.turn.sessionId === sessionId) && !isEmptyBackgroundTurn(x.turn, x.items) && !undoneTurn(x.turn))
@@ -10179,10 +11122,10 @@ index 4ad07dd..f50c392 100644
      {menu && <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} />}
 diff --git a/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
 new file mode 100644
-index 0000000..ec0398f
+index 0000000..75c40fd
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/DiagnosticLogsDrawer.tsx
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,751 @@
 +/**
 + * In-app Error & Diagnostic Log Center for 不加班剪辑台 / OpenFilm.
 + *
@@ -10330,6 +11273,49 @@ index 0000000..ec0398f
 +  ].filter(Boolean).join('\n');
 +}
 +
++type ChatHealthSnapshot = {
++  sessionStatus: 'idle' | 'draft' | 'connecting' | 'connected' | 'error';
++  historyStatus: 'idle' | 'loading' | 'ready' | 'error';
++  activeConnections: number;
++  inflightConnections: number;
++  sseSubscriptions: number;
++  duplicateAttachBlocked: number;
++  duplicateMessagesBlocked: number;
++  staleResponsesDropped: number;
++  inputStatus: 'ready' | 'blocked';
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++};
++
++function readChatHealth(): ChatHealthSnapshot | null {
++  try {
++    const fn = (window as unknown as { __no996ChatHealth?: () => ChatHealthSnapshot }).__no996ChatHealth;
++    return typeof fn === 'function' ? fn() : null;
++  } catch {
++    return null;
++  }
++}
++
++function formatSessionStatus(status: ChatHealthSnapshot['sessionStatus']): string {
++  switch (status) {
++    case 'connected': return '已连接';
++    case 'draft': return '草稿';
++    case 'connecting': return '连接中';
++    case 'error': return '异常';
++    default: return '空闲';
++  }
++}
++
++function formatHistoryStatus(status: ChatHealthSnapshot['historyStatus']): string {
++  switch (status) {
++    case 'ready': return '完成';
++    case 'loading': return '加载中';
++    case 'error': return '失败';
++    default: return '空闲';
++  }
++}
++
 +export function DiagnosticLogsDrawer({
 +  open,
 +  initialTraceId = '',
@@ -10345,6 +11331,7 @@ index 0000000..ec0398f
 +  const [items, setItems] = React.useState<DiagEntry[]>([]);
 +  const [total, setTotal] = React.useState(0);
 +  const [stats, setStats] = React.useState<DiagStats | null>(null);
++  const [chatHealth, setChatHealth] = React.useState<ChatHealthSnapshot | null>(() => readChatHealth());
 +  const [busy, setBusy] = React.useState(false);
 +  const [loadError, setLoadError] = React.useState('');
 +  const [expandedId, setExpandedId] = React.useState<string>('');
@@ -10352,6 +11339,7 @@ index 0000000..ec0398f
 +  const [manualText, setManualText] = React.useState<string>('');
 +
 +  const load = React.useCallback(async (overrideSearch?: string) => {
++    setChatHealth(readChatHealth());
 +    setBusy(true);
 +    setLoadError('');
 +    const query = overrideSearch !== undefined ? overrideSearch : search;
@@ -10375,8 +11363,29 @@ index 0000000..ec0398f
 +        return true;
 +      });
 +      const merged = new Map<string, DiagEntry>();
++      const byTrace = new Map<string, string>();
 +      for (const entry of [...hostItems, ...pageItems]) {
-+        if (entry && typeof entry.id === 'string') merged.set(entry.id, entry);
++        if (!entry || typeof entry.id !== 'string') continue;
++        // Merge multi-layer records sharing the same traceId + code so one failed RPC
++        // does not appear as multiple duplicate error rows.
++        const traceKey = entry.traceId && entry.code ? `${entry.traceId}\0${entry.code}` : '';
++        if (traceKey && byTrace.has(traceKey)) {
++          const primaryId = byTrace.get(traceKey)!;
++          const prev = merged.get(primaryId);
++          if (prev) {
++            const layers = new Set<string>([
++              ...(Array.isArray(prev.detail?.mergedLayers) ? (prev.detail.mergedLayers as string[]) : [prev.layer]),
++              entry.layer,
++            ]);
++            merged.set(primaryId, {
++              ...prev,
++              detail: { ...(prev.detail ?? {}), mergedLayers: [...layers], mergedCount: layers.size },
++            });
++          }
++          continue;
++        }
++        if (traceKey) byTrace.set(traceKey, entry.id);
++        merged.set(entry.id, entry);
 +      }
 +      const list = [...merged.values()].sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
 +      setItems(list);
@@ -10583,6 +11592,32 @@ index 0000000..ec0398f
 +              </label>
 +            </div>
 +          </div>
++
++          {chatHealth ? (
++            <div
++              data-no996-session-health
++              className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-[11px]"
++            >
++              <div className="mb-1.5 flex items-center justify-between border-b border-[var(--border)] pb-1">
++                <span className="font-semibold text-[var(--text)]">会话健康状态</span>
++                <span className="text-[10.5px] text-[var(--text-muted)]">
++                  {chatHealth.lastError ? `最近异常：${chatHealth.lastError}` : '最近异常：无'}
++                </span>
++              </div>
++              <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">当前会话</span><span className="font-medium text-[var(--text)]">{formatSessionStatus(chatHealth.sessionStatus)}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">历史加载</span><span className="font-medium text-[var(--text)]">{formatHistoryStatus(chatHealth.historyStatus)}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">活动连接</span><span className="font-mono text-[var(--text)]">{chatHealth.activeConnections}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">进行中的连接</span><span className="font-mono text-[var(--text)]">{chatHealth.inflightConnections}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">实时流订阅</span><span className="font-mono text-[var(--text)]">{chatHealth.sseSubscriptions}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">重复连接拦截</span><span className="font-mono text-[var(--text)]">{chatHealth.duplicateAttachBlocked}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">重复消息拦截</span><span className="font-mono text-[var(--text)]">{chatHealth.duplicateMessagesBlocked}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">过期请求丢弃</span><span className="font-mono text-[var(--text)]">{chatHealth.staleResponsesDropped}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">输入框状态</span><span className="font-medium text-[var(--text)]">{chatHealth.inputStatus === 'ready' ? '可用' : `受限 (${chatHealth.inputBlockReason || 'blocked'})`}</span></div>
++                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">最近切换耗时</span><span className="font-mono text-[var(--text)]">{chatHealth.lastSwitchDurationMs != null ? `${chatHealth.lastSwitchDurationMs} ms` : '—'}</span></div>
++              </div>
++            </div>
++          ) : null}
 +
 +          <div className="flex flex-wrap items-center gap-1.5">
 +            {(
@@ -20150,6 +21185,111 @@ index cf99a38..176bf93 100644
  /** A maker's collection of films on openfilm.dev, by its id as the Community's index carries it. */
 -export const collectionUrl = (id: string): string => `https://openfilm.dev/collections/${encodeURIComponent(id.toLowerCase())}`;
 +export const collectionUrl = (id: string): string => `/collections/${encodeURIComponent(id.toLowerCase())}`;
+diff --git a/packages/openfilm/studio/ui/src/lib/workbench-start.ts b/packages/openfilm/studio/ui/src/lib/workbench-start.ts
+index 45fc273..92be1e7 100644
+--- a/packages/openfilm/studio/ui/src/lib/workbench-start.ts
++++ b/packages/openfilm/studio/ui/src/lib/workbench-start.ts
+@@ -14,6 +14,100 @@ import { listedParts, ownerOfPart } from './part-tabs';
+ 
+ const key = (projectId: string, conversation?: string | null) => `openfilm.workbench:${projectId}${conversation ? `:${conversation}` : ''}`;
+ 
++/* Draft → real session adoption map: lets useWorkbenchShown and useKeptConversations
++   hand off the live workbench and mounted editor instance in place without flashing
++   the New Tab screen or creating a duplicate editor instance. */
++const adoptedBySession = new Map<string, { draftId: string; at: number }>();
++
++/** Return the draftId that was materialized into `sessionId` for `projectId`, if any. */
++export function adoptedDraftOf(projectId: string, sessionId: string | null | undefined): string | null {
++  if (!projectId || !sessionId) return null;
++  const hit = adoptedBySession.get(`${projectId}\0${sessionId}`);
++  return hit ? hit.draftId : null;
++}
++
++/**
++ * Hand off all remembered workbench state (active workbench, open tabs, timeline page)
++ * from a temporary draft conversation to its materialized native session ID.
++ */
++export function adoptConversationWorkbench({
++  projectId,
++  draftId,
++  sessionId,
++  reason = 'draft-materialized',
++}: {
++  projectId: string;
++  draftId: string;
++  sessionId: string;
++  reason?: string;
++}): { adopted: boolean; workbench: string | null } {
++  if (!projectId || !draftId || !sessionId || draftId === sessionId) {
++    return { adopted: false, workbench: null };
++  }
++  adoptedBySession.set(`${projectId}\0${sessionId}`, { draftId, at: Date.now() });
++  if (adoptedBySession.size > 64) {
++    const oldest = adoptedBySession.keys().next().value;
++    if (oldest) adoptedBySession.delete(oldest);
++  }
++  if (lastShown.get(projectId) === draftId) {
++    lastShown.set(projectId, sessionId);
++  }
++  let copiedWorkbench: string | null = null;
++  try {
++    const wbKeyFrom = key(projectId, draftId);
++    const wbKeyTo = key(projectId, sessionId);
++    const savedWb = localStorage.getItem(wbKeyFrom);
++    if (savedWb) {
++      localStorage.setItem(wbKeyTo, savedWb);
++      localStorage.removeItem(wbKeyFrom);
++      copiedWorkbench = savedWb;
++    } else if (!localStorage.getItem(wbKeyTo)) {
++      const fallbackWb = localStorage.getItem(key(projectId));
++      if (fallbackWb) {
++        localStorage.setItem(wbKeyTo, fallbackWb);
++        copiedWorkbench = fallbackWb;
++      }
++    }
++
++    const tabsFrom = workbenchTabsKey(projectId, draftId);
++    const tabsTo = workbenchTabsKey(projectId, sessionId);
++    const savedTabs = localStorage.getItem(tabsFrom);
++    if (savedTabs !== null) {
++      localStorage.setItem(tabsTo, savedTabs);
++      localStorage.removeItem(tabsFrom);
++    }
++
++    const pageFrom = pageKey(projectId, draftId);
++    const pageTo = pageKey(projectId, sessionId);
++    const savedPage = localStorage.getItem(pageFrom);
++    if (savedPage !== null) {
++      localStorage.setItem(pageTo, savedPage);
++      localStorage.removeItem(pageFrom);
++    }
++  } catch { /* storage unavailable; in-memory adoption still preserves live editor */ }
++
++  try {
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event: 'WORKBENCH_DRAFT_ADOPTED',
++          detail: { reason, workbench: copiedWorkbench || 'current' },
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++
++  return { adopted: true, workbench: copiedWorkbench };
++}
++
++try {
++  (globalThis as { __no996AdoptConversationWorkbench?: typeof adoptConversationWorkbench }).__no996AdoptConversationWorkbench = adoptConversationWorkbench;
++} catch { /* ignore */ }
++
+ /** The workbench last shown with the conversation `conversation` of the project (none: the project's own); null: none remembered. */
+ export function lastWorkbench(projectId: string, conversation?: string | null): string | null {
+   try {
 diff --git a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx b/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
 index 9423da4..a25f1ab 100644
 --- a/packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx
@@ -21657,6 +22797,315 @@ index c913ca3..95122a3 100644
    return (
      <>
        <DesktopDialog open={desktopOpen} onClose={() => setDesktopOpen(false)} />
+diff --git a/packages/openfilm/studio/ui/src/shell/workbenches.tsx b/packages/openfilm/studio/ui/src/shell/workbenches.tsx
+index ed1e95e..6ca497a 100644
+--- a/packages/openfilm/studio/ui/src/shell/workbenches.tsx
++++ b/packages/openfilm/studio/ui/src/shell/workbenches.tsx
+@@ -15,7 +15,7 @@
+  * (shell/layout).
+  */
+ import { conversationInFront, FrontContext } from '@/lib/page-front';
+-import { conversationStart, openOn, useConversationPage, useShownConversation } from '@/lib/workbench-start';
++import { adoptedDraftOf, conversationStart, openOn, useConversationPage, useShownConversation } from '@/lib/workbench-start';
+ import { awayNow, inAppWindow, ownWindow, useAway } from '@/lib/workbench-windows';
+ import { studioHost } from '@/lib/host';
+ import * as React from 'react';
+@@ -37,6 +37,42 @@ import type { useProjectFrame } from './ProjectFrame';
+ import { usePublishShown, wiringStore } from './frame';
+ 
+ type NewWorkbenchTab = 'active' | 'inactive' | null;
++type ShowWorkbenchResult = 'opened' | 'already-open' | 'blocked-rearranging' | 'blocked-own-window' | 'delegated-window';
++
++function reportWorkbenchDiag(event: string, detail?: Record<string, unknown>, durationMs?: number): void {
++  try {
++    const win = window as Window & { __no996DiagBuffer?: Array<Record<string, unknown>> };
++    const ts = new Date().toISOString();
++    if (Array.isArray(win.__no996DiagBuffer)) {
++      const level = event.includes('FAILED') || event.includes('TIMEOUT') || event.includes('UNEXPECTED') || event.includes('CONFLICT')
++        ? 'warn' : 'info';
++      win.__no996DiagBuffer.push({
++        id: `wb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
++        ts,
++        level,
++        layer: 'ui',
++        code: event,
++        durationMs: typeof durationMs === 'number' ? Math.round(durationMs) : null,
++        summary: `${event}${detail?.workbench ? ` (${String(detail.workbench)})` : detail?.reason ? ` (${String(detail.reason)})` : ''}`,
++        detail: detail ?? null,
++      });
++      if (win.__no996DiagBuffer.length > 200) win.__no996DiagBuffer.splice(0, win.__no996DiagBuffer.length - 200);
++    }
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event,
++          ...(typeof durationMs === 'number' ? { durationMs: Math.round(durationMs) } : {}),
++          detail: detail ?? null,
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++}
+ /* the workbench a project shows, and the plugin's surface it was left on, kept on this computer by project
+    (lib/workbench-start) */
+ 
+@@ -63,7 +99,26 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
+   const conversation = useShownConversation(windowProjectId);
+   const preferredStart = useWorkbenchStart();
+   const [choice, setChoice] = React.useState(() => ({ projectId, conversation, ...conversationStart(windowProjectId, conversation, preferredStart) as { name: string | null; newTab: NewWorkbenchTab } }));
+-  if (choice.projectId !== projectId || choice.conversation !== conversation) setChoice({ projectId, conversation, ...conversationStart(windowProjectId, conversation, preferredStart) });
++  if (choice.projectId !== projectId || choice.conversation !== conversation) {
++    const adoptedFrom = choice.projectId === projectId ? adoptedDraftOf(windowProjectId, conversation) : null;
++    if (adoptedFrom && choice.conversation === adoptedFrom) {
++      // Draft materialized into its real native session: keep the exact active workbench & tab state!
++      setChoice({ projectId, conversation, name: choice.name, newTab: choice.newTab });
++    } else {
++      const next = conversationStart(windowProjectId, conversation, preferredStart);
++      if (choice.projectId === projectId && choice.name && next.newTab === 'active' && choice.conversation?.startsWith('draft-')) {
++        reportWorkbenchDiag('WORKBENCH_UNEXPECTED_RESET', {
++          previous: choice.name,
++          next: 'new-tab',
++          trigger: 'conversation-changed',
++          projectChanged: false,
++          conversationChanged: true,
++          userInitiated: false,
++        });
++      }
++      setChoice({ projectId, conversation, ...next });
++    }
++  }
+   /* the workbenches are the project's, on one of its timelines too: a timeline is Cut's, not a project with plugins of
+      its own (its folder's own skills read, the project's missed, the one shown fell back to the start: River, 2026-12-08) */
+   const workModes = useWorkModes(windowProjectId);
+@@ -98,31 +153,55 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
+   showingRef.current = { showing, plugins };
+   const windowProject = React.useRef(windowProjectId);
+   windowProject.current = windowProjectId;
+-  const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }) => {
+-    if (rearranging.current) return;
++  const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }): ShowWorkbenchResult => {
++    reportWorkbenchDiag('WORKBENCH_OPEN_REQUEST', { workbench: name });
++    if (rearranging.current) {
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'rearranging' });
++      return 'blocked-rearranging';
++    }
+     /* in an editor's own window, nothing but its workbench; in the main window, one in a window of its own is shown
+        there, in front (its tab is there) */
+-    if (ownWindow()) return;
+-    if (awayNow(windowProject.current).has(name)) { studioHost?.windows?.show(windowProject.current, name); return; }
++    if (ownWindow()) {
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'own-window' });
++      return 'blocked-own-window';
++    }
++    if (awayNow(windowProject.current).has(name)) {
++      studioHost?.windows?.show(windowProject.current, name);
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'delegated-window' });
++      return 'delegated-window';
++    }
+     const now = showingRef.current;
++    const prevName = now.showing ?? 'none';
+     if (now.showing != null && drawnBy(name, now.plugins) !== now.showing) wiringStore.get()?.pause?.();
+     setChoice(previous => ({
+       projectId, conversation, name,
+       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),
+     }));
+     openOn(windowProject.current, name, conversation);
++    reportWorkbenchDiag('WORKBENCH_CHANGED', { previous: prevName, next: name, trigger: 'user-open' });
++    return prevName === name ? 'already-open' : 'opened';
+   }, [projectId, conversation, rearranging]);
+   const openNewWorkbenchTab = () => {
+-    if (rearranging.current) return;
++    if (rearranging.current) {
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: 'new-tab', reason: 'rearranging' });
++      return;
++    }
+     wiringStore.get()?.pause?.();
+     setChoice(previous => ({ ...previous, name: nowShown, newTab: 'active' }));
++    reportWorkbenchDiag('WORKBENCH_CHANGED', { previous: nowShown ?? 'none', next: 'new-tab', trigger: 'user-new-tab' });
+   };
+   const closeNewWorkbenchTab = () => setChoice(previous => ({ ...previous, newTab: null }));
+   const pickNewWorkbench = (name: string) => {
+     /* one in a window of its own: that window in front, the new tab left as it is */
+-    if (!ownWindow() && awayNow(windowProject.current).has(name)) { studioHost?.windows?.show(windowProject.current, name); return; }
+-    showWorkbench(name);
+-    closeNewWorkbenchTab();
++    if (!ownWindow() && awayNow(windowProject.current).has(name)) {
++      studioHost?.windows?.show(windowProject.current, name);
++      reportWorkbenchDiag('WORKBENCH_OPEN_BLOCKED', { workbench: name, reason: 'delegated-window' });
++      return;
++    }
++    const result = showWorkbench(name);
++    if (result === 'opened' || result === 'already-open') {
++      closeNewWorkbenchTab();
++    }
+   };
+   const specs = arrangementSpecs(plugins);
+   /* the arrangement laid out among the page's panels: the plugin's picked, when it has one of its own; else that of the
+@@ -332,8 +411,14 @@ const HIDDEN = { visibility: 'hidden', opacity: 0, zIndex: 0 } as const;
+ /* a conversation's element kept behind the one in front: laid out where it is (shown again as it was, no frame
+    loading again), not seen */
+ const BEHIND = { display: 'contents', visibility: 'hidden' } as const;
+-/** how many conversations' elements are kept in the page, as a browser keeps its tabs: the ones shown last */
+-const KEEP_CONVERSATIONS = 4;
++/**
++ * Keep at most 1 mounted conversation workbench per project in the DOM.
++ * Keeping multiple simultaneous <cut-workbench> instances for the same project holds duplicate
++ * <video> / media / SSE sockets on the same HTTP/1.1 localhost origin (6-socket browser limit),
++ * which can starve fetch('/__dsh/official-rpc') such as chat:history and freeze the chat panel
++ * on "正在读取原生会话…". Draft-to-session materialization still reuses the same slotId in place.
++ */
++const KEEP_CONVERSATIONS = 1;
+ 
+ /**
+  * The conversations whose elements are in the page: the one in front (unless it has shown none yet) and those shown
+@@ -342,17 +427,40 @@ const KEEP_CONVERSATIONS = 4;
+  * its own: once one is shown, its element goes, and is not kept behind as another conversation's (River, 2026-12-08:
+  * a new project's Cut shown twice, one above the other).
+  */
+-function useKeptConversations(projectId: string, conversation: string | null, shown: boolean): ReadonlyArray<string | null> {
+-  const kept = React.useRef<{ projectId: string; order: ReadonlyArray<string | null>; recent: ReadonlyArray<string | null> }>({ projectId, order: [], recent: [] });
++interface KeptEntry {
++  slotId: string;
++  conversation: string | null;
++}
++
++function useKeptConversations(projectId: string, conversation: string | null, shown: boolean): ReadonlyArray<KeptEntry> {
++  const nextSlot = React.useRef(1);
++  const kept = React.useRef<{ projectId: string; order: ReadonlyArray<KeptEntry>; recent: ReadonlyArray<string | null> }>({ projectId, order: [], recent: [] });
+   return React.useMemo(() => {
+     if (kept.current.projectId !== projectId) kept.current = { projectId, order: [], recent: [] };
+-    if (conversation != null && kept.current.order.includes(null)) {
+-      kept.current = { projectId, order: kept.current.order.filter((c) => c != null), recent: kept.current.recent.filter((c) => c != null) };
++    if (conversation != null && kept.current.order.some((e) => e.conversation == null)) {
++      kept.current = {
++        projectId,
++        order: kept.current.order.filter((e) => e.conversation != null),
++        recent: kept.current.recent.filter((c) => c != null),
++      };
++    }
++    // If this real session adopted an already-mounted draft conversation, upgrade the slot IN PLACE
++    // so React preserves the mounted editor instance (zero unmount, zero duplicate Cut instance).
++    const adoptedFrom = conversation ? adoptedDraftOf(projectId, conversation) : null;
++    if (adoptedFrom && conversation && kept.current.order.some((e) => e.conversation === adoptedFrom)) {
++      const order = kept.current.order.map((e) => (e.conversation === adoptedFrom ? { ...e, conversation } : e));
++      const recent = [...kept.current.recent.filter((c) => c !== adoptedFrom && c !== conversation), conversation];
++      kept.current = { projectId, order, recent };
++      return order;
+     }
+     if (!shown) return kept.current.order;
+     const recent = [...kept.current.recent.filter((c) => c !== conversation), conversation];
+     const gone = new Set(recent.slice(0, Math.max(0, recent.length - KEEP_CONVERSATIONS)));
+-    const order = [...kept.current.order.filter((c) => !gone.has(c)), ...(kept.current.order.includes(conversation) ? [] : [conversation])];
++    const existing = kept.current.order.filter((e) => !gone.has(e.conversation));
++    const hasCurrent = existing.some((e) => e.conversation === conversation);
++    const order = hasCurrent
++      ? existing
++      : [...existing, { slotId: `slot-${nextSlot.current++}`, conversation }];
+     kept.current = { projectId, order, recent: recent.filter((c) => !gone.has(c)) };
+     return order;
+   }, [projectId, conversation, shown]);
+@@ -375,10 +483,28 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
+   const put = React.useRef<{ tag: string; projectId: string; element: HTMLElement } | null>(null);
+   /* a module loaded already (the canvas warmed): its element is put in at once, with nothing said meanwhile */
+   const [state, setState] = React.useState<'loading' | 'shown' | { error: string }>(() => (elementTagNow(url) ? 'shown' : 'loading'));
++  const [stalled, setStalled] = React.useState(false);
++  const [attempt, retryMount] = React.useReducer((n: number) => n + 1, 0);
+   React.useEffect(() => {
+     if (!ready) return undefined;
+     let live = true;
++    const startedAt = Date.now();
++    setStalled(false);
++    reportWorkbenchDiag('EDITOR_MOUNT_START', { workbench: plugin || 'editor' });
++    const slowTimer = window.setTimeout(() => {
++      if (live && !document.hidden) {
++        reportWorkbenchDiag('EDITOR_HEARTBEAT_TIMEOUT', { workbench: plugin || 'editor', phase: 'slow-mount' }, Date.now() - startedAt);
++      }
++    }, 5000);
++    const stallTimer = window.setTimeout(() => {
++      if (live && !document.hidden) {
++        setStalled(true);
++        reportWorkbenchDiag('EDITOR_HEARTBEAT_TIMEOUT', { workbench: plugin || 'editor', phase: 'mount-stalled' }, Date.now() - startedAt);
++      }
++    }, 20000);
+     elementTag(url).then((tag) => {
++      window.clearTimeout(slowTimer);
++      window.clearTimeout(stallTimer);
+       if (!live || !host.current) return;
+       if (put.current?.tag !== tag || put.current.projectId !== projectId) {
+         put.current?.element.remove();
+@@ -388,16 +514,48 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
+         if (conversation) element.setAttribute('conversation', conversation);
+         host.current.append(element);
+         put.current = { tag, projectId, element };
++      } else if (conversation && put.current.element.getAttribute('conversation') !== conversation) {
++        // In-place draft -> session handoff: update conversation attribute without recreating the editor.
++        put.current.element.setAttribute('conversation', conversation);
+       }
++      setStalled(false);
+       setState('shown');
+-    }, (e) => { if (live) setState({ error: e instanceof Error ? e.message : String(e) }); });
+-    return () => { live = false; };
+-  }, [url, projectId, plugin, conversation, ready]);
+-  React.useEffect(() => () => { put.current?.element.remove(); put.current = null; }, []);
++      reportWorkbenchDiag('EDITOR_MOUNT_READY', { workbench: plugin || 'editor' }, Date.now() - startedAt);
++      reportWorkbenchDiag('WORKBENCH_OPEN_READY', { workbench: plugin || 'editor' }, Date.now() - startedAt);
++    }, (e) => {
++      window.clearTimeout(slowTimer);
++      window.clearTimeout(stallTimer);
++      const msg = e instanceof Error ? e.message : String(e);
++      reportWorkbenchDiag('WORKBENCH_OPEN_FAILED', { workbench: plugin || 'editor', reason: msg.slice(0, 80) }, Date.now() - startedAt);
++      if (live) setState({ error: msg });
++    });
++    return () => {
++      live = false;
++      window.clearTimeout(slowTimer);
++      window.clearTimeout(stallTimer);
++    };
++  }, [url, projectId, plugin, conversation, ready, attempt]);
++  React.useEffect(() => () => {
++    if (put.current) {
++      put.current.element.remove();
++      put.current = null;
++      reportWorkbenchDiag('EDITOR_UNMOUNT', { workbench: plugin || 'editor' });
++    }
++  }, [plugin]);
+   return (
+     <>
+-      {behind ? null : state === 'loading' ? loading : typeof state === 'object' ? failed(state.error) : null}
+-      <div ref={host} style={behind ? BEHIND : PLACE} inert={behind || undefined} />
++      {behind ? null : stalled && state === 'loading' ? (
++        <div role="alert" data-no996-editor-recovery className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[var(--bg-panel)] p-6 text-center text-[13px] text-[var(--text)]">
++          <div className="font-medium">剪辑区暂时没有响应</div>
++          <div className="text-[12px] text-[var(--text-muted)]">当前项目仍然保留，可以尝试重新连接编辑器。</div>
++          <div className="flex items-center gap-2">
++            <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[12px]" onClick={() => setStalled(false)}>等待</button>
++            <button type="button" className="rounded-md border border-[var(--border)] bg-[var(--bg-raised)] px-3 py-1.5 text-[12px]" onClick={() => { reportWorkbenchDiag('EDITOR_RECOVERY', { workbench: plugin || 'editor', action: 'retry-mount' }); retryMount(); }}>重新连接</button>
++            <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[12px]" onClick={() => window.dispatchEvent(new CustomEvent('no996:open-diagnostics', { detail: { traceId: '' } }))}>查看诊断</button>
++          </div>
++        </div>
++      ) : state === 'loading' ? loading : typeof state === 'object' ? failed(state.error) : null}
++      <div ref={host} style={behind ? BEHIND : PLACE} inert={behind ? true : undefined} />
+     </>
+   );
+ }
+@@ -433,10 +591,11 @@ export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame
+   React.useLayoutEffect(() => { if (front) conversationInFront.set(conversation); }, [front, conversation]);
+   return (
+     <>
+-      {kept.map((of) => {
++      {kept.map((entry) => {
++        const of = entry.conversation;
+         const behind = unopened || of !== conversation;
+         return (
+-          <React.Fragment key={of ?? ''}>
++          <React.Fragment key={entry.slotId}>
+             {[...held].filter(([, own]) => !own.kept).map(([name, own]) => {
+               /* one put in the page before stays while its plugin is off (hidden under what is shown: the panes know) */
+               const element = own.element ?? placed[name];
 diff --git a/packages/openfilm/studio/ui/workbenches.ts b/packages/openfilm/studio/ui/workbenches.ts
 index bd427b9..8bab6b5 100644
 --- a/packages/openfilm/studio/ui/workbenches.ts

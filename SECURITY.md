@@ -35,4 +35,4 @@
 - `NO996_OPENFILM_DEV=1` 会跳过账号门，只应在开发机使用；
 - 官方 OpenFilm 的构建产物按上游许可证分发，其自身安全性由上游负责。
 
-细节见 `docs/DEVELOPMENT.md` §6（安全模型）与 `docs/reference/api-routes.md`（每个写入口的守卫）。
+细节见[安全模型](docs/DEVELOPMENT.md#安全模型)与[路由索引](docs/reference/api-routes.md)。
