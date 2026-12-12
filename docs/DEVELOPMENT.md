@@ -2,47 +2,28 @@
 id: development
 reader: 新开发者、智能体
 fact-source: package.json、cordis.patch.yml、src/*.mjs、scripts/*
-checked: 0.28.0
+checked: 0.30.1
 rot-if: 启动时序、请求路径、模块职责或构建方式变化
 -->
 
-# 开发文档 — no996-editor / No996 Studio
+# 不加班剪辑开发指南
 
->
-> 版本与测试数量以 `package.json` 和 `node --test` 的实际输出为准，本文不抄数字（抄了就会过期）。
+## 1. 从改动定位构建入口
 
----
-
-## 1. 它是什么
-
-一个 DSH 插件：把官方 OpenFilm 视频工作台整页搬进 DSH 侧边栏的「视频创作」面板，并让官方界面里的对话使用 DSH 的模型与会话。
-
-```text
-┌──────────────────── DSH Web 页面（127.0.0.1:<DSH 端口>） ────────────────────┐
-│ 侧边栏「视频创作」                                                            │
-│ ├─ main          → 占位（只上报矩形，panel-keepalive）                        │
-│ └─ shell.overlay → 真面板（fixed，跟随占位），内含 iframe                      │
-│                     iframe → http://127.0.0.1:47822/                          │
-└──────────────────────────────────────────────────────────────────────────────┘
-│ 同源 fetch / SSE
-┌──────────────────── DSH Host 进程（Cordis Loader） ──────────────────────────┐
-│ index.js → apply(ctx)                                                         │
-│ ├─ ctx.tools.register(openfilm_*)     只对本项目会话可见                 │
-│ └─ createStudioController(ctx, startStudioProxy)                              │
-│    ├─ Studio 运行时：openfilm/studio.startStudio({port:0}) → 临时端口          │
-│    ├─ 代理：47822，校验 cookie/Host/Origin，转发 HTTP+WS                       │
-│    ├─ 官方对话桥：official-rpc → Host 原生 sessionController；事件 → SSE    │
-│    ├─ 主题层：assets/theme/*.css 注入（开发期）                                │
-│    └─ 调试控制台：127.0.0.1:47821（可关）                                      │
-└──────────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    A{改动位置} -->|DSH 客户端| B[npm run build]
+    A -->|Studio 或公告| C[固定工作树构建壳]
+    C --> D[生成快照和补丁并重放]
+    A -->|原生会话| E[Host 与模拟控制器测试]
+    B --> F[核对安装包]
+    D --> F
+    E --> F
 ```
 
-三条必须记住的：
+面板挂在 `shell.overlay`，切页不重载 iframe。浏览器经过回环代理，内核密钥不离开 Host。身份和导航见[架构图](ARCHITECTURE.md)。
 
-- Studio 上游只 bind 临时端口，key 不出 Host；浏览器只看得见代理端口 47822。
-- 面板挂 `shell.overlay` 而不是 `main`，是为了切页不重载 iframe。
-
----
+公告来自固定工作树的 `packages/openfilm/studio/ui/src/lib/whats-new.ts`。将[更新记录](../CHANGELOG.md)首节写成 `## 版本 — YYYY-MM-DD`，条目使用 `- `，顺序与公告一致。壳快照构建检查包版本、公告源和真正编译出的 JS，发现串版应重新构建，不直接改压缩文件。
 
 ## 2. 启动时序
 
@@ -98,7 +79,7 @@ rot-if: 启动时序、请求路径、模块职责或构建方式变化
 
 `src/native/dsh-native-agent-service.mjs` 在 Host 内驱动 `ctx.sessionController`；`src/native/dsh-session-store.mjs` 保存项目和对话到会话的映射。`src/official/official-chat-rpc.mjs` 将页面请求交给服务，事件经 SSE 返回页面；影片预设及指令边界见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
-旧 ACP 故障记录只作为历史参考，不能把旧子进程日志当作当前实现的必备证据。排障先看 [`playbooks/incident.md`](playbooks/incident.md) 和当前 `native-*` 日志。
+历史与实时事件按会话及请求关联；回执只代表已受理，不等于完成。查看[会话恢复](native-session-v2.md)和[诊断入口](playbooks/incident.md)。
 
 ### 影片工具
 

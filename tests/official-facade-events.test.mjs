@@ -19,7 +19,9 @@ function setup({ promptResult = { ok: true }, EventSourceAvailable = true, recov
     message(value) { this.onmessage?.({ data: JSON.stringify(value) }); }
     close() { this.readyState = 2; }
   }
-  const factory = runInNewContext(officialFacadeSource, { EventSource: EventSourceAvailable ? MockEventSource : undefined,
+  let elapsed = 0;
+  class Clock extends Date { static now() { return super.now() + elapsed; } }
+  const factory = runInNewContext(officialFacadeSource, { Date: Clock, EventSource: EventSourceAvailable ? MockEventSource : undefined,
     // The facade reads the project from the page's own address (`running`, `start`).
     location: { pathname },
     // Kept with their delay so a test can fire only the ones that are due: the
@@ -37,7 +39,7 @@ function setup({ promptResult = { ok: true }, EventSourceAvailable = true, recov
   });
   facade.localAgents.onEvent(event => events.push(event));
   return {
-    facade, sources, calls, events,
+    facade, sources, calls, events, advance: ms => { elapsed += ms; },
     fireTimers: (upToMs = Infinity) => {
       for (const [id, timer] of [...timers]) {
         if (timer.ms > upToMs) continue;
@@ -48,7 +50,7 @@ function setup({ promptResult = { ok: true }, EventSourceAvailable = true, recov
   };
 }
 async function start(env) {
-  const pending = env.facade.localAgents.start('deepseek', '', null, { projectId: 'project1' });
+  const pending = env.facade.localAgents.start('deepseek', '', 'conv-1', { projectId: 'project1' });
   // Current start waits for SSE before attach; complete that initial handshake.
   const initial = env.sources[0];
   if (initial) { initial.open(); initial.ready(); }
@@ -93,11 +95,11 @@ test('an upstream example reference survives the draft and reaches the Host prom
   const source = join(process.env.OPENFILM_SOURCE, 'apps/desktop/chat/src/studio-refs.ts');
   const compiled = await build({ entryPoints: [source], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' });
   const refs = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].contents).toString('base64')}`);
-  const example = { kind: 'example', id: 'example-one', title: 'Example One', url: 'https://example.test/film', start: 2, end: 4, segment: 'opening' };
+  const example = { id: 'example-one', label: 'Example One', link: 'https://example.test/film', facts: 'Example One · opening · 2.000–4.000 s' };
   const pill = refs.refPill(undefined, example);
   const restored = refs.refFromPill(JSON.parse(JSON.stringify(pill)));
-  assert.equal(restored.id, example.id);
-  assert.equal(restored.start, 2);
+  assert.deepEqual(restored, example);
+  assert.equal(refs.refFromPill({ id: 'file', label: 'not a reference' }), null);
   const text = `Follow this reference [1]${refs.studioReferencesText([restored])}`;
   const env = setup(), key = await start(env);
   const pending = env.facade.localAgents.prompt(key, text, { turnId: 'reference-turn' });
@@ -133,7 +135,10 @@ test('missing terminal after RPC completion fails visibly instead of hanging', a
   env.sources[0].open(); env.sources[0].ready();
   await tick();
   env.fireTimers();
-  await assert.rejects(pending, /terminal missing/);
+  await tick();
+  env.advance(31000);
+  env.fireTimers();
+  await assert.rejects(pending, /无法确认运行结果.*不要重复发送/);
   assert.equal(env.events.length, 0);
 });
 
@@ -166,7 +171,7 @@ test('a drop that never recovers fails visibly instead of inventing done', async
   const retry = env.sources[1];
   assert.ok(retry, 'it retried once before giving up');
   retry.error();
-  await assert.rejects(pending, /stream disconnected/);
+  await assert.rejects(pending, /连接中断.*不要重复发送/);
   assert.equal(env.events.filter(x => x.kind === 'done').length, 0);
 });
 
@@ -233,7 +238,9 @@ test('cancel while running does not manufacture a terminal', async () => {
   const env = setup({ promptResult: rpc }), key = await start(env);
   const pending = env.facade.localAgents.prompt(key, 'hello', { turnId: 't1' });
   env.sources[0].open(); env.sources[0].ready(); await tick();
-  await env.facade.localAgents.cancel(key);
+  await assert.rejects(env.facade.localAgents.cancel(key, 'other'), /agent:cancel/);
+  await env.facade.localAgents.cancel(key, 't1');
+  assert.equal(env.calls.find(call => call.channel === 'agent:cancel').payload.turnId, 't1');
   assert.equal(env.events.length, 0);
   env.sources[0].message(done(key, 't1', { stopReason: 'cancelled' }));
   assert.equal((await pending).stopReason, 'cancelled');
@@ -261,7 +268,7 @@ test('the permission row carries the Host preset and a real choice', async () =>
     if (channel === 'agent:models') return { id: 'model', name: '模型', category: 'model', type: 'select', currentValue: 'a', options: [{ value: 'a', name: 'A' }] };
     return null;
   } });
-  const started = await facade.localAgents.start('deepseek', '', null, { projectId: 'project1' });
+  const started = await facade.localAgents.start('deepseek', '', 'conv-1', { projectId: 'project1' });
   const option = (started.info?.configOptions || []).find(o => o && o.category === 'permission');
   assert.ok(option, `expected a permission option, got ${JSON.stringify(started.configOptions)}`);
   assert.equal(option.currentValue, 'danger-full-access');
@@ -280,7 +287,7 @@ test('no applied preset means no permission row', async () => {
     if (channel === 'agent:permission') return { current: null, available: false };
     return null;
   } });
-  const started = await facade.localAgents.start('deepseek', '', null, { projectId: 'project1' });
+  const started = await facade.localAgents.start('deepseek', '', 'conv-1', { projectId: 'project1' });
   assert.equal((started.info?.configOptions || []).some(o => o && o.category === 'permission'), false);
 });
 // The row must not disappear when the Host reports a preset this build does not name.
@@ -297,7 +304,7 @@ test('an unknown current preset still draws the permission row', async () => {
       return null;
     },
   });
-  const started = await facade.localAgents.start('deepseek', '', null, { projectId: 'project1' });
+  const started = await facade.localAgents.start('deepseek', '', 'conv-1', { projectId: 'project1' });
   const option = (started.info?.configOptions || []).find(o => o && o.category === 'permission');
   assert.ok(option, `expected a permission option, got ${JSON.stringify(started.configOptions)}`);
   assert.equal(option.currentValue, 'read-only');

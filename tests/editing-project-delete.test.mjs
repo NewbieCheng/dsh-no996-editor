@@ -13,7 +13,11 @@ function harness(over = {}) {
   const deps = {
     verifyProject: async id => ({ projectId: id, path: 'C:\\Films\\proj' }),
     acpSessions: {
-      get: () => ({ sessionId: 'sess-aaaaaa' }),
+      all: () => [
+        { projectId: 'proj123456', sessionId: 'sess-aaaaaa' },
+        { projectId: 'proj123456', sessionId: 'sess-bbbbbb' },
+        { projectId: 'other123', sessionId: 'foreign' },
+      ],
       remove: id => { calls.push(['unbind', id]); },
     },
     editingPrefs: { remove: id => { calls.push(['prefs', id]); } },
@@ -36,13 +40,12 @@ function harness(over = {}) {
   return { calls, deps };
 }
 
-test('stops ACP, moves the folder, then forgets chat/binding/archive once', async () => {
+test('stops activity, moves the folder and archives only active bindings without deleting history', async () => {
   const { calls, deps } = harness();
   const result = await createEditingProjectDelete(deps)('proj123456', {});
   assert.deepEqual(calls, [
     ['reset', 'proj123456'],
     ['discard', 'C:\\Films\\proj', false],
-    ['remove', 'proj123456'],
     ['unbind', 'proj123456'],
     ['prefs', 'proj123456'],
     ['archive', 'sess-bbbbbb'],
@@ -83,6 +86,7 @@ test('a missing chat store still deletes and archives the binding', async () => 
     ['unbind', 'proj123456'],
     ['prefs', 'proj123456'],
     ['archive', 'sess-aaaaaa'],
+    ['archive', 'sess-bbbbbb'],
     ['log'],
   ]);
 });

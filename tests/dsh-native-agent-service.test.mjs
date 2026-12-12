@@ -42,6 +42,11 @@ function createFakeCtx({ holdTurn = false, models } = {}) {
   };
 
   const sessionController = {
+    async state() { return { running: false, queue: [], pendingInput: [] }; },
+    async events() { return { records: [] }; },
+    async list() { return { items: created.map(({sessionId}) => ({ sessionId, projections: { values: {
+      modelSelection: { next: selectedModels.findLast(m => m.sessionId === sessionId) },
+    } } })) }; },
     async create(req) {
       const sessionId = `sess-${++nextSeq}`;
       created.push({ ...req, sessionId });
@@ -67,6 +72,7 @@ function createFakeCtx({ holdTurn = false, models } = {}) {
       prompts.push(req);
       queueMicrotask(() => {
         const sid = req.sessionId;
+        pushFrame(sid, { type: 'event', event: { type: 'user/message', data: { source: { rpcId: req.requestId } } } });
         pushFrame(sid, { type: 'assistant-stream', frame: { type: 'start', attemptId: 'att-1', turn: 1, step: 1 } });
         pushFrame(sid, { type: 'assistant-stream', frame: { type: 'chunk', attemptId: 'att-1', index: 0, chunk: { type: 'reasoning-delta', text: '先看分镜' } } });
         pushFrame(sid, { type: 'assistant-stream', frame: { type: 'chunk', attemptId: 'att-1', index: 1, chunk: { type: 'text-delta', text: '好的，开始剪辑。' } } });
@@ -86,8 +92,8 @@ function createFakeCtx({ holdTurn = false, models } = {}) {
           pushFrame(sid, { type: 'event', event: { type: 'tool/call', data: { callId: id, name: 'todo_write', arguments: JSON.stringify({ todos: [{ content: '核查分镜', status }] }) } } });
           pushFrame(sid, { type: 'event', event: { type: 'tool/result', data: { message: { toolCallId: id, isError } } } });
         }
-        pushFrame(sid, { type: 'event', event: { type: 'compaction/start', seq: 10 } });
-        pushFrame(sid, { type: 'event', event: { type: 'compaction/end', seq: 11 } });
+        pushFrame(sid, { type: 'event', event: { type: 'compaction/start' } });
+        pushFrame(sid, { type: 'event', event: { type: 'compaction/end' } });
         // A held turn is still running: only cancel() ends it.
         if (!holdTurn) pushFrame(sid, { type: 'event', event: { type: 'turn/end', data: { stopReason: 'end_turn' } } });
       });
@@ -161,6 +167,11 @@ function createFakeCtx({ holdTurn = false, models } = {}) {
   };
 }
 
+async function awaitIdle(service, projectId, conversation = 'sess-1') {
+  for (let i = 0; i < 100 && service.turnState(projectId, { conversation }).active; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.turnState(projectId, { conversation }).active, false, 'the native terminal must settle the turn');
+}
+
 test('a reloaded page adopts the turn still running instead of prompting it again', async () => {
   const project = makeProject();
   const { ctx, prompts } = createFakeCtx({ holdTurn: true });
@@ -172,9 +183,10 @@ test('a reloaded page adopts the turn still running instead of prompting it agai
     emit: async (projectId, event) => { events.push({ projectId, event }); return true; },
     defaultSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
   });
+  await service.createSession(project.projectId, 'draft-175');
   const running = service.send(project.projectId, {
-    conversation: 'conv-1', key: 'page-1', turnId: 'turn-9', text: '剪一支片',
-    meta: { turnId: 'turn-9', projectTitle: '示例片', sessionId: 'conv-1', agent: 'deepseek', prompt: '剪一支片', turnNo: 2, startedAt: 1, turn: { id: 'turn-9', status: 'generating' } },
+    conversation: 'sess-1', key: 'page-1', turnId: 'turn-9', text: '剪一支片',
+    meta: { turnId: 'turn-9', projectTitle: '示例片', sessionId: 'sess-1', agent: 'deepseek', prompt: '剪一支片', turnNo: 2, startedAt: 1, turn: { id: 'turn-9', status: 'generating' } },
   });
   // The page reloads: a new page key attaches while the turn is still running.
   // Wait for the turn to be running, so this asserts the reload case rather than
@@ -183,7 +195,7 @@ test('a reloaded page adopts the turn still running instead of prompting it agai
     await new Promise(resolve => setImmediate(resolve));
   }
   assert.equal(service.running(project.projectId).length, 1);
-  const attached = await service.attach(project.projectId, 'conv-1', { key: 'page-2' });
+  const attached = await service.attach(project.projectId, 'sess-1', { key: 'page-2' });
   assert.equal(attached.key, 'page-1', 'the running turn keeps the key its events carry');
   assert.equal(attached.activeTurn?.turnId, 'turn-9');
   const listed = service.running(project.projectId);
@@ -192,13 +204,14 @@ test('a reloaded page adopts the turn still running instead of prompting it agai
   assert.equal(listed[0].cwd, project.path);
   assert.equal(listed[0].meta.turnId, 'turn-9');
   assert.equal(listed[0].meta.turn?.status, 'generating', 'the saved row rides along so the page can rebuild it');
-  await assert.rejects(service.send(project.projectId, { conversation: 'conv-1', key: 'page-2', turnId: 'turn-10', text: '再改一下' }), { code: 'OFFICIAL_AGENT_BUSY' });
+  await assert.rejects(service.send(project.projectId, { conversation: 'sess-1', key: 'page-2', turnId: 'turn-10', text: '再改一下' }), { code: 'OFFICIAL_AGENT_BUSY' });
   assert.equal(prompts.length, 1, 'adoption never sends a second prompt');
 
-  await service.cancel(project.projectId, 'conv-1');
-  assert.equal((await running).ok, true);
+  await service.cancel(project.projectId, 'sess-1', 'turn-9');
+  assert.deepEqual(await running, { accepted: true, turnId: 'turn-9' });
+  await awaitIdle(service, project.projectId);
   assert.equal(service.running(project.projectId).length, 0, 'a settled turn is no longer adopted');
-  const after = await service.attach(project.projectId, 'conv-1', { key: 'page-3' });
+  const after = await service.attach(project.projectId, 'sess-1', { key: 'page-3' });
   assert.equal(after.activeTurn, null);
   assert.equal(after.key, 'page-3', 'a settled conversation takes the new page key back');
   assert.ok(events.some(item => item.event.kind === 'done'));
@@ -212,14 +225,16 @@ test('replacing a live Agent with the same session id does not erase its project
     store: createDshSessionStore(), emit: async () => true,
   });
   try {
-    await service.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+    await service.createSession(project.projectId, 'draft-215');
+    await service.send(project.projectId, { turnId: 't215', conversation: 'sess-1', key: 'key', text: '查看项目' });
+    await awaitIdle(service, project.projectId);
     const sessionId = created[0].sessionId;
     const oldAgent = { id: sessionId, session: { id: sessionId, header: { agentPreset: 'openfilm-video-editing' } } };
     const newAgent = { id: sessionId, session: { id: sessionId, header: { agentPreset: 'openfilm-video-editing' } } };
     await emitLifecycle('agent/disposed', oldAgent);
     await emitLifecycle('agent/created', newAgent);
     assert.equal(service.isProjectAgent(newAgent), true);
-    assert.deepEqual(service.projectOfAgent(newAgent), { projectId: project.projectId, path: project.path, conversation: 'conv-1' });
+    assert.deepEqual(service.projectOfAgent(newAgent), { projectId: project.projectId, path: project.path, conversation: 'sess-1' });
     assert.equal(service.isProjectAgent({ id: 'other', session: { id: 'other' } }), false);
   } finally { await service.close(); }
 });
@@ -231,7 +246,9 @@ test('a bound project Agent loses access immediately when its live preset change
   ctx.get = name => name === 'agentPresets' ? { presetForSession: () => livePreset } : undefined;
   const service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
   try {
-    await service.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+    await service.createSession(project.projectId, 'draft-234');
+    await service.send(project.projectId, { turnId: 't234', conversation: 'sess-1', key: 'key', text: '查看项目' });
+    await awaitIdle(service, project.projectId);
     const id = created[0].sessionId;
     const agent = { id, session: { id, header: { agentPreset: 'openfilm-video-editing', cwd: project.path } } };
     ctx.agents = { get: value => value === id ? agent : undefined };
@@ -255,7 +272,9 @@ test('a stored binding is not hydrated until its project conversation is opened'
   const store = createDshSessionStore();
   const options = { ctx, verifier: async id => id === project.projectId ? project : null, store, emit: async () => true };
   const first = createDshNativeAgentService(options);
-  await first.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+  await first.createSession(project.projectId, 'draft-258');
+  await first.send(project.projectId, { turnId: 't258', conversation: 'sess-1', key: 'key', text: '查看项目' });
+  await awaitIdle(first, project.projectId);
   const sessionId = created[0].sessionId;
   await first.close();
   const second = createDshNativeAgentService(options);
@@ -263,7 +282,7 @@ test('a stored binding is not hydrated until its project conversation is opened'
     const agent = { id: sessionId, session: { id: sessionId, header: { agentPreset: 'openfilm-video-editing' } } };
     await emitLifecycle('agent/created', agent);
     assert.equal(second.isProjectAgent(agent), false, 'without verified live-agent and archive state, the stored binding is not trusted');
-    await second.attach(project.projectId, 'conv-1', { key: 'new-key' });
+    await second.attach(project.projectId, 'sess-1', { key: 'new-key' });
     assert.equal(second.isProjectAgent(agent), true, 'opening the exact project conversation hydrates it');
     assert.equal(created.length, 1, 'hydration does not create a duplicate session');
   } finally { await second.close(); }
@@ -277,7 +296,9 @@ test('a verified live native session restores its exact project binding before a
   const options = { ctx, verifier: async id => ready && id === project.projectId ? project : null,
     store, emit: async () => true, canRestoreAgent: () => true };
   const first = createDshNativeAgentService(options);
-  await first.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '查看项目' });
+  await first.createSession(project.projectId, 'draft-280');
+  await first.send(project.projectId, { turnId: 't280', conversation: 'sess-1', key: 'key', text: '查看项目' });
+  await awaitIdle(first, project.projectId);
   const sessionId = created[0].sessionId;
   await first.close();
   const agent = { id: sessionId, session: { id: sessionId, header: { cwd: project.path, agentPreset: 'openfilm-video-editing' } } };
@@ -289,7 +310,7 @@ test('a verified live native session restores its exact project binding before a
     assert.equal(second.isProjectAgent(agent), false, 'an unavailable project remains unbound');
     ready = true;
     assert.equal(await second.ensureAgentBinding(agent), true);
-    assert.deepEqual(second.projectOfAgent(agent), { projectId: project.projectId, path: await (await import('node:fs/promises')).realpath(project.path), conversation: 'conv-1' });
+    assert.deepEqual(second.projectOfAgent(agent), { projectId: project.projectId, path: await (await import('node:fs/promises')).realpath(project.path), conversation: 'sess-1' });
     assert.equal(created.length, 1, 'no new native session is created');
   } finally { await second.close(); }
 });
@@ -300,7 +321,7 @@ test('native binding restoration refuses wrong cwd, archived state and ambiguous
   const { ctx, emitLifecycle } = createFakeCtx();
   const store = createDshSessionStore();
   const id = 'session-existing';
-  store.setSession(project.projectId, 'conv-1', { sessionId: id, cwd: project.path });
+  store.setSession(project.projectId, id, { sessionId: id, cwd: project.path });
   const agent = { id, session: { id, header: { cwd: other.path, agentPreset: 'openfilm-video-editing' } } };
   ctx.agents = { get: () => agent, list: () => [] };
   let allowed = true;
@@ -314,7 +335,7 @@ test('native binding restoration refuses wrong cwd, archived state and ambiguous
     await service.ensureAgentBinding(agent);
     assert.equal(service.isProjectAgent(agent), false, 'unavailable or archived sessions remain unbound');
     allowed = true;
-    store.setSession('proj_other', 'conv-2', { sessionId: id, cwd: other.path });
+    store.setSession('proj_other', id, { sessionId: id, cwd: other.path });
     await service.ensureAgentBinding(agent);
     assert.equal(service.isProjectAgent(agent), false, 'ambiguous session ids never pick a project');
   } finally { await service.close(); }
@@ -325,7 +346,7 @@ test('binding removed while project verification is pending cannot be restored',
   const { ctx, emitLifecycle } = createFakeCtx();
   const store = createDshSessionStore();
   const id = 'session-existing';
-  store.setSession(project.projectId, 'conv-1', { sessionId: id, cwd: project.path });
+  store.setSession(project.projectId, id, { sessionId: id, cwd: project.path });
   const agent = { id, session: { id, header: { cwd: project.path, agentPreset: 'openfilm-video-editing' } } };
   ctx.agents = { get: () => agent, list: () => [] };
   let resume;
@@ -334,7 +355,7 @@ test('binding removed while project verification is pending cannot be restored',
     store, emit: async () => true, canRestoreAgent: () => true });
   try {
     const pending = emitLifecycle('agent/created', agent);
-    store.removeSession(project.projectId, 'conv-1');
+    store.removeSession(project.projectId, id);
     resume();
     await pending;
     assert.equal(service.isProjectAgent(agent), false);
@@ -348,21 +369,25 @@ test('explicit Auto requests prepare the right tool phase before the first promp
   const seen = [];
   let service;
   ctx.sessionController.prompt = async request => {
-    seen.push(service.getWorkMode(project.projectId, 'conv-1'));
+    seen.push(service.getWorkMode(project.projectId, 'sess-1'));
     return originalPrompt(request);
   };
   service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
   try {
-    await service.send(project.projectId, { conversation: 'conv-1', key: 'one', text: '帮我做一条视频' });
+    await service.createSession(project.projectId, 'draft-356');
+    await service.send(project.projectId, { turnId: 't356', conversation: 'sess-1', key: 'one', text: '帮我做一条视频' });
+    await awaitIdle(service, project.projectId);
     assert.equal(seen[0].effective, 'produce');
     assert.equal(seen[0].autoExport, false, 'phase detection does not authorize export');
     assert.equal(prompts[0].content.at(-1).text, '帮我做一条视频');
-    service.setWorkMode(project.projectId, 'conv-1', { mode: 'design' });
-    await service.send(project.projectId, { conversation: 'conv-1', key: 'two', text: '帮我做一条视频' });
+    service.setWorkMode(project.projectId, 'sess-1', { mode: 'design' });
+    await service.send(project.projectId, { turnId: 't361', conversation: 'sess-1', key: 'two', text: '帮我做一条视频' });
+    await awaitIdle(service, project.projectId);
     assert.equal(seen[1].mode, 'design', 'manual mode wins over text inference');
     assert.equal(seen[1].effective, 'design');
-    service.setWorkMode(project.projectId, 'conv-1', { mode: 'auto', effective: 'chat' });
-    await service.send(project.projectId, { conversation: 'conv-1', key: 'three', text: '转写这段口播' });
+    service.setWorkMode(project.projectId, 'sess-1', { mode: 'auto', effective: 'chat' });
+    await service.send(project.projectId, { turnId: 't365', conversation: 'sess-1', key: 'three', text: '转写这段口播' });
+    await awaitIdle(service, project.projectId);
     assert.equal(seen[2].effective, 'produce');
     assert.equal(prompts[2].content.at(-1).text, '转写这段口播');
     assert.equal(prompts.length, 3, 'each panel submission prompts the session controller exactly once');
@@ -374,7 +399,9 @@ test('native inbox hints select phase before tool admission without trusting lat
   const { ctx, created, emitLifecycle, prompts } = createFakeCtx();
   const service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
   try {
-    await service.send(project.projectId, { conversation: 'conv-1', key: 'key', text: '看一下项目' });
+    await service.createSession(project.projectId, 'draft-377');
+    await service.send(project.projectId, { turnId: 't377', conversation: 'sess-1', key: 'key', text: '看一下项目' });
+    await awaitIdle(service, project.projectId);
     const id = created[0].sessionId;
     const agent = { id, session: { id, header: { cwd: project.path, agentPreset: 'openfilm-video-editing' } } };
     let boundary = { lastTurn: 1, openTurnStartSeq: 10, lastStepStartSeq: null };
@@ -384,28 +411,28 @@ test('native inbox hints select phase before tool admission without trusting lat
     const claim = message => emitLifecycle('agent/inbox/claimed', agent, undefined, { message, turn: boundary.lastTurn });
     await claim(context);
     await service.ensureAgentBinding(agent);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'chat');
     boundary = { lastTurn: 2, openTurnStartSeq: 20, lastStepStartSeq: 21 };
     await claim(user);
     await service.ensureAgentBinding(agent);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'later steps do not select a phase');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'chat', 'later steps do not select a phase');
     boundary = { lastTurn: 3, openTurnStartSeq: 30, lastStepStartSeq: 21 };
     await claim(user); await claim(user);
     await service.ensureAgentBinding(agent);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'multiple user messages are ambiguous');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'chat', 'multiple user messages are ambiguous');
     boundary = { lastTurn: 4, openTurnStartSeq: 40, lastStepStartSeq: 21 };
     await claim(context); await claim(user);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'capture alone does not mutate phase');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'chat', 'capture alone does not mutate phase');
     await service.ensureAgentBinding(agent);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'produce');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'produce');
     boundary = { lastTurn: 5, openTurnStartSeq: 50, lastStepStartSeq: 45 };
     await claim({ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '什么是分镜？' }] });
     await service.ensureAgentBinding(agent);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat');
-    service.setWorkMode(project.projectId, 'conv-1', { mode: 'chat' });
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'chat');
+    service.setWorkMode(project.projectId, 'sess-1', { mode: 'chat' });
     boundary = { lastTurn: 6, openTurnStartSeq: 60, lastStepStartSeq: 55 };
     await claim(user); await service.ensureAgentBinding(agent);
-    assert.equal(service.getWorkMode(project.projectId, 'conv-1').effective, 'chat', 'manual mode prevails');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').effective, 'chat', 'manual mode prevails');
     assert.equal(prompts.length, 1, 'no additional model call is introduced');
   } finally { await service.close(); }
 });
@@ -425,8 +452,10 @@ test('native agent creates preset-bound sessions per conversation, streams frame
   });
 
   try {
-    const res = await service.send(project.projectId, { conversation: '', key: 'turn-1', turnId: 'turn-1', text: '帮我剪一下' });
-    assert.deepEqual(res, { ok: true, stopReason: 'end_turn' });
+    await service.createSession(project.projectId, 'draft-428');
+    const res = await service.send(project.projectId, { conversation: 'sess-1', key: 'turn-1', turnId: 'turn-1', text: '帮我剪一下' });
+    assert.deepEqual(res, { accepted: true, turnId: 'turn-1' });
+    await awaitIdle(service, project.projectId);
     assert.equal(created.length, 1);
     assert.equal(created[0].cwd, project.path);
     assert.equal(created[0].agentPreset, 'openfilm-video-editing');
@@ -438,7 +467,7 @@ test('native agent creates preset-bound sessions per conversation, streams frame
     assert.deepEqual(service.projectOfAgent({ id: created[0].sessionId, session: { id: created[0].sessionId, header: { agentPreset: 'openfilm-video-editing' } } }), {
       projectId: project.projectId,
       path: project.path,
-      conversation: '',
+      conversation: 'sess-1',
     });
     assert.equal(service.isProjectAgent({ session: { id: 'unrelated' } }), false);
 
@@ -462,19 +491,21 @@ test('native agent creates preset-bound sessions per conversation, streams frame
     assert.ok(events.some(e => e.event.update?.sessionUpdate === 'tool_call_update' && e.event.update?.status === 'completed' && e.event.update?.rawOutput));
 
     // Second conversation opens a distinct DSH session
-    await service.send(project.projectId, { conversation: 'conv-2', key: 'turn-2', turnId: 'turn-2', text: '另一条对话' });
+    await service.createSession(project.projectId, 'draft-465');
+    await service.send(project.projectId, { conversation: 'sess-2', key: 'turn-2', turnId: 'turn-2', text: '另一条对话' });
+    await awaitIdle(service, project.projectId, 'sess-2');
     assert.equal(created.length, 2);
     assert.notEqual(created[0].sessionId, created[1].sessionId);
     assert.equal(store.all().length, 2);
 
     // Thinking & model switching
     // A fresh video-creation conversation prefers the deepest advertised tier.
-    const thinking = await service.thinkingOption(project.projectId, '');
+    const thinking = await service.thinkingOption(project.projectId, 'sess-1');
     assert.equal(thinking?.currentValue, 'high');
     assert.equal(thinking?.options[0].name, 'Default (Medium)');
     assert.equal(selectedModels[0].reasoningEffort, 'high');
-    await service.selectThinking(project.projectId, 'high', '');
-    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'deepseek-chat' }, '');
+    await service.selectThinking(project.projectId, 'high', 'sess-1');
+    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'deepseek-chat' }, 'sess-1');
     assert.equal(selectedModels.at(-1).reasoningEffort, 'high');
   } finally {
     await service.close();
@@ -494,16 +525,18 @@ test('video creation prefers High only when the model advertises it', async () =
     defaultSelection: () => ({ provider: 'deepseek-official', model: 'mid-only' }),
   });
   try {
-    await service.send(project.projectId, { conversation: '', key: 'k', text: '剪一下' });
+    await service.createSession(project.projectId, 'draft-497');
+    await service.send(project.projectId, { turnId: 't497', conversation: 'sess-1', key: 'k', text: '剪一下' });
+    await awaitIdle(service, project.projectId);
     assert.equal(selectedModels[0].reasoningEffort, undefined, 'an unsupported High is never invented');
-    const thinking = await service.thinkingOption(project.projectId, '');
+    const thinking = await service.thinkingOption(project.projectId, 'sess-1');
     assert.equal(thinking?.currentValue, '__no996_default__');
   } finally {
     await service.close();
   }
 });
 
-test('an explicit follow choice survives a later model switch, and older records are left alone', async () => {
+test('an explicit follow choice survives a later model switch without persisting a duplicate model', async () => {
   const project = makeProject();
   const { ctx, selectedModels } = createFakeCtx();
   const store = createDshSessionStore();
@@ -515,20 +548,15 @@ test('an explicit follow choice survives a later model switch, and older records
     defaultSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
   });
   try {
-    await service.send(project.projectId, { conversation: 'follow', key: 'k1', text: '第一条' });
+    await service.createSession(project.projectId, 'draft-518');
+    await service.send(project.projectId, { turnId: 't518', conversation: 'sess-1', key: 'k1', text: '第一条' });
+    await awaitIdle(service, project.projectId);
     assert.equal(selectedModels.at(-1).reasoningEffort, 'high');
-    await service.selectThinking(project.projectId, '__no996_default__', 'follow');
-    assert.deepEqual(store.getSelection(project.projectId, 'follow'), {
-      provider: 'deepseek-official', model: 'deepseek-chat', follow: true,
-    });
-    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'deepseek-chat' }, 'follow');
+    await service.selectThinking(project.projectId, '__no996_default__', 'sess-1');
+    assert.equal((await service.thinkingOption(project.projectId, 'sess-1')).currentValue, '__no996_default__');
+    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'deepseek-chat' }, 'sess-1');
     assert.equal(selectedModels.at(-1).reasoningEffort, undefined, 'follow is a choice, not a missing value');
-
-    // A conversation remembered by an older build without any effort choice is
-    // not silently migrated to High.
-    store.setSelection(project.projectId, 'legacy', { provider: 'deepseek-official', model: 'deepseek-chat' });
-    await service.attach(project.projectId, 'legacy', { key: 'k2' });
-    assert.equal(store.getSelection(project.projectId, 'legacy').reasoningEffort, undefined);
+    assert.equal(store.getSession(project.projectId, 'sess-1').selection, undefined);
   } finally {
     await service.close();
   }
@@ -540,7 +568,7 @@ test('native agent resumes existing sessionId from store when projections finds 
   // Seed session via create first
   const seeded = await ctx.sessionController.create({ cwd: project.path, agentPreset: 'openfilm-video-editing' });
   const store = createDshSessionStore();
-  store.setSession(project.projectId, '', { sessionId: seeded.sessionId, cwd: project.path });
+  store.setSession(project.projectId, seeded.sessionId, { sessionId: seeded.sessionId, cwd: project.path });
 
   const service = createDshNativeAgentService({
     ctx,
@@ -550,9 +578,9 @@ test('native agent resumes existing sessionId from store when projections finds 
   });
 
   try {
-    await service.send(project.projectId, { conversation: '', key: 'k1', turnId: 't1', text: '继续' });
+    await service.send(project.projectId, { conversation: seeded.sessionId, key: 'k1', turnId: 't1', text: '继续' });
     assert.equal(created.length, 1, 'should not create a second session when stored session exists');
-    const state = service.sessionState(project.projectId, '');
+    const state = service.sessionState(project.projectId, seeded.sessionId);
     assert.equal(state?.sessionId, seeded.sessionId);
     assert.equal(state?.resumed, true);
   } finally {
@@ -566,18 +594,18 @@ test('physically moved projects keep the old session binding but cannot execute 
   const { ctx, created, prompts } = createFakeCtx();
   const seeded = await ctx.sessionController.create({ cwd: project.path, agentPreset: 'openfilm-video-editing' });
   const store = createDshSessionStore();
-  store.setSession(project.projectId, 'existing', { sessionId: seeded.sessionId, cwd: project.path });
+  store.setSession(project.projectId, seeded.sessionId, { sessionId: seeded.sessionId, cwd: project.path });
   let folder = moved.path;
   const service = createDshNativeAgentService({ ctx, verifier: async () => ({ ...project, path: folder }), store, emit: async () => true });
   t.after(() => service.close());
-  await service.attach(project.projectId, 'existing', { key: 'k1' });
-  await assert.rejects(service.send(project.projectId, { conversation: 'existing', text: '续聊' }), { code: 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' });
+  await assert.rejects(service.attach(project.projectId, seeded.sessionId, { key: 'k1' }), { code: 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' });
+  await assert.rejects(service.send(project.projectId, { turnId: 't574', conversation: seeded.sessionId, text: '续聊' }), { code: 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED' });
   assert.equal(prompts.length, 0);
   assert.equal(created.length, 1);
-  assert.equal(store.getSession(project.projectId, 'existing').sessionId, seeded.sessionId);
-  assert.equal(store.getSession(project.projectId, 'existing').cwd, project.path);
+  assert.equal(store.getSession(project.projectId, seeded.sessionId).sessionId, seeded.sessionId);
+  assert.equal(store.getSession(project.projectId, seeded.sessionId).cwd, project.path);
   folder = project.path;
-  await service.send(project.projectId, { conversation: 'existing', text: '恢复原目录后续聊' });
+  await service.send(project.projectId, { turnId: 't580', conversation: seeded.sessionId, text: '恢复原目录后续聊' });
   assert.equal(prompts[0].sessionId, seeded.sessionId);
   assert.equal(created.length, 1);
 });
@@ -596,7 +624,7 @@ test('attach binds page key and pushes usage before any prompt', async () => {
   });
 
   try {
-    const attached = await service.attach(project.projectId, 'conv-new', { key: 'dsh-page-key' });
+    const attached = await service.attach(project.projectId, 'draft-new', { key: 'dsh-page-key' });
     assert.equal(attached.ok, true);
     assert.equal(attached.key, 'dsh-page-key');
     assert.ok(attached.usage?.size > 0, 'usage size must be known without a prompt');
@@ -605,7 +633,7 @@ test('attach binds page key and pushes usage before any prompt', async () => {
     const usage = events.filter(e => e.event.update?.sessionUpdate === 'usage_update');
     assert.ok(usage.length >= 1, 'at least one usage_update must be emitted');
     assert.ok(usage.some(e => e.event.key === 'dsh-page-key'), 'usage must use the page key, not dsh-native');
-    assert.equal(service.activeKey(project.projectId, 'conv-new'), 'dsh-page-key');
+    assert.equal(service.activeKey(project.projectId, 'draft-new'), 'dsh-page-key');
   } finally {
     await service.close();
   }
@@ -616,12 +644,11 @@ test('resume restores stored model/effort and thinking labels stay English trans
   const { ctx, created } = createFakeCtx();
   const seeded = await ctx.sessionController.create({ cwd: project.path, agentPreset: 'openfilm-video-editing' });
   const store = createDshSessionStore();
-  store.setSession(project.projectId, 'conv-old', {
+  store.setSession(project.projectId, seeded.sessionId, {
     sessionId: seeded.sessionId,
     cwd: project.path,
-    selection: { provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'high' },
   });
-
+  await ctx.sessionController.selectModel({ sessionId: seeded.sessionId, provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'high' });
   const service = createDshNativeAgentService({
     ctx,
     verifier: async () => project,
@@ -631,23 +658,23 @@ test('resume restores stored model/effort and thinking labels stay English trans
   });
 
   try {
-    await service.attach(project.projectId, 'conv-old', { key: 'dsh-resume' });
+    await service.attach(project.projectId, seeded.sessionId, { key: 'dsh-resume' });
     assert.equal(created.length, 1, 'must resume, not create');
-    const state = service.sessionState(project.projectId, 'conv-old');
+    const state = service.sessionState(project.projectId, seeded.sessionId);
     assert.equal(state?.resumed, true);
     assert.equal(state?.model, 'deepseek-official/deepseek-chat');
     assert.equal(state?.effort, 'high');
-    assert.equal(state?.modelSource, 'store');
+    assert.equal(state?.modelSource, 'list');
 
-    const catalog = await service.modelCatalog(project.projectId, 'conv-old');
+    const catalog = await service.modelCatalog(project.projectId, seeded.sessionId);
     assert.equal(catalog.default.model, 'deepseek-chat');
 
-    const thinking = await service.thinkingOption(project.projectId, 'conv-old');
+    const thinking = await service.thinkingOption(project.projectId, seeded.sessionId);
     assert.equal(thinking?.currentValue, 'high');
     assert.deepEqual(thinking?.options.map(o => o.name).slice(1), ['Low', 'Medium', 'High']);
 
-    const diag = service.diagnose(project.projectId, 'conv-old');
-    assert.equal(diag.modelSource, 'store');
+    const diag = service.diagnose(project.projectId, seeded.sessionId);
+    assert.equal(diag.modelSource, 'list');
     assert.equal(diag.key, 'dsh-resume');
     assert.ok(diag.usage?.size > 0);
   } finally {
@@ -680,10 +707,12 @@ test('selectModel refreshes effort to a supported tier and refuses unsupported t
   });
 
   try {
-    await service.send(project.projectId, { conversation: '', key: 'dsh-switch', turnId: 't-switch', text: 'hi' });
-    await service.selectThinking(project.projectId, 'medium', '');
-    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'muse-spark' }, '');
-    const thinking = await service.thinkingOption(project.projectId, '');
+    await service.createSession(project.projectId, 'draft-683');
+    await service.send(project.projectId, { conversation: 'sess-1', key: 'dsh-switch', turnId: 't-switch', text: 'hi' });
+    await awaitIdle(service, project.projectId);
+    await service.selectThinking(project.projectId, 'medium', 'sess-1');
+    await service.selectModel(project.projectId, { provider: 'deepseek-official', model: 'muse-spark' }, 'sess-1');
+    const thinking = await service.thinkingOption(project.projectId, 'sess-1');
     assert.deepEqual(thinking?.options.map(o => ({ value: o.value, name: o.name })), [
       { value: '__no996_default__', name: 'Default (High)' },
       { value: 'off', name: 'Off' },
@@ -691,12 +720,12 @@ test('selectModel refreshes effort to a supported tier and refuses unsupported t
     ]);
     assert.equal(thinking?.currentValue, 'high', 'medium must drop to model default when unsupported');
     await assert.rejects(
-      () => service.selectThinking(project.projectId, 'medium', ''),
+      () => service.selectThinking(project.projectId, 'medium', 'sess-1'),
       error => error.code === 'OFFICIAL_AGENT_INPUT',
     );
-    const remembered = store.getSession(project.projectId, '');
-    assert.equal(remembered?.selection?.model, 'muse-spark');
-    assert.equal(remembered?.selection?.reasoningEffort, 'high');
+    const remembered = (await ctx.sessionController.list()).items[0].projections.values.modelSelection.next;
+    assert.equal(remembered?.model, 'muse-spark');
+    assert.equal(remembered?.reasoningEffort, 'high');
   } finally {
     await service.close();
   }
@@ -738,14 +767,15 @@ test('probe/attach on blank conversation never creates ghost DSH session or work
     assert.deepEqual(previewThinking?.options.map(o => o.name), ['Default (High)', 'Off', 'High']);
     assert.equal(previewThinking?.currentValue, '__no996_default__');
 
-    const attached = await service.attach(project.projectId, 'conv-blank', { key: 'dsh-blank-key' });
+    const attached = await service.attach(project.projectId, 'draft-blank', { key: 'dsh-blank-key' });
     assert.equal(attached.ok, true);
     assert.equal(attached.sessionId, null);
     assert.equal(attached.usage?.size, 128000);
     assert.equal(created.length, 0, 'preview and blank attach must not create ghost DSH sessions');
     assert.equal(store.all().length, 0);
 
-    await service.send(project.projectId, { conversation: 'conv-blank', key: 'dsh-blank-key', turnId: 't1', text: '开工' });
+    const conversation = await service.createSession(project.projectId, 'draft-blank');
+    await service.send(project.projectId, { conversation, key: 'dsh-blank-key', turnId: 't1', text: '开工' });
     assert.equal(created.length, 1);
     assert.equal(created[0].cwd, project.path);
     assert.equal(workspaceCreated, 0, 'film sessions must never call workspaceRegistry.create');
@@ -767,13 +797,15 @@ test('selectThinking on blank conversation persists before first prompt and surv
   });
 
   try {
-    await service.attach(project.projectId, 'conv-new', { key: 'k-new' });
-    await service.selectThinking(project.projectId, 'low', 'conv-new');
-    const saved = store.getSelection(project.projectId, 'conv-new');
+    await service.attach(project.projectId, 'draft-new', { key: 'k-new' });
+    await service.selectThinking(project.projectId, 'low', 'draft-new');
+    assert.equal(store.all().length, 0);
+    const conversation = await service.createSession(project.projectId, 'draft-new');
+    const saved = (await ctx.sessionController.list()).items[0].projections.values.modelSelection.next;
     assert.equal(saved?.model, 'deepseek-chat');
     assert.equal(saved?.reasoningEffort, 'low');
 
-    const thinking = await service.thinkingOption(project.projectId, 'conv-new');
+    const thinking = await service.thinkingOption(project.projectId, conversation);
     assert.equal(thinking?.currentValue, 'low');
   } finally {
     await service.close();
@@ -784,10 +816,10 @@ test('existing No996 conversation uses current catalog window, not the saved pro
   const project = makeProject();
   const { ctx } = createFakeCtx();
   const store = createDshSessionStore();
-  store.setSession(project.projectId, 'conv-window', {
-    sessionId: 'dsh-window', cwd: project.path, selection: { provider: 'no996', model: 'auto' },
+  store.setSession(project.projectId, 'dsh-window', {
+    sessionId: 'dsh-window', cwd: project.path,
   });
-  ctx.sessionController.list = async () => [{ id: 'dsh-window' }];
+  ctx.sessionController.list = async () => ({ items: [{ sessionId: 'dsh-window', projections: { values: { modelSelection: { next: { provider: 'no996', model: 'auto' } } } } }] });
   ctx.sessionController.projections = async () => ({
     values: { contextPressure: { projectedTokens: 22000, contextWindow: 128000 } },
   });
@@ -795,7 +827,7 @@ test('existing No996 conversation uses current catalog window, not the saved pro
   ctx.llm.resolveModelInfo = async () => ({ context: window ? { contextWindow: window } : undefined });
   const service = createDshNativeAgentService({ ctx, verifier: async () => project, store, emit: async () => true });
   try {
-    const attach = () => service.attach(project.projectId, 'conv-window', { key: 'k-window' });
+    const attach = () => service.attach(project.projectId, 'dsh-window', { key: 'k-window' });
     assert.deepEqual((await attach()).usage, { used: 22000, size: 1_000_000 });
     window = 500_000;
     assert.deepEqual((await attach()).usage, { used: 22000, size: 500_000 });
@@ -810,12 +842,11 @@ test('attach falls back to contextBreakdown when contextPressure tokens are zero
   const project = makeProject();
   const { ctx } = createFakeCtx();
   const store = createDshSessionStore();
-  store.setSession(project.projectId, 'conv-bd', {
+  store.setSession(project.projectId, 'dsh-bd-1', {
     sessionId: 'dsh-bd-1',
     cwd: project.path,
-    selection: { provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'medium' },
   });
-  ctx.sessionController.list = async () => [{ id: 'dsh-bd-1' }];
+  ctx.sessionController.list = async () => ({ items: [{ sessionId: 'dsh-bd-1', projections: { values: { modelSelection: { next: { provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'medium' } } } } }] });
   ctx.sessionController.projections = async () => ({
     values: {
       contextPressure: { pressureTokens: 0, contextWindow: 128000 },
@@ -830,7 +861,7 @@ test('attach falls back to contextBreakdown when contextPressure tokens are zero
   });
 
   try {
-    const attached = await service.attach(project.projectId, 'conv-bd', { key: 'k-bd' });
+    const attached = await service.attach(project.projectId, 'dsh-bd-1', { key: 'k-bd' });
     assert.deepEqual(attached.usage, { used: 1500, size: 128000 });
   } finally {
     await service.close();

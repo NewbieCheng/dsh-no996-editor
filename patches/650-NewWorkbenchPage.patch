@@ -1,0 +1,30 @@
+diff --git a/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx b/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
+index 43be5dc..0cb6709 100644
+--- a/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
++++ b/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
+@@ -51,8 +51,11 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
+   const browser = frame.workModes.includes('browser') ? studioHost?.browser : undefined;
+   const address = browser?.address(query);
+   const searchLabel = t(browser ? 'canvas.newTabSearchUrl' : 'canvas.newTabSearch');
+-  const editors = frame.benchPlugins.filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
+-    || plugin.workbench!.toLocaleLowerCase().includes(needle));
++  /* 画布的渲染死循环还没定位到具体组件（取证探针已上线：>1.5s 记 UI_LONG_TASK）。
++     入口恢复，否则永远拿不到现场数据；打开前先由顶栏的确认提示告知风险。 */
++  const editors = frame.benchPlugins
++    .filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
++      || plugin.workbench!.toLocaleLowerCase().includes(needle));
+   /* the Community's editors (its plugins, at the editors); with words typed, the Community searched for them */
+   const editorsInCommunity = () => openPlugins({ line: 'plugins', sub: 'editors' });
+   const community = () => (needle ? openPlugins({ line: 'plugins', query: query.trim() }) : editorsInCommunity());
+@@ -112,8 +115,9 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
+             })}
+           </div> : <div className="flex flex-col items-start gap-2 text-[13px] text-[var(--text-muted)]">
+             {needle && <p role="status">{t('canvas.newTabNoMatch')}</p>}
+-            <button type="button" className="rounded-md px-0 text-[var(--text)] underline-offset-2 hover:underline" onClick={community}>
+-              {needle ? t('canvas.newTabCommunity').replace('{query}', query.trim()) : t('canvas.newTabMore')}
++            {/* 社区入口按产品边界移除：不在这里把人送去 OpenFilm 的社区。 */}
++            <button type="button" className="rounded-md px-0 text-[var(--text)] underline-offset-2 hover:underline" onClick={community} hidden>
++              {t('canvas.newTabMore')}
+             </button>
+           </div>}
+         </div>

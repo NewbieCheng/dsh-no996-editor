@@ -103,6 +103,7 @@ function makeId(now = new Date()) {
 
 export function createDiagnosticLog({
   dir = defaultLogDir(),
+  pluginVersion = 'unknown',
   retentionDays = clampRetentionDays(process.env.NO996_OPENFILM_LOG_RETENTION_DAYS, DEFAULT_RETENTION_DAYS),
   maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
   maxDayBytes = DEFAULT_MAX_DAY_BYTES,
@@ -111,6 +112,7 @@ export function createDiagnosticLog({
 } = {}) {
   let activeRetentionDays = clampRetentionDays(retentionDays, DEFAULT_RETENTION_DAYS);
   const ring = [];
+  const runId = randomBytes(16).toString('hex');
   let queue = Promise.resolve();
   let lastPruneDay = '';
   let closed = false;
@@ -121,7 +123,7 @@ export function createDiagnosticLog({
     const layer = VALID_LAYERS.has(raw?.layer) ? raw.layer : 'host';
     const entry = {
       id: typeof raw?.id === 'string' && raw.id ? raw.id.slice(0, 64) : makeId(at),
-      ts: at.toISOString(),
+      ts: at.toISOString(), runId, pluginVersion,
       level,
       layer,
       traceId: typeof raw?.traceId === 'string' ? raw.traceId.slice(0, 64) : '',
@@ -323,7 +325,7 @@ export function createDiagnosticLog({
   }
 
   return Object.freeze({
-    dir,
+    dir, runId,
     record,
     error: (fields) => record({ ...fields, level: 'error' }),
     warn: (fields) => record({ ...fields, level: 'warn' }),

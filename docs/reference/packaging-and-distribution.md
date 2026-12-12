@@ -2,7 +2,7 @@
 id: reference-packaging-and-distribution
 reader: 打包发布者、排查坏包或跨平台环境问题的开发者
 fact-source: package.json, scripts/build-official-shell.mjs, scripts/release-check.mjs, src/host/download-sources.mjs, src/host/download-stall.mjs, src/tools/tool-installer.mjs, cordis.patch.yml
-checked: 0.27.0
+checked: 0.30.1
 rot-if: 修改 bundledDependencies/optionalDependencies、打包脚本、下载源或跨平台工具配置
 -->
 
@@ -10,32 +10,31 @@ rot-if: 修改 bundledDependencies/optionalDependencies、打包脚本、下载�
 
 本文说明 OpenFilm 源码如何构建进插件包、发布包如何避免缺依赖变成"坏包"，以及 FFmpeg / SenseVoice 模型的多源切换与 Windows / macOS 适配边界。
 
-0.24.0/npm 主包实测、用户兼容与后续开发要求见[包体与升级指南](../topics/package-size-plan.md)。
+组件更新与回滚边界见[包体与升级指南](../topics/package-size-plan.md)。
 
 **安装 / 更新 / 发版步骤**不在这里——只认 [`playbooks/publish.md`](../playbooks/publish.md)。
 
 ## 1. OpenFilm 源码打包流水线
 
-```text
-上游 checkout（固定版本；目录可配置）
-  ├─ 应用 patches/ 中的源码补丁（由 patches/series.json 约束 sha256）
-  ├─ 先构建静态前端，再用 node scripts/build-official-shell.mjs 打包快照
-  │    └─ 输出 vendor/official-shell/ui/ + vendor/official-shell/manifest.json（逐文件 sha256）+ patch.diff
-  ├─ npm run shell:bake
-  │    └─ 将主题变量烘焙进 vendor/official-shell/ui/assets/no996-theme.css 并重算 manifest
-  ├─ npm run build
-  │    └─ esbuild 将 src/studio/studio-entry.js 等打包为单文件 client.js
-  └─ `scripts/pack-tgz.mjs` + `scripts/npmjs-publish.ps1`
-       └─ 发布 `@newbiecheng/dsh-no996-editor` 到 npmjs.org（见 [`playbooks/publish.md`](../playbooks/publish.md)）
+```mermaid
+flowchart LR
+    A[固定版上游] --> B[重放源码补丁]
+    B --> C[编译桌面壳]
+    C --> D[校验公告与快照]
+    D --> E[烘焙主题并重算哈希]
+    E --> F[打包和解包复核]
+    G[构建 DSH 客户端] --> F
 ```
 
 ## 2. 分发依赖矩阵（防坏包机制）
 
-用户从 **npmjs.org** 安装；tarball 仍按 `files` + `bundledDependencies` 打齐，依赖按"随包内置"与"平台按需"两层隔离：
+以[包清单](../../package.json)和解包结果为准。内核单独解析，不等于 UI 快照。
 
 | 类别 | 包含项 | 分发方式 | 说明 |
 |---|---|---|---|
-| 核心运行引擎与契约 | `openfilm@0.5.2`、`playwright-core@1.64.1`、`zod` | `bundledDependencies` | 随包内置，用户装插件时无需再拉这两个 npm 包 |
+| 剪辑内核 | `openfilm` → `@newbiecheng/openfilm-kernel@0.5.5-no996.3` | npm 别名依赖 | 核对锁文件及实际安装版本 |
+| 运行依赖 | `playwright-core`、`@mediapipe/tasks-vision`、`onnxruntime-web` | 普通依赖 | 不属于随包内置清单 |
+| 契约校验 | `zod` | `bundledDependencies` | 解包后检查模块存在 |
 | 可复用创作包 | `packages/no996-scene-kit`、`packages/no996-motion-runtime` | 主包 `files` 携带源码与浏览器产物 | 模板构建使用同一实现；当前未作为独立 npm 包发布 |
 | 插件壳与预设资产 | `index.js`、`client.js`、`src/`、`vendor/official-shell/ui/`、`vendor/templates/`、`vendor/providers/no996/`、`skills/`、`assets/`、`locale/`、`cordis.patch.yml` | `package.json` `files` | `vendor/official-shell/ui/` 带 `manifest.json` sha256 校验 |
 | 媒体与本地语音原生包 | `ffmpeg-static`、`ffprobe-static`、`sherpa-onnx-node` | `optionalDependencies` | 设为可选依赖，防止某平台缺少预编译二进制时阻塞整个插件安装 |

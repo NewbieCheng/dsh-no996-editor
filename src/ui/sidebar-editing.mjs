@@ -123,13 +123,13 @@ function findPanelEntry(doc) {
 function readView(doc) {
   try {
     const value = JSON.parse(doc.defaultView?.localStorage?.getItem(VIEW_KEY) ?? 'null');
-    if (!value || typeof value !== 'object') return { sort: 'recent', archived: true, path: true };
+    if (!value || typeof value !== 'object') return { sort: 'recent', archived: false, path: true };
     return {
       sort: value.sort === 'name' ? 'name' : 'recent',
-      archived: value.archived !== false,
+      archived: value.archived === true,
       path: value.path !== false,
     };
-  } catch { return { sort: 'recent', archived: true, path: true }; }
+  } catch { return { sort: 'recent', archived: false, path: true }; }
 }
 
 export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudio } = {}) {
@@ -506,6 +506,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
         const title = doc.createElement('span');
         if (session.pinned) title.append(pinBadge());
         if (session.archived) title.append('已归档 · ');
+        else if (session.unavailable) title.append('待确认 · ');
+        else if (session.running) title.append('运行中 · ');
         appendHighlight(title, sessionDisplayTitle(session), query);
         title.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
         const time = doc.createElement('span');
@@ -517,6 +519,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
         open.addEventListener('click', event => {
           event.preventDefault();
           event.stopPropagation();
+          if (session.archived) { toast('对话已归档，请从右侧菜单恢复。'); return; }
+          if (session.unavailable) { toast('会话状态尚未确认，请刷新或在 DSH 中查看。'); return; }
           openProject(project, session.sessionId);
         });
         const childMore = rowAction(child, '对话操作', anchor => openRowMenu(anchor, project, session));
@@ -555,14 +559,17 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       const data = await fetchSessions?.();
       if (!Array.isArray(data?.projects)) throw new Error('Invalid edit sidebar payload');
       if (container !== list || !mounted || disposed) return;
-      sidebarDataReady = true;
+      if (data.waitingForStudio && !data.projects.length) {
+        if (!sidebarDataReady) container.textContent = '等待剪辑工作台就绪，打开工作台后将自动刷新。';
+        return;
+      }
       const projects = data.projects;
-      // A quiet reload that finds the same list must not repaint: the poll below
-      // runs every 10 s, and rebuilding rows under the pointer would eat clicks.
-      const key = JSON.stringify(projects);
-      if (quiet && key === lastKey) return;
-      lastKey = key;
+      // Never reuse a render receipt from a detached header or a failed render.
+      const key = JSON.stringify([view, projects]);
+      if (quiet && sidebarDataReady && key === lastKey && container.firstElementChild) return;
       renderRows(container, projects);
+      sidebarDataReady = true;
+      lastKey = key;
     } catch (error) {
       // The Host route disappearing means the plugin is no longer serving this
       // page (stopped/disabled): put the shipped sidebar back instead of
@@ -570,7 +577,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       if (container !== list || !mounted || disposed) return;
       if (error?.code === 'ROUTE_MISSING') { cleanup(); return; }
       if (quiet) {
-        toast('刷新失败，列表保持原样。');
+        if (lastKey !== null) toast('刷新失败，列表保持原样。');
+        lastKey = null;
         return;
       }
       const failed = doc.createElement('div');
@@ -603,7 +611,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     pollTimer = view.setInterval(() => {
       if (doc.visibilityState === 'hidden' || !list || !list.isConnected) return;
       refresh();
-    }, 10000);
+    }, 2000);
     view.addEventListener?.('focus', refresh);
   };
 
@@ -727,24 +735,23 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       menuButton(menu, '刷新列表', () => { refresh(); }, { icon: 'refresh' });
       menuButton(menu, '在视频创作里打开', () => { openProject(project); }, { icon: 'external' });
       menuButton(menu, '打开项目目录', () => launchStudio('reveal', project.projectId), { icon: 'folder' });
-      menuButton(menu, '查看已归档对话', () => launchStudio('archived', project.projectId), { icon: 'archive' });
+      menuButton(menu, '查看已归档对话', () => { view = { ...view, archived: true }; collapsed.delete(project.projectId); expanded.add(project.projectId); saveView(); refresh(); }, { icon: 'archive' });
       menuButton(menu, '从导航列表移除（保留项目）', () => launchStudio('unlist', project.projectId));
       menuSeparator(menu);
     }
     const pinned = session ? session.pinned === true : project.pinned === true;
     menuButton(menu, pinned ? '取消置顶' : '置顶', async () => {
-      try { await postJson('/api/no996-openfilm/editing-prefs', { ...base, pinned: !pinned }); refresh(); } catch { /* leave the row */ }
+      try { await postJson('/api/no996-openfilm/editing-prefs', { ...base, pinned: !pinned }); refresh(); } catch { toast('置顶状态未更新，请检查会话后重试。'); }
     }, { icon: 'pin' });
     menuButton(menu, '重命名…', () => openRename(project, session), { icon: 'pencil' });
     if (session) {
       const archived = session.archived === true;
       menuButton(menu, archived ? '恢复对话' : '归档对话', async () => {
-        try { await postJson('/api/no996-openfilm/editing-archive', { ...base, archived: !archived }); refresh(); } catch { /* leave the row */ }
+        try { await postJson('/api/no996-openfilm/editing-archive', { ...base, archived: !archived }); refresh(); }
+        catch (error) { toast(/BUSY/.test(error.message) ? '任务运行或等待输入中，请先停止任务再归档。' : '未能更新归档状态，请刷新后重试。'); }
       }, { icon: archived ? 'restore' : 'archive' });
-      menuButton(menu, '删除对话…', () => openConfirm(project, session), { icon: 'message', danger: true });
     } else {
       menuSeparator(menu);
-      if ((project.sessions ?? []).length) menuButton(menu, '清空对话（保留项目）…', () => openConfirm(project, null), { icon: 'eraser' });
       menuButton(menu, '删除项目…', () => openDeleteProject(project), { icon: 'trash', danger: true });
     }
   };
@@ -811,8 +818,8 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
           if (result?.persisted === false) {
             // The list shows the new name, but it did not reach the file: say so
             // instead of closing as if it had been saved for good.
-            overlay.remove();
-            toast('已改名，但写入磁盘失败（权限不足或目录不可写），重开工作台后可能恢复原名。');
+            button.disabled = false;
+            fail('项目名称未能保存到磁盘，请检查写入权限后重试。');
             refresh();
             return;
           }
@@ -858,30 +865,6 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     node.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483002;max-width:min(560px,calc(100vw - 32px));padding:8px 12px;border-radius:8px;background:var(--dsw-alias-bg-overlay,#232325);border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.14));box-shadow:0 10px 30px rgba(0,0,0,.4);font:12px/1.5 system-ui,sans-serif;color:inherit;word-break:break-all;';
     doc.body.append(node);
     doc.defaultView?.setTimeout?.(() => node.remove(), 8000);
-  };
-
-  const openConfirm = (project, session) => {
-    closeMenus();
-    const body = doc.createElement('div');
-    body.textContent = session
-      ? '只删除这条对话和聊天记录；项目文件夹、film 和其它对话都不动。'
-      : '删除这个项目下的全部对话和聊天记录；项目文件夹和 film 会保留。';
-    const { overlay } = openModal(session ? '删除对话' : '清空对话（保留项目）', body, [
-      ['取消', () => overlay.remove(), null],
-      ['删除', async button => {
-        button.disabled = true;
-        try {
-          await postJson('/api/no996-openfilm/editing-delete', {
-            projectId: project.projectId, ...(session ? { sessionId: session.sessionId } : {}),
-          });
-          overlay.remove();
-          refresh();
-        } catch (failure) {
-          button.disabled = false;
-          toast(deleteMessage(failure));
-        }
-      }, 'danger'],
-    ]);
   };
 
   const openDeleteProject = project => {

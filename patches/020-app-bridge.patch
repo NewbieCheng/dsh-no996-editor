@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/chat/src/app-bridge.ts b/apps/desktop/chat/src/app-bridge.ts
-index 0234ebd..a3aa71f 100644
+index 0234ebd..c102785 100644
 --- a/apps/desktop/chat/src/app-bridge.ts
 +++ b/apps/desktop/chat/src/app-bridge.ts
 @@ -85,6 +85,7 @@ interface AppBridge {
@@ -10,11 +10,19 @@ index 0234ebd..a3aa71f 100644
    /** "Add a skill" in the examples */
    onAddSkill?(listener: () => void): () => void;
    /** name a skill in the message being written (as one picked in the examples) */
-@@ -125,6 +126,7 @@ interface AppBridge {
+@@ -125,11 +126,11 @@ interface AppBridge {
    setMenuOpen(open: boolean): void;
    /** the project's chat record, in its folder: conversations and finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
    chat: {
 +    authorizeCoverDraft?(project: string, conversation: string, requestId: string): Promise<{ ok: true; requestId: string }>;
      load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
-     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
-     /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
+-    saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+-    /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
+-    deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
+-    saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
++    create(project: string, draft: string): Promise<{ id: string }>;
++    history(project: string, conversation: string, beforeSeq?: number): Promise<{ turns: unknown[]; beforeSeq: number | null; cursor: number; running: boolean; pending: unknown[]; queued: number; archived: boolean }>;
++    mutate(project: string, conversation: string, action: string, value?: string | boolean): Promise<unknown>;
+     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
+     log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;
+     reveal(project: string, turnId?: string): Promise<unknown>;

@@ -44,27 +44,36 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
     agents: { list: () => [], get: () => undefined },
     sessionController: {
       async create() { return { sessionId: 'sess-1' }; },
-      async *follow() { /* idle stream */ },
+      async state() { return { running: false, pendingInput: [], queue: [] }; },
+      async events() { return { records: [] }; },
+      async *follow(_request, signal) {
+        signal.addEventListener('abort', () => nextTurn.resolve(null), { once: true });
+        yield { type: 'snapshot', records: [], cursor: 0 };
+        while (!signal.aborted) {
+          const requestId = await nextTurn.promise;
+          if (!requestId) return;
+          nextTurn = Promise.withResolvers();
+          yield { type: 'event', event: { type: 'user/message', data: { source: { rpcId: requestId } } } };
+          yield { type: 'event', event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } };
+        }
+      },
       async resolveAgent(id) { return id === scopedAgent.id ? { agent: scopedAgent } : undefined; },
       async prompt(arg) {
         prompts.push(arg);
         assert.equal(modeContext?.required, true);
         modelRequests.push(modeContext.text());
         if (arg.content[0]?.text === '模拟自动切换') {
-          service.setWorkMode(project.projectId, 'tab-a', { effective: 'design', autoExport: false });
+          service.setWorkMode(project.projectId, 'sess-1', { effective: 'design', autoExport: false });
           modelRequests.push(modeContext.text());
         }
-        setTimeout(() => {
-          onStatus?.('sess-1', false);
-        }, 5);
-        return { ok: true };
+        nextTurn.resolve(arg.requestId);
+        return { accepted: true };
       },
       async modelCatalog() { return { default: { provider: 'deepseek-official', model: 'deepseek-chat' }, providers: [] }; },
       async projections() { return { values: {} }; },
     },
-    on(event, fn) { if (event === 'api-session/status') onStatus = fn; return () => {}; },
   };
-  let onStatus;
+  let nextTurn = Promise.withResolvers();
 
   const events = [];
   const project = { projectId: 'proj1234', path: root };
@@ -76,45 +85,49 @@ test('dshSessionStore and nativeAgentService persist workMode and emit mode_upda
   });
 
   try {
-    const attached = await service.attach(project.projectId, 'tab-a', { key: 'k-tab-a' });
+    await service.createSession(project.projectId, 'draft-a');
+    const attached = await service.attach(project.projectId, 'sess-1', { key: 'k-sess-1' });
     assert.equal(attached.workMode.mode, 'auto');
     assert.equal(attached.workMode.effective, 'chat');
-    assert.ok(events.some(e => e.event.update?.sessionUpdate === 'mode_update' && e.event.key === 'k-tab-a'));
+    assert.ok(events.some(e => e.event.update?.sessionUpdate === 'mode_update' && e.event.key === 'k-sess-1'));
 
-    const updated = service.setWorkMode(project.projectId, 'tab-a', { mode: 'design', reason: '复杂新片' });
+    const updated = service.setWorkMode(project.projectId, 'sess-1', { mode: 'design', reason: '复杂新片' });
     assert.equal(updated.mode, 'design');
     assert.equal(updated.effective, 'design');
     assert.equal(updated.autoExport, false);
 
-    const exportEnabled = service.setWorkMode(project.projectId, 'tab-a', { autoExport: true });
+    const exportEnabled = service.setWorkMode(project.projectId, 'sess-1', { autoExport: true });
     assert.equal(exportEnabled.mode, 'design');
     assert.equal(exportEnabled.autoExport, true);
 
     const persistedStore = createDshSessionStore({ file: storeFile });
-    assert.equal(persistedStore.getWorkMode(project.projectId, 'tab-a')?.mode, 'design');
-    assert.equal(persistedStore.getWorkMode(project.projectId, 'tab-a')?.autoExport, true);
+    assert.equal(persistedStore.getWorkMode(project.projectId, 'sess-1')?.mode, 'design');
+    assert.equal(persistedStore.getWorkMode(project.projectId, 'sess-1')?.autoExport, true);
 
-    await service.send(project.projectId, { conversation: 'tab-a', key: 'k-tab-a', turnId: 't1', text: '做个科普短片' });
+    await service.send(project.projectId, { conversation: 'sess-1', key: 'k-sess-1', turnId: 't1', text: '做个科普短片' });
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(prompts.length, 1);
     assert.deepEqual(prompts[0].content, [{ type: 'text', text: '做个科普短片' }]);
     assert.match(modeContext.text(), /会话模式：导演设计/);
-    await service.send(project.projectId, { conversation: 'tab-a', turnId: 't2', text: '', images: [{ mediaType: 'image/png', data: 'mock' }] });
+    await service.send(project.projectId, { conversation: 'sess-1', turnId: 't2', text: '', images: [{ mediaType: 'image/png', data: 'mock' }] });
+    await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(prompts[1].content, [{ type: 'image', mediaType: 'image/png', data: 'mock' }]);
 
     const modeTool = createModeTool({
       isProjectAgent: () => true,
-      projectOf: () => ({ projectId: project.projectId, path: root, conversation: 'tab-a' }),
+      projectOf: () => ({ projectId: project.projectId, path: root, conversation: 'sess-1' }),
       getMode: (pid, conv) => service.getWorkMode(pid, conv),
       setMode: (pid, conv, next) => service.setWorkMode(pid, conv, next),
     });
     const exec = { agent: { session: { id: 'sess-1' } } };
     await assert.rejects(() => modeTool.execute({ mode: 'produce', phase: 'produce' }, exec), /请由用户/);
     await assert.rejects(() => modeTool.execute({ phase: 'produce' }, exec), /手动工作模式/);
-    assert.equal(service.getWorkMode(project.projectId, 'tab-a').mode, 'design');
+    assert.equal(service.getWorkMode(project.projectId, 'sess-1').mode, 'design');
     assert.match(modeContext.text(), /会话模式：导演设计/);
-    const auto = service.setWorkMode(project.projectId, 'tab-a', { mode: 'auto' });
+    const auto = service.setWorkMode(project.projectId, 'sess-1', { mode: 'auto' });
     assert.deepEqual([auto.mode, auto.effective, auto.reason], ['auto', 'chat', '']);
-    await service.send(project.projectId, { conversation: 'tab-a', turnId: 't3', text: '模拟自动切换' });
+    await service.send(project.projectId, { conversation: 'sess-1', turnId: 't3', text: '模拟自动切换' });
+    await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(modelRequests, [
       '会话模式：导演设计（design）｜当前阶段 design｜自动导出：开启',
       '会话模式：导演设计（design）｜当前阶段 design｜自动导出：开启',

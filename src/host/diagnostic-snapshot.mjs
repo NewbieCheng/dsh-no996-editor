@@ -12,12 +12,22 @@ const time = value => typeof value === 'string' && Number.isFinite(Date.parse(va
 const ms = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.min(86_400_000, Math.round(value)) : null;
 const version = value => typeof value === 'string' && /^[v\d][0-9A-Za-z.+-]{0,47}$/.test(value) ? value : 'unknown';
 
+function scriptReason(entry) {
+  if (entry?.code !== 'JS_ERROR') return '';
+  const message = String(entry.detail?.message || entry.summary || '').slice(0, 500);
+  const react = /Minified React error #(\d{1,4})\b/.exec(message);
+  if (react) return `React #${react[1]}`;
+  return /PROJECT_LIBRARY_RENDER|ReferenceError|TypeError|SyntaxError|RangeError/.exec(message)?.[0] ?? '';
+}
+
 export function diagnosticSnapshotEntry(entry) {
   return {
     ts: time(entry?.ts), level: levels.has(entry?.level) ? entry.level : 'info', layer: layers.has(entry?.layer) ? entry.layer : 'host',
     code: typeof entry?.code === 'string' && code.test(entry.code) ? entry.code : 'UNCLASSIFIED',
     traceId: typeof entry?.traceId === 'string' && trace.test(entry.traceId) ? entry.traceId : '',
     projectId: typeof entry?.projectId === 'string' && project.test(entry.projectId) ? entry.projectId : '',
+    ...(entry?.pluginVersion ? { pluginVersion: version(entry.pluginVersion) } : {}),
+    ...(entry?.code === 'JS_ERROR' ? { reason: scriptReason(entry) } : {}),
     httpStatus: status(entry?.httpStatus),
     channel: entry?.channel === 'template:market-refresh' || entry?.channel === 'project:read' || entry?.channel === 'project:media' ? entry.channel : '',
     factor: entry?.channel === 'template:market-refresh' && marketFactors.has(entry?.detail?.marketFailure) ? entry.detail.marketFailure : '',
@@ -42,6 +52,6 @@ export async function createDiagnosticSnapshot(log, { pluginVersion, openfilmVer
   return {
     schema: 1, exportedAt: new Date().toISOString(), pluginVersion: version(pluginVersion), openfilmVersion: version(openfilmVersion),
     platform: process.platform, node: process.version, source,
-    entries: entries.slice(0, 80).map(diagnosticSnapshotEntry),
+    entries: entries.slice(0, 80).map(entry => ({ ...diagnosticSnapshotEntry(entry), current: source === 'memory' || Boolean(log.runId && entry.runId === log.runId && entry.pluginVersion === pluginVersion) })),
   };
 }

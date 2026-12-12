@@ -33,6 +33,7 @@ function main() {
   // Only explicitly reviewed changes are accepted; patch.diff records those
   // inputs alongside the build so the fork remains reviewable and replayable.
   const PATCHED = [
+    "apps/desktop/shell/vite.config.ts",
     "packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx",
     "packages/openfilm/studio/ui/src/components/library/FilmReadmeEditor.tsx",
     "packages/openfilm/studio/ui/src/components/library/MyWorks.tsx",
@@ -244,6 +245,20 @@ function main() {
     }
   }
   collect(dist);
+  // Check the actual bundle too: stale dist can survive a checkout change.
+  const plugin = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+  const log = readFileSync(join(packageRoot, 'CHANGELOG.md'), 'utf8').split(/^## /m)[1] ?? '';
+  const [heading, ...lines] = log.trim().split(/\r?\n/);
+  const [version, date] = heading.split(' — ');
+  const notes = lines.filter(line => line.startsWith('- ')).map(line => line.slice(2));
+  const source = readFileSync(join(checkout, 'packages/openfilm/studio/ui/src/lib/whats-new.ts'), 'utf8');
+  const js = files.filter(file => file.path.endsWith('.js')).map(file => file.content.toString('utf8'));
+  if (version !== plugin.version || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || !notes.length ||
+      !source.includes(`NO996_ANNOUNCEMENT_VERSION = '${version}'`) || !source.includes(`date: '${date}'`) ||
+      JSON.stringify([...source.matchAll(/text: '([^']+)'/g)].map(match => match[1])) !== JSON.stringify(notes) ||
+      !js.some(chunk => [version, date, ...notes].every(value => chunk.includes(value)))) {
+    fail('Plugin version, current CHANGELOG.md, Studio announcement and compiled assets must match.');
+  }
   if (!files.some(file => file.path === 'ui/index.html')) fail('Missing built shell/dist/index.html.');
   if (!files.some(file => /^ui\/assets\/.*\.js$/.test(file.path))) fail('Missing built shell JavaScript assets.');
   const manifest = {

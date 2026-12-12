@@ -51,11 +51,12 @@ test('floating surfaces follow the host theme instead of hardcoding dark mode', 
   assert.ok(source.includes('var(--dsw-alias-state-error-primary, #e07b5a)'));
 });
 
-test('a folder row separates clearing conversations from deleting the project', () => {
-  assert.ok(source.includes("menuButton(menu, '清空对话（保留项目）…'"));
+test('the folder menu separates reversible archive from project deletion', () => {
+  assert.ok(source.includes("menuButton(menu, '查看已归档对话'"));
   assert.ok(source.includes("menuButton(menu, '删除项目…'"));
   assert.ok(source.includes("menuButton(menu, '刷新列表'"));
-  assert.ok(source.includes("menuButton(menu, '删除对话…'"));
+  assert.ok(source.includes("menuButton(menu, archived ? '恢复对话' : '归档对话'"));
+  assert.equal(source.includes('删除对话…'), false);
   assert.ok(source.includes('/api/no996-openfilm/editing-delete-project'));
   assert.ok(source.includes('移入回收站（可手动找回）'));
   assert.ok(source.includes('彻底删除，不可恢复'));
@@ -87,11 +88,11 @@ test('search matches visible conversation titles, not just folder names', () => 
 });
 
 test('the list re-reads itself, so a delete on the other side shows up without a reload', () => {
-  // A quiet reload with the same payload must not repaint: the poll runs every 10 s
+  // A quiet reload with the same payload must not repaint: the poll runs every 2 s
   // and rebuilding rows under the pointer would eat clicks.
-  assert.ok(source.includes('if (quiet && key === lastKey) return;'));
+  assert.ok(source.includes('if (quiet && sidebarDataReady && key === lastKey && container.firstElementChild) return;'));
   assert.ok(source.includes('startPolling()'));
-  assert.ok(source.includes('}, 10000);'));
+  assert.ok(source.includes('}, 2000);'));
   assert.ok(source.includes("if (doc.visibilityState === 'hidden' || !list || !list.isConnected) return;"));
   // Cleanup stops the poll; a removed list must not keep a timer alive.
   assert.ok(source.includes('doc.defaultView?.clearInterval?.(pollTimer);'));

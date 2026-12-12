@@ -10,7 +10,18 @@
 
 需要兼容的 DSH、Node.js 22.2+；处理视频需 FFmpeg / FFprobe。更多用法见[快速上手](docs/playbooks/quick-start.md)，安装、更新及回滚见[发布手册](docs/playbooks/publish.md)。
 
-![DSH 插件安装指引：添加插件、输入包名、选择安装源并安装](docs/assets/install-guide.png)
+## 项目与对话
+
+```mermaid
+flowchart LR
+    A[视频创作] --> B[选择或新建影片]
+    B --> C[剪辑与预览]
+    C --> D[导出]
+    B --> E[打开原生对话]
+    E --> C
+```
+
+嵌入模式用 DSH 左侧栏，沉浸模式用工作台侧栏。新对话在首次发送时创建。旧对话没有显示？先打开工作台，再按[恢复指南](docs/native-session-v2.md)扫描旧绑定，不要复制对话。
 
 ## 开发
 

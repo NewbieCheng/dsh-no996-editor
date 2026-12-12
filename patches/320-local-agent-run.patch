@@ -1,7 +1,16 @@
 diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
-index 510ddb8..67a3bbc 100644
+index 510ddb8..37162e2 100644
 --- a/apps/desktop/chat/src/lib/local-agent-run.ts
 +++ b/apps/desktop/chat/src/lib/local-agent-run.ts
+@@ -50,7 +50,7 @@ import {
+ const LOCAL_TURN_PREFIX = 'local:';
+ 
+ export function makeLocalAgentTurnId(): string {
+-  return `${LOCAL_TURN_PREFIX}${Math.random().toString(36).slice(2, 12)}`;
++  return `${LOCAL_TURN_PREFIX}${crypto.randomUUID()}`;
+ }
+ 
+ export function isLocalAgentTurnId(id: string): boolean {
 @@ -134,9 +134,58 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
   */
  export function ourToolName(title: string | undefined, rawInput: unknown): string | undefined {
@@ -176,7 +185,7 @@ index 510ddb8..67a3bbc 100644
    for (const [k, s] of sessions) if (s.agent === agent) sessions.delete(k);
 +  attaching.clear();
 +  lastAttachedSessionKey.delete(agent);
- }
++}
 +
 +/**
 + * no996-editor: bind the page key and read context usage + configOptions when a
@@ -214,7 +223,7 @@ index 510ddb8..67a3bbc 100644
 +  if (!pending) {
 +    pending = (async () => {
 +      const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
-+      if (!started.ok) return null;
++      if (!started.ok) throw new Error(started.error);
 +      const session: LiveSession = {
 +        key: started.key,
 +        agent,
@@ -273,7 +282,7 @@ index 510ddb8..67a3bbc 100644
 +    return updated;
 +  }
 +  return null;
-+}
+ }
 +
  /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
     the agent's own chat shows it. By session: each conversation has its own. ── */
@@ -384,3 +393,42 @@ index 510ddb8..67a3bbc 100644
        /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
        const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
        if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);
+@@ -859,18 +1137,7 @@ export async function runLocalAgentTurn({
+     session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
+     sessions.set(sessionKey, session);
+     tellContext();
+-    /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
+-    if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
+-      if (meta?.recovery && !meta.handoff) {
+-        sessions.delete(sessionKey);
+-        await bridge.close(started.key).catch(() => {});
+-        startedHooks.delete(turn);
+-        if (current === turn) current = null;
+-        throw new Error(translate('composer.recoveryUnavailable'));
+-      }
+-      if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
+-      turn.notice('agent.sessionNotResumed');
+-    }
++    if (started.info.sessionId !== conversation) { sessions.delete(sessionKey); throw new Error('会话已切换，本次消息未发送。'); }
+     onSessionInfo?.(started.info);
+   }
+   /* a turn the agent was working on by itself ends as the person writes */
+@@ -1052,7 +1319,6 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
+   const bridge = desktopBridge()?.localAgents;
+   const turn = turns.get(turnId);
+   if (!turn) return;
+-  turn.interrupt();
+   if (!bridge) return;
+   for (const [key, t] of turnByKey) {
+     if (t !== turn) continue;
+@@ -1138,9 +1404,7 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
+   if (typeof window === 'undefined') return [];
+   return readSaved(projectId)
+     .filter((x) => (!sessionId || x.turn.sessionId === sessionId) && !isEmptyBackgroundTurn(x.turn, x.items) && !undoneTurn(x.turn))
+-    .map((x) => (ACTIVE_STATUSES.has(x.turn.status) && !runningTurns.has(x.turn.id)
+-      ? { ...x, turn: { ...x.turn, status: 'error' as const, error: INTERRUPTED } }
+-      : x));
++    ;
+ }
+ 
+ /**

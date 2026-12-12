@@ -2,7 +2,7 @@
 id: playbooks-publish
 reader: 智能体、发版的人、装/更新插件的人
 fact-source: package.json、scripts/npmjs-publish.ps1、scripts/pack-tgz.mjs、真机 DSH 插件详情「版本」区
-checked: 0.28.0
+checked: 0.30.1
 rot-if: 换 registry、包名、scope 大小写规则、或 DSH 安装/更新方式变化
 -->
 
@@ -87,7 +87,7 @@ dsh plugin --profile desktop add @newbiecheng/dsh-no996-editor
 
 ## 2. 用户：更新
 
-涉及 0.24.0 / OpenFilm 0.5.2 时，先读[包体、升级兼容与回滚指南](../topics/package-size-plan.md)，确认存量项目和会话的验收范围。
+升级前按[包体与升级指南](../topics/package-size-plan.md)核对组件范围、原生会话兼容性及回滚要求。
 
 1. 维护者发新版后，打开插件详情 →「版本」→ 有新版本则点更新；或点「重新检查」。
 2. CLI：`dsh plugin --profile desktop add @newbiecheng/dsh-no996-editor@<新版本>`
@@ -105,7 +105,7 @@ dsh plugin --profile desktop add @newbiecheng/dsh-no996-editor
 
 1. 查询已发布版本：`npm view @newbiecheng/dsh-no996-editor version --registry https://registry.npmjs.org/`；结合 `git tag --list 'v*'` 与本地版本选未占用的新版本。查询失败先排查权限、网络或 registry，不能当作未发布。
 2. `package.json` 的 `version`；`package-lock.json` 的顶层 `version` 和 `packages[""].version` 同步。
-3. `CHANGELOG.md` 顶栏新节只写用户可见变化、兼容性和必要迁移；复杂故障证据放排障手册，历史版本不改写。`docs/STATE.md` 更新当前版本与 `checked`；其他写死当前版本的说明也要核对，或改为引用版本来源。
+3. `CHANGELOG.md` 只保留本版摘要，历史查 Git。首节 `## 版本 — YYYY-MM-DD` 下按新功能、改进、修复排列，逐条同步固定版 `lib/whats-new.ts` 并重建壳。核对实际公告、包版本和插件仓库链接。`docs/STATE.md` 同步加粗版本和 `checked`。
 
 包名保持 `@newbiecheng/dsh-no996-editor`。若改了客户端入口 / `cordis.patch.yml`，确认模块名与 ModuleLoader `id` **等于包名**。
 

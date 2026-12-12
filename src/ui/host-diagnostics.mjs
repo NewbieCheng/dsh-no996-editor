@@ -121,8 +121,9 @@ export function createHostDiagnostics(React, store) {
     const [state, setState] = React.useState({ busy: false, data: null, error: '' });
     const [copy, setCopy] = React.useState('');
     const [filter, setFilter] = React.useState('all');
+    const [history, setHistory] = React.useState(false);
     const [query, setQuery] = React.useState('');
-    React.useEffect(() => { if (shown) { setFilter('all'); setQuery(''); } }, [shown, traceId]);
+    React.useEffect(() => { if (shown) { setFilter('all'); setQuery(''); setHistory(false); } }, [shown, traceId]);
     const title = t('剪辑诊断日志', 'Video Workbench diagnostics');
     React.useLayoutEffect(() => {
       const element = dialog.current;
@@ -148,14 +149,14 @@ export function createHostDiagnostics(React, store) {
     }, [shown, revision]);
     if (!shown) return null;
     const { busy, data, error } = state;
-    const report = data ? JSON.stringify(data, null, 2) : '';
-    const entries = data?.entries.slice().sort((a,b) => Number(b.traceId === traceId && !!traceId) - Number(a.traceId === traceId && !!traceId));
+    const entries = data?.entries.filter(item => history || item.current !== false).sort((a,b) => Number(b.traceId === traceId && !!traceId) - Number(a.traceId === traceId && !!traceId));
+    const report = data ? JSON.stringify({ ...data, entries }, null, 2) : '';
     const factors = { unconfigured: ['未配置市场地址','Market address not configured'], timeout: ['市场响应超时','Market request timed out'], transport: ['无法连接市场','Could not reach the market'], 'upstream-status': ['市场返回异常状态','Market returned an error status'], 'body-read': ['无法读取市场目录','Could not read the market catalog'], 'size-limit': ['目录超出大小限制','Catalog size limit exceeded'], 'invalid-json': ['市场响应不是 JSON','Market returned invalid JSON'], 'invalid-catalog': ['市场目录格式不兼容','Market catalog format is incompatible'] };
     const names = { error: t('错误', 'Error'), warn: t('警告', 'Warning'), info: t('信息', 'Info') };
     const caption = item => Object.hasOwn(labels,item.code) ? t(...labels[item.code]) : t('剪辑诊断事件', 'Workbench event');
     const counts = (entries ?? []).reduce((out, item) => { if (item.level in names) out[item.level]++; return out; }, { error: 0, warn: 0, info: 0 });
     const needle = query.trim().toLowerCase();
-    const shownEntries = (entries ?? []).filter(item => (filter === 'all' || item.level === filter) && (!needle || [caption(item), item.code, item.channel, item.traceId, item.httpStatus, item.projectId].some(value => String(value ?? '').toLowerCase().includes(needle))));
+    const shownEntries = (entries ?? []).filter(item => (filter === 'all' || item.level === filter) && (!needle || [caption(item), item.code, item.reason, item.channel, item.traceId, item.httpStatus, item.projectId].some(value => String(value ?? '').toLowerCase().includes(needle))));
     const button = (name, onClick, disabled = false, primary = false) => h('button', { type: 'button', 'data-action': primary ? 'primary' : '', onClick, disabled }, name);
     const stamp = timestamp => {
       const date = new Date(timestamp);
@@ -174,7 +175,7 @@ export function createHostDiagnostics(React, store) {
         !busy && !error && !shownEntries.length && h('p', { 'data-log-state': '' }, entries?.length ? t('没有符合条件的记录。', 'No matching events.') : t('没有近期诊断记录。', 'No recent diagnostic records.')),
         shownEntries.map((item, index) => {
           const selected = Boolean(traceId && traceId === item.traceId);
-          const fields = [[t('错误码','Code'), item.code], [t('操作','Operation'), item.channel], [t('关联编号','Trace ID'), item.traceId], [t('状态','Status'), item.httpStatus && 'HTTP ' + item.httpStatus], [t('上游状态','Upstream status'), item.upstreamStatus && 'HTTP ' + item.upstreamStatus], [t('耗时','Time spent'), item.durationMs != null && item.durationMs + ' ms'], [t('阶段','Phase'), item.phase], [t('等待响应头','Response headers'), item.upstreamHeadersMs != null && item.upstreamHeadersMs + ' ms'], [t('项目','Project'), item.projectId], [t('原始时间','Timestamp'), item.ts]].filter(([, value]) => Boolean(value));
+          const fields = [[t('错误码','Code'), item.code], [t('原因','Reason'), item.reason === 'React #310' ? t('React #310：组件渲染时 Hook 数量增加', 'React #310: more hooks rendered') : item.reason], [t('记录版本','Recorded version'), item.pluginVersion || t('旧记录，版本未知','Unknown version')], [t('操作','Operation'), item.channel], [t('关联编号','Trace ID'), item.traceId], [t('状态','Status'), item.httpStatus && 'HTTP ' + item.httpStatus], [t('上游状态','Upstream status'), item.upstreamStatus && 'HTTP ' + item.upstreamStatus], [t('耗时','Time spent'), item.durationMs != null && item.durationMs + ' ms'], [t('阶段','Phase'), item.phase], [t('等待响应头','Response headers'), item.upstreamHeadersMs != null && item.upstreamHeadersMs + ' ms'], [t('项目','Project'), item.projectId], [t('原始时间','Timestamp'), item.ts]].filter(([, value]) => Boolean(value));
           return h('details', { key: [item.ts, item.code, item.traceId, index].join(':'), open: selected || undefined },
             h('summary', { 'data-level': item.level }, h('span', { 'data-log-badge': '' }, names[item.level] ?? names.info), h('span', { 'data-log-caption': '' }, caption(item), selected && h('small', null, t('本次问题', 'Selected issue'))), h('time', { dateTime: item.ts }, stamp(item.ts)), h('span', { 'aria-hidden': true, 'data-log-expand': '' }, '›')),
             item.factor && Object.hasOwn(factors,item.factor) && h('p', { 'data-log-factor': '' }, t(...factors[item.factor])),
@@ -182,8 +183,8 @@ export function createHostDiagnostics(React, store) {
         }),
         copy === 'manual' && h('textarea', { readOnly: true, rows: 5, 'aria-label': t('手动复制诊断', 'Copy report manually'), value: report, ref: element => { if (element) { element.focus(); element.select(); } } })),
       h('footer', null,
-        h('div', { 'data-log-meta': '' }, status ? h('span', { role: 'status' }, status) : data && h('span', null, 'No996 ', data.pluginVersion, ' · ', data.source === 'memory' ? t('本次运行记录', 'Current run only') : t('最近 24 小时', 'Last 24 hours'))),
-        h('div', { 'data-log-actions': '' }, button(t('刷新日志', 'Refresh'), refresh, busy), button(t('复制脱敏诊断', 'Copy redacted report'), async () => {
+        h('div', { 'data-log-meta': '' }, status ? h('span', { role: 'status' }, status) : data && h('span', null, 'No996 ', data.pluginVersion, ' · ', !history || data.source === 'memory' ? t('本次运行记录', 'Current run only') : t('最近 24 小时', 'Last 24 hours'))),
+        h('div', { 'data-log-actions': '' }, data?.source === 'recent' && button(history ? t('仅本次运行','Current run') : t('含历史记录','Include history'), () => { setHistory(!history); setCopy(''); }), button(t('刷新日志', 'Refresh'), refresh, busy), button(t('复制脱敏诊断', 'Copy redacted report'), async () => {
           try { await navigator.clipboard.writeText(report); setCopy('ok'); }
           catch { setCopy('manual'); }
         }, !report, true))));

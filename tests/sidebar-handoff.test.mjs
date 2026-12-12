@@ -15,11 +15,9 @@ test('embedded starts without a native drawer; transient header replacement does
   assert.deepEqual(sent, [true, true]);
   handoff.update(embedded);
   expire();
-  assert.equal(sent.at(-1), false, 'a truly missing header restores Studio navigation');
-  handoff.update(embedded);
-  assert.equal(sent.at(-1), false, 'other sidebar state updates must not restart the grace period');
+  assert.equal(sent.at(-1), true, 'loading must not introduce a second drawer');
   handoff.update({ ...embedded, useStudioSidebar: true, mounted: true });
-  assert.equal(sent.at(-1), false, 'manual fallback is immediate');
+  assert.equal(sent.at(-1), true, 'legacy preference cannot override embedded mode');
   handoff.update({ ...embedded, embedded: false, mounted: true });
   assert.equal(sent.at(-1), false, 'immersive mode keeps Studio navigation');
   handoff.update(embedded);

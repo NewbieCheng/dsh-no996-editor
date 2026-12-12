@@ -66,7 +66,7 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       options,
     };
   };
-  const rpcAllow = new Set(['cover:authorize-draft', 'chat:load', 'chat:navigation', 'chat:starters', 'chat:log', 'chat:save-sessions', 'chat:save-turn', 'chat:archive', 'chat:unarchive', 'chat:archive-state', 'editor:link', 'client:log', 'agent:prompt', 'skills:list', 'agent:cancel', 'agent:models', 'agent:select-model', 'agent:thinking', 'agent:select-thinking', 'agent:attach', 'agent:turn-state', 'agent:running', 'agent:mode', 'agent:mode-set', 'agent:answer-permission', 'agent:permission', 'agent:permission-set', 'agent:session', 'agent:trace', 'probe:drag', 'client:version', 'prefs:get', 'prefs:set', 'template:list', 'template:create', 'project:create-blank', 'template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get', 'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install', 'account:balance', 'account:overview', 'account:traces', 'account:pricing', 'auth:status', 'auth:logout', 'auth:action', 'auth:remember-get', 'auth:remember-set', 'auth:remember-clear', 'diag:list', 'diag:export', 'diag:clear', 'diag:prefs', 'asr:status', 'asr:install', 'asr:cancel', 'asr:choice-get', 'asr:choice-set', 'dictation:transcribe', 'search:status', 'search:choice-set', 'models:list', 'models:preview', 'models:install', 'models:cancel', 'models:remove', 'models:import-local', 'models:pre-migrate', 'vision:authorize', 'stage:deliverable-check']);
+  const rpcAllow = new Set(['cover:authorize-draft', 'chat:load', 'chat:navigation', 'chat:starters', 'chat:log', 'chat:create', 'chat:history', 'chat:mutate', 'chat:archive-state', 'editor:link', 'client:log', 'agent:prompt', 'skills:list', 'agent:cancel', 'agent:models', 'agent:select-model', 'agent:thinking', 'agent:select-thinking', 'agent:attach', 'agent:turn-state', 'agent:running', 'agent:mode', 'agent:mode-set', 'agent:answer-permission', 'agent:permission', 'agent:permission-set', 'agent:session', 'agent:trace', 'probe:drag', 'client:version', 'prefs:get', 'prefs:set', 'template:list', 'template:create', 'project:create-blank', 'template:recipe-preview', 'template:recipe-slots', 'template:recipe-save', 'template:local-list', 'template:local-get', 'template:local-delete', 'template:local-import', 'template:local-import-motion', 'template:local-export', 'template:local-create', 'template:market-get', 'template:market-set', 'template:market-refresh', 'template:market-install', 'account:balance', 'account:overview', 'account:traces', 'account:pricing', 'auth:status', 'auth:logout', 'auth:action', 'auth:remember-get', 'auth:remember-set', 'auth:remember-clear', 'diag:list', 'diag:export', 'diag:clear', 'diag:prefs', 'asr:status', 'asr:install', 'asr:cancel', 'asr:choice-get', 'asr:choice-set', 'dictation:transcribe', 'search:status', 'search:choice-set', 'models:list', 'models:preview', 'models:install', 'models:cancel', 'models:remove', 'models:import-local', 'models:pre-migrate', 'vision:authorize', 'stage:deliverable-check']);
   const eventAllow = new Set(['desktop:full-screen', 'desktop:toggle-chat', 'desktop:open-settings']);
   const rpc = async (channel, payload) => {
     if (!rpcAllow.has(channel) || typeof bridge.invoke !== 'function') throw unavailable(channel);
@@ -194,7 +194,7 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       try { entry.source?.close(); } catch { /* already gone */ }
       if (entry.waiting) { entry.waiting = false; rejectReady(unavailable('agent.events')); }
       for (const pending of pendingAgentPrompts.values()) {
-        if (pending.source === entry && pending.dispatched) pending.rejectTerminal(unavailable('agent.events: stream disconnected; output may be incomplete'));
+        if (pending.source === entry && pending.dispatched) pending.rejectTerminal(unavailable('连接中断，任务可能仍在运行，请先查看原生会话，不要重复发送。'));
       }
     };
     /** Is some dispatched turn of this project still waiting for its terminal frame? */
@@ -216,11 +216,15 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         try {
           const scope = scopeOf(key);
           state = await rpc('agent:turn-state', { projectId: id, conversation: scope ? scope.conversation : '', turnId: pending.turnId });
-        } catch { continue; }
-        if (entry.closed || agentSources.get(id) !== entry) return;
-        if (!state || state.active === true) continue;
-        const settled = state.lastSettled;
-        if (!settled || settled.turnId !== pending.turnId || pending.terminalSeen) continue;
+        } catch { state = null; }
+        if (entry.closed || agentSources.get(id) !== entry || pending.terminalSeen) continue;
+        if (state?.active) { pending.unknownSince = 0; continue; }
+        const settled = state?.lastSettled;
+        if (!settled || settled.turnId !== pending.turnId) {
+          pending.unknownSince ||= Date.now();
+          if (Date.now() - pending.unknownSince > 30000) pending.rejectTerminal(new Error('暂时无法确认运行结果，请查看 DSH 原生会话，不要重复发送。'));
+          continue;
+        }
         const stopReason = settled.stopReason === 'cancelled' ? 'cancelled' : 'end_turn';
         const outcome = settled.ok
           ? { ok: true, stopReason }
@@ -285,20 +289,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         try { value = JSON.parse(message.data); } catch { fail(); return; }
         if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.key !== 'string' || typeof value.kind !== 'string') { fail(); return; }
         if (typeof value.seq === 'number' && Number.isFinite(value.seq)) entry.lastSeq = Math.max(entry.lastSeq, value.seq);
-        if (value.kind === 'conversation_deleted') {
-          const ids = deletedConversations.get(id) ?? new Set();
-          for (const sessionId of Array.isArray(value.removedIds) ? value.removedIds : []) {
-            if (typeof sessionId === 'string') ids.add(sessionId);
-          }
-          if (typeof value.sessionId === 'string') ids.add(value.sessionId);
-          deletedConversations.set(id, ids);
-          try { globalThis.dispatchEvent(new CustomEvent('no996-openfilm:conversation-deleted', { detail: { projectId: id } })); } catch {}
-          return;
-        }
-        /* 归档/恢复也是"这个列表变了"：壳已经监听 conversation-deleted 去做重取，
-           复用它而不是新增一个事件名——壳不用重建，两侧立刻一致。 */
         if (value.kind === 'conversation_archived') {
-          try { globalThis.dispatchEvent(new CustomEvent('no996-openfilm:conversation-deleted', { detail: { projectId: id, reason: value.reason || 'archived' } })); } catch {}
+          try { globalThis.dispatchEvent(new CustomEvent('no996-openfilm:sessions-changed', { detail: { projectId: id, reason: value.reason || 'archived' } })); } catch {}
           return;
         }
         if (value.kind === 'done') {
@@ -397,9 +389,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       const key = 'dsh-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
       // The conversation id is known before the menus are read, so the probes below
       // ask about this conversation's Session rather than the project's default.
-      const conversationId = (typeof resume === 'string' && resume)
-        ? resume
-        : ((meta && typeof meta.sessionId === 'string' && meta.sessionId) ? meta.sessionId : key);
+      const conversationId = meta?.sessionId || resume;
+      if (!conversationId || (resume && resume !== conversationId)) return { ok: false, error: '对话身份不匹配，请重新选择。' };
       agentKeys.set(key, { projectId: id, conversation: conversationId });
       activeConversationByProject.set(id, conversationId);
       // Open the EventSource before attach so a replayed usage_update has a live
@@ -432,12 +423,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
           emitAgent({ key, kind: 'update', update: { sessionUpdate: 'mode_update', ...attachedWorkMode } });
         }
       } catch (error) {
-        try {
-          void rpc('client:log', {
-            event: 'agent-attach-failed',
-            detail: String((error && error.message) || error).slice(0, 180),
-          });
-        } catch { /* diagnostic only */ }
+        agentKeys.delete(key);
+        return { ok: false, error: String(error.message || error) };
       }
       // The composer's model menu reads ACP config options, so publish the Host
       // catalog here; a missing catalog leaves the menu empty instead of broken.
@@ -458,12 +445,11 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       } catch { /* the menu keeps its other rows */ }
       // The Host knows whether the stored ACP Session was reopened; only then may
       // the shell skip its "could not open the previous session" hand-over.
-      let resumed = false;
+      const resumed = !conversationId.startsWith('draft-');
       let appliedModel = null;
       let modelFallback = null;
       try {
         const state = await rpc('agent:session', { projectId: id, conversation: conversationId });
-        resumed = state && state.resumed === true;
         if (typeof state?.model === 'string' && state.model) appliedModel = state.model.slice(0, 80);
         if (state?.modelFallback && typeof state.modelFallback === 'object') modelFallback = state.modelFallback;
       } catch { /* an older Host: leave it unknown rather than claiming a resume */ }
@@ -495,7 +481,7 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         },
       };
     },
-    cancel: async (key) => {
+    cancel: async (key, turnId) => {
       const scope = scopeOf(key);
       if (!scope) throw unavailable('localAgents.cancel');
       const pending = pendingAgentPrompts.get(key);
@@ -504,7 +490,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         pending.cancelWait();
         return { ok: true };
       }
-      return await rpc('agent:cancel', { projectId: scope.projectId, conversation: scope.conversation });
+      if (!pending || pending.turnId !== turnId) throw unavailable('agent:cancel');
+      return await rpc('agent:cancel', { projectId: scope.projectId, conversation: scope.conversation, turnId });
     },
     setOption: async (key, optionId, value) => {
       const scope = scopeOf(key);
@@ -598,8 +585,6 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       const terminal = new Promise((resolve, reject) => { resolveTerminal = resolve; rejectTerminal = reject; });
       terminal.catch(() => {});
       const pending = { dispatched: false, cancelled: false, cancelWait, turnId, resolveTerminal, rejectTerminal, terminalSeen: false };
-      let terminalTimer;
-      let settled = false;
       pendingAgentPrompts.set(key, pending);
       try {
         const sourceEntry = await Promise.race([ensureAgentSource(id), cancelled]);
@@ -636,13 +621,12 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
             ...(meta?.turn && typeof meta.turn === 'object' ? { turn: meta.turn } : {}),
           },
         });
-        const rpcFailure = request.then(() => new Promise((_, reject) => {
-          if (!settled) terminalTimer = setTimeout(() => reject(unavailable('agent.events: terminal missing; output may be incomplete')), 15000);
-        }));
-        return await Promise.race([terminal, rpcFailure]);
+        void request.catch(error => {
+          if (/fetch|network|timeout|aborted/i.test(error.message)) return;
+          pending.rejectTerminal(error);
+        });
+        return await terminal;
       } finally {
-        settled = true;
-        if (terminalTimer !== undefined) clearTimeout(terminalTimer);
         // Report what this window received for this turn. Fire-and-forget: a
         // trace that fails must never change the turn's outcome.
         const counts = traceFor(id);
@@ -652,54 +636,6 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
         if (pendingAgentPrompts.get(key) === pending) pendingAgentPrompts.delete(key);
       }
     },
-  };
-  const revisions = new Map();
-  const writes = new Map();
-  const deletedConversations = new Map();
-  const saveChat = async (project, channel, payload) => {
-    // Capture the component's value before another render can mutate it.
-    const copy = JSON.parse(JSON.stringify(payload));
-    const id = await projectId(project);
-    const previous = writes.get(id) || Promise.resolve();
-    const pending = previous.then(async () => {
-      const deleted = deletedConversations.get(id);
-      if (channel === 'chat:save-turn' && deleted?.has(copy.turn?.sessionId)) return { ok: true, discarded: true };
-      if (channel === 'chat:save-sessions' && deleted && Array.isArray(copy.sessions)) {
-        copy.sessions = copy.sessions.filter(session => !deleted.has(session?.id));
-        if (deleted.has(copy.last)) copy.last = null;
-      }
-      let expectedRevision = revisions.get(id);
-      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
-        // A save can arrive before any load (a reloaded page finishing a turn, a
-        // composer that writes immediately). Read the current revision instead of
-        // failing the write, or that message silently disappears from history.
-        const loaded = await rpc('chat:load', { projectId: id });
-        if (Number.isSafeInteger(loaded?.revision) && loaded.revision >= 0) revisions.set(id, loaded.revision);
-        expectedRevision = revisions.get(id);
-      }
-      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw unavailable('chat:reload-required');
-      const result = await rpc(channel, { projectId: id, ...copy, expectedRevision });
-      if (!result || result.ok !== true || result.revision !== expectedRevision + 1) throw unavailable('chat:save');
-      revisions.set(id, result.revision);
-      return result;
-    }).catch(error => {
-      // Never overwrite a second view's changes after an unknown or stale write.
-      revisions.delete(id);
-      try { globalThis.dispatchEvent(new CustomEvent('no996-openfilm:chat-save-failed', { detail: { projectId: id } })); } catch {}
-      throw error;
-    });
-    writes.set(id, pending);
-    try { return await pending; }
-    finally { if (writes.get(id) === pending) writes.delete(id); }
-  };
-  // Archive mutations change which writes are legal, so the local revision hint
-  // is dropped: the next save re-reads the Host instead of failing on a stale one.
-  const archiveChat = async (project, channel) => {
-    const id = await projectId(project);
-    await (writes.get(id) || Promise.resolve()).catch(() => {});
-    const result = await rpc(channel, { projectId: id });
-    revisions.delete(id);
-    return result;
   };
   // Sidebar reads only navigation metadata for verified projects. Opening a
   // conversation first verifies its exact project and id, then selects it.
@@ -719,7 +655,7 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
     const result = await rpc('chat:navigation', { projectId: id });
     if (!result || !Array.isArray(result.sessions)) throw unavailable('conversations.project');
     if (result.archived === true) return { archived: true, list: { current: null, sessions: [] } };
-    const sessions = result.sessions.filter(row => row && conversationId(row.id) && typeof row.title === 'string').slice(0, 500).map(row => ({
+    const sessions = result.sessions.filter(row => row && conversationId(row.id) && typeof row.title === 'string').map(row => ({
       id: row.id, title: row.title.slice(0, 200),
       ...(row.pinned === true ? { pinned: true } : {}),
       ...(row.archived === true ? { archived: true } : {}),
@@ -773,7 +709,6 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
     authorizeCoverDraft: async (project, conversation, requestId) => {
       if (!conversationId(conversation) || typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) throw unavailable('cover.draft');
       const id = await projectId(project);
-      await (writes.get(id) || Promise.resolve()).catch(() => {});
       if (id !== currentProjectId()) throw unavailable('cover.draft');
       const result = await rpc('cover:authorize-draft', { projectId: id, conversation, requestId });
       if (id !== currentProjectId() || result?.ok !== true || result.requestId !== requestId) throw unavailable('cover.draft');
@@ -801,10 +736,8 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
     },
     load: async (project) => {
       const id = await projectId(project);
-      await (writes.get(id) || Promise.resolve()).catch(() => {});
       const result = await rpc('chat:load', { projectId: id });
-      if (!Number.isSafeInteger(result?.revision) || result.revision < 0) throw unavailable('chat:load');
-      revisions.set(id, result.revision);
+      if (!Array.isArray(result?.sessions)) throw unavailable('chat:load');
       void ensureAgentSource(id).catch(() => {});
       return result;
     },
@@ -825,14 +758,9 @@ const RECOVERY_MS = Number.isFinite(bridge.recoveryMs) && bridge.recoveryMs > 0 
       if (current !== id || !result || typeof result.path !== 'string' || !result.path.startsWith('assets/upload/')) throw new Error('附件上传结果无法确认，文件可能已导入，请先检查项目素材。');
       return { path: result.path };
     },
-    saveSessions: (project, sessions, last) => saveChat(project, 'chat:save-sessions', { sessions, last }),
-    saveTurn: (project, turn, items) => saveChat(project, 'chat:save-turn', { turn, items }),
-    // Archive is the same durable set the DSH sidebar edits. The Host resolves
-    // the Session; the page only names a project. History is withheld while
-    // archived and returns untouched after restoring.
-    archiveState: async project => rpc('chat:archive-state', { projectId: await projectId(project) }),
-    archive: async project => archiveChat(project, 'chat:archive'),
-    unarchive: async project => archiveChat(project, 'chat:unarchive'),
+    create: async (project, draft) => rpc('chat:create', { projectId: await projectId(project), draft }),
+    history: async (project, conversation, beforeSeq) => rpc('chat:history', { projectId: await projectId(project), conversation, beforeSeq }),
+    mutate: async (project, conversation, action, value) => rpc('chat:mutate', { projectId: await projectId(project), conversation, action, value }),
   };
   const skills = {
     ...methods('skills', ['allow', 'preview', 'previewFolder', 'commit', 'discard', 'reveal']),

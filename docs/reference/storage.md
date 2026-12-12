@@ -1,8 +1,8 @@
 <!-- doc
 id: storage
 reader: 维护者、要加持久化的人
-fact-source: src/official/official-chat-store.mjs、src/native/dsh-session-store.mjs、src/studio/studio-controller.mjs、DSH 的 storageDomain
-checked: 0.28.0
+fact-source: src/native/dsh-session-store.mjs、src/native/session/recovery.mjs、src/studio/studio-controller.mjs
+checked: 0.30.1
 rot-if: 换存储介质、或 DSH 改 storageDomain 形状
 -->
 
@@ -14,11 +14,13 @@ rot-if: 换存储介质、或 DSH 改 storageDomain 形状
 
 | 东西 | 位置 | 真相还是提示 |
 |---|---|---|
-| 官方聊天记录 | DSH `storageDomain`（`no996_openfilm_official_chat`） | 插件聊天记录；不覆盖上游 `.film/chat` |
-| 原生会话映射 | `$DSH_HOME/no996-openfilm/native-sessions.json` | 项目与对话到原生会话的映射；不要擅自删除 |
+| 当前归属 | `$DSH_HOME/no996-openfilm/session-ownership-v3.json` | 仅归属、目录、模式和子会话地址，不存聊天正文 |
+| 旧原生索引 | `$DSH_HOME/no996-openfilm/native-sessions.json` | [手动恢复](../native-session-v2.md)的只读来源，不自动合并 |
+| 旧聊天库 | `no996_openfilm_official_chat`、`.film/chat` | 保留原状，不作为原生会话身份证明 |
 | 会话历史本体 | DSH 会话持久化目录（内部格式和布局以宿主版本为准） | **由 DSH 管理，插件不直接改写** |
 | 附件（抽帧图等） | `$DSH_HOME/attachments/v1/objects/<前2位>/<sha256>` | 内容寻址 |
-| 片型引导与市场偏好 | `$DSH_HOME/no996-openfilm/preferences.json` | 提示（本机安装级）；含模板市场地址、索引缓存和已展示更新版本 |
+| 片型引导与市场偏好 | `$DSH_HOME/no996-openfilm/preferences.json` | 本机提示与市场配置 |
+| 公告已读 | 工作台 `localStorage` 的 `no996.whats-new.seen` | 仅记录已关闭的插件版本 |
 | 用户品牌记忆 | DSH `storageDomain`（`no996_brand_memory`） | profile 级私有设置；影片显式选用后才快照 |
 | 影片品牌快照 | 项目 `.film/brand.json` + `assets/brand/<sha256>.png` | 本片事实；不随全局 Logo 替换而变 |
 | 本地模板配方 | `$DSH_HOME/no996-openfilm/templates/<id>/recipe.json` + `assets/` | 只含选中结构与直接资源；不是项目副本 |
@@ -52,7 +54,7 @@ rot-if: 换存储介质、或 DSH 改 storageDomain 形状
 
 ## 4. 诊断要什么
 
-- 一条命令：`POST /api/no996-openfilm/diagnose { projectId }`，面板静默 20 秒后自动贴出；
+- 先看本次运行，必要时切换「含历史记录」对照过去 24 小时；不要用旧版本错误判定本次启动失败。
 - 诊断包含日志位置及指令链等信息；分享前检查并去除用户路径、凭据与其他隐私，不能假设所有字段均已脱敏；
 - 原生会话日志入口：`native-session`、`native-prompt-start`、`native-prompt-failed`；旧 ACP 日志仅供历史故障参考。
 

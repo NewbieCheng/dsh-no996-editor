@@ -4,11 +4,12 @@
 // 浏览器里却 ReferenceError → #root 空白 → IFRAME_SILENT_TIMEOUT。
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const root = join(import.meta.dirname, '..', '.dev', 'upgrade-055');
+const root = process.env.OPENFILM_SOURCE ? resolve(process.env.OPENFILM_SOURCE) : join(import.meta.dirname, '..', '.dev', 'native-v30');
 if (!existsSync(root)) {
-  console.log('shell typecheck: no .dev/upgrade-055 workspace, skipped');
+  if (process.env.OPENFILM_SOURCE) throw new Error(`OpenFilm source not found: ${root}`);
+  console.log('shell typecheck: no pinned checkout, set OPENFILM_SOURCE to enable');
   process.exit(0);
 }
 const tscCandidates = [
@@ -23,7 +24,7 @@ if (!existsSync(tsc)) {
   tsc = entry ? join(pnpm, entry, 'node_modules', 'typescript', 'bin', 'tsc') : null;
 }
 if (!tsc || !existsSync(tsc)) {
-  console.error('shell typecheck: typescript not installed in .dev/upgrade-055');
+  console.error(`shell typecheck: typescript not installed in ${root}`);
   process.exit(1);
 }
 
@@ -32,6 +33,10 @@ let undefinedNames = 0;
 for (const project of projects) {
   const result = spawnSync(process.execPath, [tsc, '-p', join(root, project), '--noEmit'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  if (result.error) throw result.error;
+  if (result.status === null || (result.status !== 0 && !output.includes('error TS')) || /error TS(?:5058|5083|18003):/.test(output)) {
+    throw new Error(`TypeScript could not check ${project}: ${output.slice(0, 500)}`);
+  }
   const hits = output.split('\n').filter((line) => line.includes('error TS2304'));
   undefinedNames += hits.length;
   if (hits.length) console.error(`\n${project}: ${hits.length} undefined name(s)`);

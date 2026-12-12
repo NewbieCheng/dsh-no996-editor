@@ -1,9 +1,9 @@
 diff --git a/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
 new file mode 100644
-index 0000000..03f2a4a
+index 0000000..21d6539
 --- /dev/null
 +++ b/packages/openfilm/studio/ui/src/components/WorkbenchAccount.tsx
-@@ -0,0 +1,852 @@
+@@ -0,0 +1,861 @@
 +/**
 + * Workbench account chip + User Center drawer (~480px) for No996.
 + * Copy goes through studio i18n (`workbench.*`); Host only sends stable status flags / English fallbacks.
@@ -16,6 +16,7 @@ index 0000000..03f2a4a
 +  ChevronRight,
 +  Receipt,
 +  RefreshCw,
++  Settings,
 +  ShieldCheck,
 +  Sparkles,
 +  UserCheck,
@@ -221,11 +222,13 @@ index 0000000..03f2a4a
 +  onSettings,
 +  chromeInbox = false,
 +  controlsHidden = false,
++  sidebarFooter = false,
 +}: {
 +  className?: string;
 +  onSettings?: (section: SettingsSection) => void;
 +  chromeInbox?: boolean;
 +  controlsHidden?: boolean;
++  sidebarFooter?: boolean;
 +}) {
 +  const t = useT();
 +  const language = useLanguage();
@@ -469,17 +472,23 @@ index 0000000..03f2a4a
 +        <button
 +          type="button"
 +          data-no996-diag-trigger=""
-+          aria-label={t('workbench.diagnostics')}
++          aria-label={diagAlertCount > 0 ? fill(t('workbench.diagnosticsWithAlerts'), { n: diagAlertCount }) : t('workbench.diagnostics')}
 +          onClick={() => window.dispatchEvent(new CustomEvent('no996:open-diagnostics', { detail: { traceId: '' } }))}
 +          className="relative flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
 +        >
 +          <Bug size={14} strokeWidth={1.9} />
-+          {diagAlertCount > 0 ? (
++          {!sidebarFooter && diagAlertCount > 0 ? (
 +            <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500 ring-1 ring-[var(--bg-panel)]" />
 +          ) : null}
 +        </button>
 +      </Tooltip>
-+      <Tooltip label={language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'} side="top">
++      {sidebarFooter ? <details className="relative order-first">
++        <summary aria-label={t('settings.title')} title={t('settings.title')} className="flex h-[26px] w-[26px] cursor-pointer list-none items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"><Settings size={15} aria-hidden /></summary>
++        <div className="absolute bottom-full right-0 z-10 mb-1 w-max rounded-md border border-[var(--border)] bg-[var(--bg-panel)] p-1 text-xs">
++          <button type="button" className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); onSettings?.('general'); }}>{t('settings.title')}</button>
++          <button type="button" className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setReloadOpen(true); }}>{language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'}</button>
++        </div>
++      </details> : <Tooltip label={language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'} side="top">
 +        <button
 +          type="button"
 +          aria-label={language === 'zh-CN' ? '重新加载剪辑台' : 'Reload the editor'}
@@ -488,7 +497,7 @@ index 0000000..03f2a4a
 +        >
 +          <RefreshCw size={14} strokeWidth={1.9} />
 +        </button>
-+      </Tooltip>
++      </Tooltip>}
 +      </div></>}
 +      <ConfirmDialog open={reloadOpen} initialFocus="cancel"
 +        title={language === 'zh-CN' ? '重新加载剪辑台？' : 'Reload the editor?'}

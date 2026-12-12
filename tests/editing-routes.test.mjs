@@ -54,7 +54,9 @@ function mount(overrides = {}) {
     listTemplates: async () => [],
     templatesRoot: '/templates',
     getLastProxy: () => null,
-    officialStore: async () => ({ load: async () => ({ sessions: [] }) }),
+    officialStore: async () => ({ summaries: async () => new Map(), listSessions: async () => ({ sessions: [] }) }),
+    recoverBindings: async () => assert.fail('foreign recovery'),
+    archiveBatch: async () => assert.fail('foreign batch'),
     deleteEditingProject: async () => ({ ok: true }),
     getAcpAgentService: () => null,
     ...overrides,
@@ -67,6 +69,14 @@ const routeOf = (routes, path) => routes.find(route => route.path === path);
 
 test('the editing list answers with the projects the Host knows about', async () => {
   const routes = mount({
+    officialStore: async () => ({
+      summaries: async () => new Map([['session123', { title: 'native' }]]),
+      listSessions: async (projectId, index, item) => {
+        assert.equal(projectId, 'abcdef123456');
+        assert.equal(item.path, '/films/demo');
+        return { sessions: [{ id: 'session123', title: index.get('session123').title }] };
+      },
+    }),
     acpSessions: {
       all: () => [{ projectId: 'abcdef123456', sessionId: 'session123', cwd: '/films/demo' }],
       remove() {},
@@ -105,12 +115,11 @@ test('every editing route refuses a foreign peer or the wrong method', async () 
   const routes = mount({
     ctx: { connection: { admit: () => ({ peer: { id: 'someone-else' } }), browserPeer: BROWSER } },
   });
-  assert.equal(routes.length, 6);
+  assert.equal(routes.length, 7);
   for (const route of routes) {
     const res = fakeRes();
-    await route.handler({ method: 'GET', headers: {}, url: route.path }, res);
-    // POST-only routes answer 405 before admission; both are refusals.
-    assert.ok(res.status >= 400, `${route.path} answered ${res.status}`);
+    await route.handler({ method: route.path.endsWith('/editing-sessions') ? 'GET' : 'POST', headers: {}, url: route.path }, res);
+    assert.equal(res.status, 403, route.path);
   }
 });
 
@@ -189,68 +198,36 @@ test('workspace target checks the browser peer and payload before reading storag
   assert.equal(res.status, 400);
 });
 
-test('bad conversation IDs and failed storage writes do not reset or unlink native sessions', async () => {
-  let writes = 0;
+async function archiveRequest(mutate, body) {
   const routes = mount({
-    officialStore: async () => ({ deleteConversations: async () => { writes++; throw new Error('write failed'); } }),
-    getAcpAgentService: () => ({ reset: () => assert.fail('reset after failed delete') }),
-    acpSessions: { remove: () => assert.fail('unlink after failed delete') },
-    onConversationsDeleted: () => assert.fail('publish after failed delete'),
+    officialStore: async () => ({ mutate }),
+    acpSessions: { removeSession: () => assert.fail('archive unlinked session') },
+    getAcpAgentService: () => ({ reset: () => assert.fail('archive reset session') }),
   });
-  const route = routeOf(routes, '/api/no996-openfilm/editing-delete');
-  for (const [sessionId, status] of [[null, 400], ['?', 400], ['session_1', 503]]) {
-    const res = fakeRes();
-    await route.handler({ method: 'POST', headers: {}, async *[Symbol.asyncIterator]() {
-      yield Buffer.from(JSON.stringify({ projectId: 'abcdef123456', sessionId }));
-    } }, res);
-    assert.equal(res.status, status);
+  assert.equal(routeOf(routes, '/api/no996-openfilm/editing-delete-conversations'), undefined);
+  const res = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-archive').handler({ method: 'POST', headers: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)); },
+  }, res);
+  return res;
+}
+
+test('invalid archive targets and failed writes cannot reset or unlink native sessions', async () => {
+  const payload = { projectId: 'projectA', archived: true };
+  for (const sessionId of [undefined, '', '../bad', 1, ['native-1']]) {
+    assert.equal((await archiveRequest(() => assert.fail('unexpected write'), { ...payload, sessionId })).status, 400);
   }
-  assert.equal(writes, 1);
+  const res = await archiveRequest(async () => { throw new Error('internal path'); }, { ...payload, sessionId: 'native-1' });
+  assert.equal(res.status, 409);
+  assert.equal(res.body, 'ARCHIVE_FAILED');
 });
 
-test('deleting one conversation unbinds its mapped agentSessions.deepseek key without touching other sessions', async () => {
-  const removed = [];
-  const archived = [];
-  const saved = [];
-  const reset = [];
-  const events = [];
-  const routes = mount({
-    getAcpAgentService: () => ({ reset: () => assert.fail('whole project reset'), resetConversation: (_pid, id) => reset.push(id) }),
-    onConversationsDeleted: receipt => events.push(receipt),
-    acpSessions: {
-      all: () => [],
-      get: () => undefined,
-      getSession: (pid, conv) => (pid === 'abcdef123456' && conv === 'dsh-conv-1' ? { sessionId: 'dsh-sess-1' } : undefined),
-      remove: () => {},
-      removeSession: (pid, conv) => { removed.push([pid, conv]); },
-    },
-    archive: {
-      available: true,
-      isArchived: () => false,
-      archive: async sid => { archived.push(sid); },
-    },
-    officialStore: async () => ({
-      deleteConversations: async (pid, id) => {
-        saved.push([pid, id]);
-        return { removed: [{ id, agentSessions: { deepseek: 'dsh-conv-1' } }], remaining: 1, revision: 5 };
-      },
-    }),
-  });
-  const route = routeOf(routes, '/api/no996-openfilm/editing-delete');
-  const res = fakeRes();
-  const payload = JSON.stringify({ projectId: 'abcdef123456', sessionId: 'session_1' });
-  await route.handler({
-    method: 'POST',
-    headers: {},
-    url: '/api/no996-openfilm/editing-delete',
-    async *[Symbol.asyncIterator]() { yield Buffer.from(payload); },
-  }, res);
-  assert.equal(res.status, 200);
-  const receipt = { projectId: 'abcdef123456', sessionId: 'session_1', revision: 5, remaining: 1 };
-  assert.deepEqual(JSON.parse(res.body), { ok: true, ...receipt, cleanupPending: false });
-  assert.deepEqual(removed, [['abcdef123456', 'session_1'], ['abcdef123456', 'dsh-conv-1']]);
-  assert.deepEqual(archived, ['dsh-sess-1']);
-  assert.deepEqual(reset, ['session_1', 'dsh-conv-1']);
-  assert.deepEqual(events, [{ ...receipt, removedIds: ['session_1'] }]);
-  assert.deepEqual(saved, [['abcdef123456', 'session_1']]);
+test('archive and restore target only the named native binding', async () => {
+  const calls = [];
+  for (const archived of [true, false]) {
+    const res = await archiveRequest(async (...args) => calls.push(args), { projectId: 'projectA', sessionId: 'native-1', archived });
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), { ok: true, archived });
+  }
+  assert.deepEqual(calls, [['projectA', 'native-1', 'archive'], ['projectA', 'native-1', 'restore']]);
 });

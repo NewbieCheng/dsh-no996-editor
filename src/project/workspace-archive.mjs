@@ -49,6 +49,8 @@ export function createArchiveWatcher(ctx) {
   }
 
   const ids = new Set();
+  let pins = new Set();
+  let retry;
   const listeners = new Set();
   const abort = new AbortController();
   let closed = false;
@@ -69,23 +71,28 @@ export function createArchiveWatcher(ctx) {
   };
   const settle = value => { const resolve = resolveReady; resolveReady = undefined; resolve?.(value); };
 
-  (async () => {
+  async function watch() {
     try {
       for await (const frame of controller.follow(abort.signal)) {
         if (closed) break;
         if (!frame || typeof frame !== 'object') continue;
         // `baseline` and `replace` carry the complete filtered state; `archived`
         // carries the complete archive set after one mutation.
-        if (frame.type === 'baseline' || frame.type === 'replace') replace(archiveSet(frame.value?.archivedSessionIds));
+        if (frame.type === 'baseline' || frame.type === 'replace') {
+          pins = archiveSet(frame.value.pinnedSessionIds);
+          replace(archiveSet(frame.value.archivedSessionIds));
+        } else if (frame.type === 'pinned') { pins = archiveSet(frame.pinnedSessionIds); publish(); }
         else if (frame.type === 'archived') replace(archiveSet(frame.archivedSessionIds));
         settle(true);
       }
     } catch {
-      // A closed or replaced stream keeps the last known set: losing the
-      // subscription must not read as "nothing is archived".
+      // Preserve the last display, but never authorize writes against stale state.
     }
+    known = false;
     settle(false);
-  })();
+    if (!closed) { retry = setTimeout(watch, 1500); retry.unref?.(); }
+  }
+  void watch();
 
   const check = sessionId => {
     if (typeof sessionId !== 'string' || !ID.test(sessionId)) throw failure('ARCHIVE_INPUT', 'A Session ID is required');
@@ -96,6 +103,14 @@ export function createArchiveWatcher(ctx) {
     ready,
     isArchived: sessionId => typeof sessionId === 'string' && ids.has(sessionId),
     state: sessionId => (!known ? 'unknown' : ids.has(sessionId) ? 'archived' : 'live'),
+    isPinned: id => pins.has(id),
+    async pin(sessionId, value) {
+      check(sessionId);
+      const result = await (value ? controller.pinSession({ sessionId }) : controller.unpinSession({ sessionId }));
+      pins = archiveSet(result.pinnedSessionIds);
+      publish();
+      if (pins.has(sessionId) !== value) throw failure('PIN_FAILED', 'Pin not confirmed');
+    },
     archivedIds: () => [...ids],
     subscribe(listener) {
       if (typeof listener !== 'function') return () => {};
@@ -107,9 +122,8 @@ export function createArchiveWatcher(ctx) {
       if (closed) throw failure('ARCHIVE_CLOSED', 'The archive subscription is closed');
       const value = await controller.archiveSession({ sessionId, ...(stopActivity ? { stopActivity: true } : {}) });
       const next = archiveSet(value?.archivedSessionIds);
-      // An older Host may omit the set; never report a mutation we cannot see.
-      if (next.size === 0) { ids.add(sessionId); known = true; publish(); }
-      else replace(next);
+      if (!next.has(sessionId)) throw failure('ARCHIVE_FAILED', 'Archive not confirmed');
+      replace(next);
       return { archived: true, archivedIds: [...ids] };
     },
     async unarchive(sessionId) {
@@ -117,13 +131,14 @@ export function createArchiveWatcher(ctx) {
       if (closed) throw failure('ARCHIVE_CLOSED', 'The archive subscription is closed');
       const value = await controller.unarchiveSession({ sessionId });
       const next = archiveSet(value?.archivedSessionIds);
-      if (next.size === 0) { ids.delete(sessionId); known = true; publish(); }
-      else replace(next);
+      if (!Array.isArray(value?.archivedSessionIds) || next.has(sessionId)) throw failure('ARCHIVE_FAILED', 'Restore not confirmed');
+      replace(next);
       return { archived: false, archivedIds: [...ids] };
     },
     close() {
       if (closed) return;
       closed = true;
+      clearTimeout(retry);
       abort.abort();
       listeners.clear();
     },

@@ -1,8 +1,13 @@
 diff --git a/apps/desktop/chat/src/components/ProjectConversation.tsx b/apps/desktop/chat/src/components/ProjectConversation.tsx
-index fe82426..e020f4c 100644
+index fe82426..4146f08 100644
 --- a/apps/desktop/chat/src/components/ProjectConversation.tsx
 +++ b/apps/desktop/chat/src/components/ProjectConversation.tsx
-@@ -272,15 +272,12 @@ const ConversationTurn = React.memo(function ConversationTurn({
+@@ -268,19 +268,16 @@ const ConversationTurn = React.memo(function ConversationTurn({
+       primeStoredTranscript(assetIdRef.current, lastLive.current, 'live');
+     }
+   }, []);
+-  const storedItems = stored.items;
++  const storedItems = STORED_TRANSCRIPTS.get(entry.assetId) ?? stored.items;
    /* Finished (not live, not still running): the changes card and footer go below */
    const settled = !live && entry.status !== 'active';
    const running = entry.status === 'active';
@@ -140,3 +145,12 @@ index fe82426..e020f4c 100644
  function UndoButton({ entry }: { entry: ProjectVersion }) {
    const t = useT();
    const undo = React.useContext(TurnUndoContext);
+@@ -758,7 +760,7 @@ export function primeStoredTranscript(
+   items: TranscriptItem[],
+   source: 'ssr' | 'live' = 'ssr',
+ ): void {
+-  STORED_TRANSCRIPTS.set(assetId, preferTranscript(STORED_TRANSCRIPTS.get(assetId) ?? [], items));
++  STORED_TRANSCRIPTS.set(assetId, source === 'ssr' ? items : preferTranscript(STORED_TRANSCRIPTS.get(assetId) ?? [], items));
+   if (source === 'live') FETCHED_TRANSCRIPTS.delete(assetId);
+   else FETCHED_TRANSCRIPTS.add(assetId);
+ }

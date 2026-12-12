@@ -117,7 +117,7 @@ test('the injected page code builds the three menu rows from the RPC layer', asy
   assert.equal(permission.currentValue, 'danger-full-access');
   assert.deepEqual(plain(permission.options.map(option => option.value)), ['danger-full-access', 'workspace-write']);
 
-  const started = await page.native.localAgents.start('deepseek', 'C:\\fake', null, { projectId: PROJECT });
+  const started = await page.native.localAgents.start('deepseek', 'C:\\fake', 'session-1', { projectId: PROJECT });
   assert.equal(started.ok, true);
   assert.ok(started.key.startsWith('dsh-'));
   assert.deepEqual(plain(started.info.configOptions.map(option => option.id)), ['model', 'thinking', 'permission']);
@@ -126,7 +126,7 @@ test('the injected page code builds the three menu rows from the RPC layer', asy
   // The Host said this conversation continues: the shell must not show its
   // "could not open the previous session" hand-over.
   assert.equal(started.info.resumed, true);
-  assert.ok(String(started.info.sessionId).startsWith('dsh-'), 'a fresh conversation gets a new id');
+  assert.equal(started.info.sessionId, 'session-1');
   const attach = page.calls.find(call => call.channel === 'agent:attach');
   assert.ok(attach, 'start must attach the page key before menus');
   assert.equal(attach.payload.key, started.key);
@@ -139,7 +139,7 @@ test('the injected page code builds the three menu rows from the RPC layer', asy
 
 test('setOption returns refreshed configOptions so thinking tiers follow the model', async () => {
   const page = createPage();
-  const started = await page.native.localAgents.start('deepseek', 'C:\\fake', null, { projectId: PROJECT });
+  const started = await page.native.localAgents.start('deepseek', 'C:\\fake', 'session-1', { projectId: PROJECT });
   const modelValue = started.info.configOptions[0].options[1].value;
   const result = plain(await page.native.localAgents.setOption(started.key, 'model', modelValue));
   assert.equal(result.ok, true);
@@ -149,7 +149,7 @@ test('setOption returns refreshed configOptions so thinking tiers follow the mod
 
 test('the page sends a turn, forwards the chosen options and finishes on the terminal event', async () => {
   const page = createPage();
-  const started = await page.native.localAgents.start('deepseek', 'C:\\fake', null, { projectId: PROJECT });
+  const started = await page.native.localAgents.start('deepseek', 'C:\\fake', 'session-1', { projectId: PROJECT });
   const modelValue = started.info.configOptions[0].options[1].value;
   await page.native.localAgents.setOption(started.key, 'model', modelValue);
   await page.native.localAgents.setOption(started.key, 'thinking', 'off');

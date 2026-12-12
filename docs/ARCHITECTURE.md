@@ -2,41 +2,32 @@
 id: architecture
 reader: 开发者、智能体
 fact-source: index.js、cordis.patch.yml、src/native/dsh-native-agent-service.mjs、src/film/template-reference.mjs、src/tools/export-policy.mjs
-checked: 0.28.0
+checked: 0.30.1
 rot-if: 进程模型、对话边界、预设/模板注入方式变化
 -->
 
-# 架构：OpenFilm × DSH 原生直连
+# 不加班剪辑架构
 
-> 只写“系统长什么样、边界在哪”。进度在 `docs/STATE.md`；历史 ACP 边车方案保留在 `feat/acp-chat` 分支。
+## 1. 项目、会话和导航
 
-## 1. 总体架构：Host 进程内直连 `ctx.sessionController`
-
-```text
-┌─────────────── OpenFilm 面板（官方壳，iframe） ───────────────┐
-│  左侧：Studio 时间轴 / 画布 / 预览                            │
-│  右侧：聊天 UI ← SSE /__dsh/official-events & RPC             │
-└───────────────────────────────▲──────────────────────────────┘
-                                │ Host 进程内直接适配（零子进程）
-┌───────────────────────────────┴──────────────────────────────┐
-│ no996-editor（DSH Cordis 插件，运行在 DSH Host 进程内）       │
-│  ├─ dsh-native-agent-service：直连 ctx.sessionController      │
-│  │    · create({ workspaceId, agentPreset: 'openfilm-video-editing' })
-│  │    · prompt / follow(assistantStream: true) / cancel       │
-│  │    · selectModel / modelCatalog / projections              │
-│  ├─ preset-openfilm-video-editing（cordis.patch.yml）：       │
-│  │    · persona（剪辑与动效搭档）+ openfilm-prompt + openfilm-skills │
-│  │    · agent-instructions（projectRootMarkers: .film/film.html）
-│  │    · skill-filesystem（includeDefaultRoots: false）         │
-│  └─ openfilm_* 工具：进程内直调（isProjectAgent 按 sessionId 鉴权）
-└──────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    A[嵌入：DSH 导航] --> C[Studio 工作台]
+    B[沉浸：工作台导航] --> C
+    C <-->|RPC 与事件| H[插件 Host]
+    H <-->|项目与影片| P[Studio 项目库]
+    H <-->|归属校验| I[V3 绑定索引]
+    H <-->|历史与运行状态| S[DSH 原生会话]
+    H <-->|归档与置顶| W[DSH 工作区服务]
 ```
+
+项目列表来自 Studio，历史来自 DSH。工作区服务提供会话状态，不是剪辑项目注册表。切换导航不写会话，也不迁移影片。
 
 ## 2. 关键设计机制
 
 ### 2.1 会话与工作区边界
-- **一条对话 = 一条原生 DSH 会话**：映射保存在 `$DSH_HOME/no996-openfilm/native-sessions.json`（`projectId + conversation -> sessionId`）。
-- **剪辑区与工作区共用一条会话**：新建会话只复用已有且目录匹配的 `workspaceId`，不为影片注册新工作区。绑定对话**不再从工作区列表隐藏**：工作区行与剪辑区行是同一条 DSH 会话的两扇门，两边天然一致，无需复制会话来找历史（早期版本曾隐藏这些行，导致用户复制会话反而分叉历史，0.21.12 起移除）。切换区域不改变归档状态。
+- **原生会话 V2**：`$DSH_HOME/no996-openfilm/session-ownership-v3.json` 仅记录归属、目录、子会话地址和工作模式。普通 conversation 就是原生 sessionId。首条消息显式创建，打开或恢复不创建。`src/native/session/gateway.mjs` 校验精确绑定，读取 list / events / state；`history.mjs` 统一解释持久回合与终态。页面仅持临时投影，不回写历史。工作区 follow 提供归档及置顶。
+- **目录与可见性**：首次发送调用 `create({ cwd, agentPreset })`，不传 `workspaceId`，也不注册普通工作区。DSH 可独立显示原生会话，包括在「未分组」中。停用插件不会影响原生记录。旧索引仅在[明确请求恢复](native-session-v2.md)时读取。
 - **项目改名不移目录**：工作台以项目 ID 保存显示标题，顶部、项目库和剪辑区读取同一名称；原生会话的 `cwd`、影片文件和项目 ID 不变。旧版已移动目录时，保留历史但拒绝在失效目录续聊。
 - **不抛误导性 503**：429 限流、冷却期等模型/回合业务错误仅通过 SSE `done: { ok: false, error }` 在聊天框内提示，不再触发底部全局 HTTP 503 红条。
 

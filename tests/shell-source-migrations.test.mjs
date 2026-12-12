@@ -61,7 +61,12 @@ test('our own release notes ship, the upstream update prompt does not', () => {
   assert.ok(entry, 'our release notes are part of the UI we ship');
   const notes = readFileSync(join(root, 'patches', entry.file), 'utf8');
   assert.match(notes, /^\+.*NO996_NOTES/m, 'the notes are ours, not upstream copy');
-  assert.match(notes, /批量制片/, 'this release lists what a person notices');
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const current = readFileSync(join(root, 'CHANGELOG.md'), 'utf8').split(/^## /m)[1];
+  assert.ok(current.startsWith(`${version} — `));
+  assert.ok(notes.includes(`NO996_ANNOUNCEMENT_VERSION = '${version}'`));
+  for (const line of current.split(/\r?\n/).filter(line => line.startsWith('- '))) assert.ok(bundle.includes(line.slice(2)), line);
+  assert.ok(bundle.includes('github.com/NewbieCheng/dsh-no996-editor/blob/main/CHANGELOG.md'));
   assert.match(bundle, /不加班剪辑台/, 'our product name is what the shell shows');
 });
 

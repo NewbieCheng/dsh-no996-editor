@@ -93,7 +93,7 @@ test('selectThinking mismatch logs pinpointed model/requested/allowed detail wit
     },
     body: JSON.stringify({
       channel: 'agent:select-thinking',
-      payload: { projectId: 'proj1234', value: 'max' },
+      payload: { projectId: 'proj1234', conversation: 'draft-test', value: 'max' },
     }),
   });
 

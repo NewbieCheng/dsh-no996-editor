@@ -5,7 +5,7 @@
 // the Host process. Each conversation opens a real DSH Session bound to the
 // `openfilm-video-editing` preset (`cwd = project.path`).
 import { selectedSkillContext } from './film-skill-selection.mjs';
-import { randomUUID } from 'node:crypto';
+import { outcomeOf, requestOutcome, eventsOf, rpcIdOf } from './session/history.mjs';
 import { realpath } from 'node:fs/promises';
 import { parseToolArgs, mapToolCallForUi, planEntriesFromTool, convertToolContent } from './dsh-event-map.mjs';
 import { WORK_MODES, WORK_MODE_META, normalizeWorkModeState, promptPrefixForWorkMode } from './work-mode.mjs';
@@ -99,7 +99,7 @@ export function createDshNativeAgentService({
   diag,
 }) {
   if (!ctx?.sessionController || typeof verifier !== 'function' || typeof emit !== 'function' ||
-      !store || typeof store.get !== 'function' || typeof store.set !== 'function') {
+      !store || typeof store.getSession !== 'function' || typeof store.setSession !== 'function') {
     throw new TypeError('ctx.sessionController, verifier, store and emit are required');
   }
 
@@ -314,7 +314,7 @@ export function createDshNativeAgentService({
           summary: `宿主会话报错：${String(message || 'Session error').slice(0, 180)}`,
           detail: { reason: String(message || 'Session error').slice(0, 500) },
         });
-        hit.session.inflight.reject(new Error(String(message || 'Session error')));
+        void reconcileNative(hit.projectState, hit.session);
       })
     : undefined;
 
@@ -323,20 +323,14 @@ export function createDshNativeAgentService({
         if (running !== false) return;
         const hit = sessionById(sessionId);
         if (!hit?.session.inflight) return;
-        // Give durable `turn/end` frames a brief moment to arrive before settling.
-        const { projectState, session } = hit;
-        const timer = setTimeout(() => {
-          if (!session.inflight) return;
-          settleTurn(projectState.projectId, session, {
-            ok: true,
-            stopReason: session.inflight.cancelled ? 'cancelled' : 'end_turn',
-          });
-        }, 120);
-        timer.unref?.();
+        void reconcileNative(hit.projectState, hit.session);
       })
     : undefined;
 
   function stopFollow(session) {
+    clearTimeout(session.retryFollow);
+    clearTimeout(session.idleFollow);
+    session.followReady?.resolve(false);
     if (session.followAbort) {
       try { session.followAbort.abort(); } catch { /* already aborted */ }
       session.followAbort = undefined;
@@ -356,13 +350,11 @@ export function createDshNativeAgentService({
     })).catch(() => {});
   }
 
-  /** How long a cancelled turn may keep DSH busy before the chat stops waiting on it. */
-  const CANCEL_SETTLE_MS = 6000;
 
   function settleTurn(projectId, session, { ok, stopReason, error } = {}) {
     const inflight = session.inflight;
     if (!inflight) return;
-    if (inflight.cancelTimer) { clearTimeout(inflight.cancelTimer); inflight.cancelTimer = undefined; }
+    clearTimeout(inflight.check);
     session.inflight = undefined;
     // What this turn ended with, kept for a page that lost the terminal frame and
     // asks later (agent:turn-state) instead of leaving the answer "still running".
@@ -373,11 +365,10 @@ export function createDshNativeAgentService({
       ...(error ? { error: String(error).slice(0, 300) } : {}),
       at: Date.now(),
     };
-    if (ok) {
-      inflight.resolve({ ok: true, stopReason: stopReason || 'end_turn' });
-    } else {
-      inflight.reject(new Error(error || 'turn failed'));
-    }
+    // Delivery failure cannot change a committed turn into a prompt failure.
+    const result = { key: inflight.key, kind: 'done', ...session.lastSettled };
+    void Promise.resolve().then(() => emit(projectId, result)).catch(() => {});
+    retireIdle(session);
   }
 
   /**
@@ -437,7 +428,7 @@ export function createDshNativeAgentService({
       updatedAt: Math.max(Date.now(), current.updatedAt + 1),
     });
     session.workMode = updated;
-    if (typeof store.setWorkMode === 'function') {
+    if (!session.conversation.startsWith('draft-') && typeof store.setWorkMode === 'function') {
       store.setWorkMode(projectId, session.conversation, updated);
     }
     emitWorkMode(projectId, session);
@@ -617,22 +608,6 @@ export function createDshNativeAgentService({
     return emitUsage(projectId, session, session.lastUsage.used, session.lastUsage.size);
   }
 
-  function persistSelection(projectId, session) {
-    if (!session?.model) return;
-    const selection = {
-      provider: session.model.provider,
-      model: session.model.model,
-      ...(text(session.reasoningEffort) ? { reasoningEffort: session.reasoningEffort } : {}),
-      ...(session.followEffort === true ? { follow: true } : {}),
-    };
-    try {
-      if (typeof store.setSelection === 'function') store.setSelection(projectId, session.conversation, selection);
-      else if (text(session.sessionId) && typeof store.setSession === 'function') {
-        store.setSession(projectId, session.conversation, { sessionId: session.sessionId, selection });
-      }
-    } catch { /* mapping loss only costs a default on next reopen */ }
-  }
-
   function selectionFromUnknown(raw, effortFallback) {
     if (!raw || typeof raw !== 'object') return undefined;
     const provider = raw.provider ?? raw.providerId;
@@ -667,11 +642,11 @@ export function createDshNativeAgentService({
     if (!text(sessionId) || typeof ctx.sessionController?.list !== 'function') return undefined;
     try {
       const listed = await ctx.sessionController.list({}, AbortSignal.timeout(1500));
-      const rows = Array.isArray(listed?.sessions) ? listed.sessions : (Array.isArray(listed) ? listed : []);
+      const rows = listed?.items ?? [];
       const row = rows.find(item => item?.id === sessionId || item?.sessionId === sessionId);
       if (!row) return undefined;
       const hit = selectionFromUnknown(
-        row.selectedModel ?? row.modelSelection ?? row.selection ?? row.model,
+        row.projections?.values?.modelSelection?.next ?? row.projections?.values?.modelSelection?.lastUsed,
         row.reasoningEffort ?? row.effort,
       );
       return hit ? { ...hit, source: 'list' } : undefined;
@@ -690,65 +665,9 @@ export function createDshNativeAgentService({
   }
 
   async function hydrateSelection(projectId, session) {
-    // Live / list win over our store; store wins over leaving model unset
-    // (which would fall through to catalog.default and lie in the menu).
-    const known = (typeof store.getSession === 'function' ? store.getSession(projectId, session.conversation) : undefined)
-      ?? (session.conversation === '' ? store.get(projectId) : undefined);
-    const storedSelection = known?.selection
-      ?? (typeof store.getSelection === 'function' ? store.getSelection(projectId, session.conversation) : undefined);
     const live = readLiveSelection(session.sessionId) ?? await readListedSelection(session.sessionId);
-    if (live) {
-      const sameStoredModel = storedSelection?.provider === live.provider && storedSelection?.model === live.model;
-      const merged = (!text(live.reasoningEffort) && sameStoredModel && text(storedSelection?.reasoningEffort))
-        ? { ...live, reasoningEffort: storedSelection.reasoningEffort }
-        : live;
-      if (applySelection(session, merged, live.source || 'live')) {
-        if (!text(live.reasoningEffort) && text(merged.reasoningEffort) && text(session.sessionId)) {
-          try {
-            await ctx.sessionController.selectModel({
-              sessionId: session.sessionId,
-              provider: merged.provider,
-              model: merged.model,
-              reasoningEffort: merged.reasoningEffort,
-            });
-          } catch { /* best-effort reapply */ }
-        }
-        persistSelection(projectId, session);
-        void log?.('native-model-hydrate', {
-          projectId,
-          conversation: session.conversation,
-          source: live.source || 'live',
-          model: `${merged.provider}/${merged.model}`,
-          effort: merged.reasoningEffort ?? null,
-        });
-        return;
-      }
-    }
-    if (session.model) return;
-    if (storedSelection && applySelection(session, storedSelection, 'store')) {
-      // Re-apply onto the live Session so the agent and the menu cannot diverge
-      // (menu used to show catalog.default while the Session kept GPT/etc.).
-      try {
-        await ctx.sessionController.selectModel({
-          sessionId: session.sessionId,
-          provider: storedSelection.provider,
-          model: storedSelection.model,
-          ...(text(storedSelection.reasoningEffort) ? { reasoningEffort: storedSelection.reasoningEffort } : {}),
-        });
-      } catch (error) {
-        void log?.('native-model-reapply-failed', {
-          projectId,
-          reason: String(error?.code ?? error?.message ?? error).slice(0, 80),
-        });
-      }
-      void log?.('native-model-hydrate', {
-        projectId,
-        conversation: session.conversation,
-        source: 'store',
-        model: `${storedSelection.provider}/${storedSelection.model}`,
-        effort: storedSelection.reasoningEffort ?? null,
-      });
-    }
+    if (live) applySelection(session, live, live.source);
+    // Reading a session must never change its native model.
   }
 
   async function resolveModelEntry(session, overrideTarget) {
@@ -800,6 +719,21 @@ export function createDshNativeAgentService({
 
     if (!frame || typeof frame !== 'object') return;
     if (frame.type === 'snapshot') {
+      if (frame.header?.id && frame.header.id !== session.sessionId) throw failure('OFFICIAL_AGENT_OWNERSHIP');
+      const pending = session.inflight;
+      if (pending) {
+        const result = requestOutcome(frame.records, pending.requestId);
+        if (result) settleTurn(projectId, session, result);
+        else if (eventsOf(frame.records).some(e => e.type === 'user/message' && e.data.source?.rpcId === pending.requestId)) pending.claimed = true;
+      }
+      session.cursor = frame.cursor;
+      const attempt = frame.assistantStream?.activeAttempt;
+      if (attempt) {
+        streamState.attempt = attempt.attemptId;
+        streamState.index = attempt.nextIndex;
+        streamState.turn = attempt.turn;
+      }
+      session.followReady?.resolve(true);
       if (session.model?.provider === 'no996') void syncUsage(projectId, session);
       else applyProjectionUsage(projectId, session, frame.projections);
       return;
@@ -808,7 +742,15 @@ export function createDshNativeAgentService({
     if (frame.type === 'assistant-stream') {
       const inner = frame.frame;
       if (!inner || typeof inner !== 'object') return;
+      if (session.inflight && !session.inflight.claimed && !session.child) return;
+      if (inner.type !== 'start' && inner.attemptId !== undefined && inner.attemptId !== streamState.attempt) return;
+      if (inner.type === 'chunk' && Number.isSafeInteger(inner.index)) {
+        if (inner.index < streamState.index) return;
+        if (inner.index > streamState.index) throw failure('OFFICIAL_AGENT_STREAM_GAP');
+        streamState.index = inner.index + 1;
+      }
       if (inner.type === 'start') {
+        streamState.index = 0;
         if (inner.turn !== streamState.turn) {
           streamState.turn = inner.turn;
           streamState.thought = '';
@@ -873,7 +815,16 @@ export function createDshNativeAgentService({
     // DSH `follow()` wraps durable events as `{ type: 'event', event: { type, data, seq, time } }`.
     const event = frame.type === 'event' && frame.event && typeof frame.event === 'object' ? frame.event : frame;
     const data = event.data && typeof event.data === 'object' ? event.data : {};
-
+    if (Number.isSafeInteger(event.seq)) {
+      if (event.seq <= session.cursor) return;
+      if (Number.isSafeInteger(session.cursor) && event.seq > session.cursor + 1) throw failure('OFFICIAL_AGENT_STREAM_GAP');
+      session.cursor = event.seq;
+    }
+    if (session.inflight && !session.child) {
+      if (event.type === 'turn/start') session.inflight.claimed = false;
+      if (event.type === 'user/message' && data.source?.rpcId === session.inflight.requestId) session.inflight.claimed = true;
+      if (!session.inflight.claimed) return;
+    }
     if (event.type === 'tool/call') {
       const input = parseToolArgs(data.arguments);
       const mapped = mapToolCallForUi(data.name, input);
@@ -993,47 +944,65 @@ export function createDshNativeAgentService({
       return;
     }
 
-    if (event.type === 'turn/end') {
+    const outcome = outcomeOf(event);
+    if (outcome) {
       sealThought(projectId, session, streamState);
       void syncUsage(projectId, session);
-      const reason = data.stopReason === 'cancelled' || session.inflight?.cancelled ? 'cancelled' : 'end_turn';
-      settleTurn(projectId, session, { ok: true, stopReason: reason });
-      return;
+      settleTurn(projectId, session, outcome);
     }
+  }
 
-    if (event.type === 'turn/error' || event.type === 'turn/aborted') {
-      sealThought(projectId, session, streamState);
-      const cancelled = event.type === 'turn/aborted' || session.inflight?.cancelled;
-      if (cancelled) {
-        settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
-      } else {
-        const errMsg = String(data.error ?? data.message ?? event.type);
-        diag?.error?.({
-          layer: 'native-agent',
-          code: 'NATIVE_TURN_ERROR',
-          projectId,
-          conversation: session.conversation,
-          sessionId: session.sessionId,
-          location: 'src/native/dsh-native-agent-service.mjs:handleFollowFrame',
-          summary: `会话回合异常结束：${errMsg.slice(0, 180)}`,
-          detail: { eventType: event.type, reason: errMsg.slice(0, 500), model: session.model ? `${session.model.provider}/${session.model.model}` : null },
-        });
-        settleTurn(projectId, session, { ok: false, error: errMsg });
+  function retireIdle(session) {
+    clearTimeout(session.idleFollow);
+    session.idleFollow = setTimeout(() => { if (!session.inflight) stopFollow(session); }, 90000);
+    session.idleFollow.unref?.();
+  }
+
+  async function reconcileNative(project, session) {
+    const pending = session.inflight;
+    if (!pending || session.child || pending.reading || closed) return;
+    pending.reading = true;
+    clearTimeout(pending.check);
+    try {
+      const state = await ctx.sessionController.state({ sessionId: session.sessionId }, AbortSignal.timeout(6000));
+      if (session.inflight !== pending || closed) return;
+      if (state.running || state.pendingInput?.length || state.queue?.some(x => x.rpcId === pending.requestId)) {
+        pending.idleSince = null;
+        return;
+      }
+      const page = await ctx.sessionController.events({ address: { kind: 'session', sessionId: session.sessionId }, maxMessages: 100 }, AbortSignal.timeout(8000));
+      if (session.inflight !== pending || closed) return;
+      const outcome = requestOutcome(page.records, pending.requestId);
+      if (outcome) settleTurn(project.projectId, session, outcome);
+      else {
+        pending.idleSince ??= Date.now();
+        // Release a stale local lock without manufacturing a native terminal event.
+        if (Date.now() - pending.idleSince >= 20000) { session.inflight = undefined; retireIdle(session); }
+      }
+    } catch { /* A failed read says nothing about execution. */ }
+    finally {
+      pending.reading = false;
+      if (session.inflight === pending && !closed) {
+        pending.check = setTimeout(() => void reconcileNative(project, session), 8000);
+        pending.check.unref?.();
       }
     }
   }
 
   function ensureFollow(projectState, session) {
     if (session.followPromise) return;
+    clearTimeout(session.retryFollow);
     const controller = new AbortController();
     session.followAbort = controller;
-    const streamState = { turn: -1, attempt: -1, text: '', thought: '', streamedText: false, streamedThought: false };
+    session.followReady = Promise.withResolvers();
+    retireIdle(session);
+    const streamState = { index: 0, turn: -1, attempt: -1, text: '', thought: '', streamedText: false, streamedThought: false };
     session.followPromise = (async () => {
       try {
-        const iterable = ctx.sessionController.follow(
+        const iterable = await ctx.sessionController.follow(
           { address: session.child
             ? { kind: 'subagent', parentSessionId: session.child.parentSessionId, childSessionId: session.sessionId, mode: session.child.mode }
-            : { kind: 'session', sessionId: session.sessionId }, assistantStream: true },
+            : { kind: 'session', sessionId: session.sessionId }, activate: false, assistantStream: true },
           controller.signal,
         );
         for await (const frame of iterable) {
@@ -1054,69 +1023,29 @@ export function createDshNativeAgentService({
             summary: `事件流订阅中断：${reason}`,
             detail: { reason },
           });
-          settleTurn(projectState.projectId, session, { ok: false, error: reason });
+          // Re-establish a baseline. Transport errors are not turn errors.
         }
       } finally {
         if (session.followAbort === controller) {
+          session.followReady.resolve(false);
           session.followAbort = undefined;
           session.followPromise = undefined;
+          if (!closed && !controller.signal.aborted && session.inflight) {
+            void reconcileNative(projectState, session);
+            session.retryFollow = setTimeout(() => ensureFollow(projectState, session), 1500);
+            session.retryFollow.unref?.();
+          }
         }
       }
     })();
   }
 
   async function sessionExists(sessionId) {
-    if (!text(sessionId) || typeof ctx.sessionController.projections !== 'function') return false;
-    try {
-      const res = await ctx.sessionController.projections({ sessionId }, new AbortController().signal);
-      return res !== null && res !== undefined;
-    } catch {
-      return false;
-    }
-  }
-
-  function workspaceIdOf(value) {
-    if (!value || typeof value !== 'object') return undefined;
-    if (text(value.id)) return value.id;
-    if (text(value.workspaceId)) return value.workspaceId;
-    const nested = value.workspace;
-    if (nested && typeof nested === 'object') {
-      if (text(nested.id)) return nested.id;
-      if (text(nested.workspaceId)) return nested.workspaceId;
-    }
-    return undefined;
-  }
-
-  function pathMatchesFilm(candidate, filmPath) {
-    if (!text(candidate) || !text(filmPath)) return false;
-    const a = candidate.replace(/[\\/]+$/, '').toLowerCase();
-    const b = filmPath.replace(/[\\/]+$/, '').toLowerCase();
-    return a === b;
-  }
-
-  /**
-   * Look up an existing DSH workspace for a film folder without creating one.
-   * Film sessions run under `{ cwd: project.path, agentPreset }` so uninstalling
-   * or switching plugins never leaves orphaned folders in DSH's main Workspace list.
-   */
-  async function resolveFilmWorkspaceId(filmPath) {
-    if (!text(filmPath) || typeof ctx.get !== 'function') return undefined;
-    const registry = ctx.get('workspaceRegistry');
-    if (!registry || typeof registry.list !== 'function') return undefined;
-
-    try {
-      const listed = await registry.list();
-      const rows = Array.isArray(listed) ? listed
-        : (Array.isArray(listed?.workspaces) ? listed.workspaces : []);
-      for (const row of rows) {
-        const path = row?.path ?? row?.root ?? row?.cwd ?? row?.workspace?.path;
-        if (!pathMatchesFilm(path, filmPath)) continue;
-        const id = workspaceIdOf(row) ?? workspaceIdOf(row?.workspace);
-        if (text(id)) return id;
-      }
-    } catch { /* fall back to { cwd: filmPath } */ }
-
-    return undefined;
+    if (!text(sessionId)) throw failure('OFFICIAL_CHAT_SESSION_NOT_FOUND');
+    const res = await ctx.sessionController.projections({ sessionId }, AbortSignal.timeout(8000));
+    if (!res) throw failure('OFFICIAL_CHAT_SESSION_NOT_FOUND');
+    if (res.kind === 'migration-required') throw failure('OFFICIAL_CHAT_MIGRATION_REQUIRED');
+    return true;
   }
 
   async function adoptDefaultSelection(projectId, session, { persist = true, force = false } = {}) {
@@ -1128,9 +1057,7 @@ export function createDshNativeAgentService({
     // A conversation that already remembers a choice keeps it. Only a genuinely
     // fresh one gets the video-creation preference, and only when the target
     // model advertises that tier — never on a guess.
-    const stored = typeof store.getSelection === 'function'
-      ? store.getSelection(projectId, session.conversation) : undefined;
-    if (!text(selection.reasoningEffort) && selection.follow !== true && !stored && session.followEffort !== true) {
+    if (!text(selection.reasoningEffort) && selection.follow !== true && session.followEffort !== true) {
       try {
         const { model } = await resolveModelEntry(session, { provider: selection.provider, model: selection.model });
         const effort = preferredEffort(effortIdsOf(model));
@@ -1139,7 +1066,7 @@ export function createDshNativeAgentService({
     }
     if (session.model?.provider === selection.provider && session.model?.model === selection.model &&
         session.reasoningEffort === selection.reasoningEffort) return;
-    if (!text(session.sessionId)) {
+    if (!text(session.sessionId) || !persist) {
       applySelection(session, selection, 'default');
       return;
     }
@@ -1151,7 +1078,6 @@ export function createDshNativeAgentService({
         ...(text(selection.reasoningEffort) ? { reasoningEffort: selection.reasoningEffort } : {}),
       });
       applySelection(session, selection, 'default');
-      if (persist) persistSelection(projectId, session);
       void log?.('native-default-model', { projectId, conversation: session.conversation, provider: selection.provider, model: selection.model });
     } catch (error) {
       void log?.('native-default-model-failed', { projectId, reason: String(error?.code ?? error?.message ?? error).slice(0, 80) });
@@ -1166,13 +1092,10 @@ export function createDshNativeAgentService({
       try { await session.ready; } catch { /* fall back to store/default */ }
     }
     if (!session.sessionId) {
-      const known = (typeof store.getSession === 'function' ? store.getSession(projectId, session.conversation) : undefined)
-        ?? (session.conversation === '' ? store.get(projectId) : undefined);
+      const known = store.getSession(projectId, session.conversation);
       if (known?.sessionId && await sessionExists(known.sessionId)) {
         session.sessionId = known.sessionId;
         session.reopened = true;
-      } else if (!session.model && known?.selection) {
-        applySelection(session, known.selection, 'store');
       }
     }
     if (session.sessionId && !session.model) {
@@ -1195,11 +1118,7 @@ export function createDshNativeAgentService({
       if (!project || !text(project.path)) throw failure('OFFICIAL_AGENT_UNAVAILABLE', 'project has no folder');
       projectState.projectPath = project.path;
 
-      try { await prepareProject?.(projectId, project.path); }
-      catch (error) { void log?.('prepare-project-failed', { projectId, reason: String(error?.code ?? error).slice(0, 60) }); }
-
-      const known = (typeof store.getSession === 'function' ? store.getSession(projectId, session.conversation) : undefined)
-        ?? (session.conversation === '' ? store.get(projectId) : undefined);
+      const known = store.getSession(projectId, session.conversation);
 
       // A batch work's conversation is a DSH child session that already exists.
       // It is never created or resumed as an ordinary Session: `follow` and
@@ -1242,55 +1161,7 @@ export function createDshNativeAgentService({
         return session;
       }
 
-      // Bind the film folder itself — never its parent `Projects` directory.
-      // Using dirname() made every film under different `…/Projects` trees show
-      // up as duplicate side-bar folders all named "Projects".
-      let createParams = { cwd: project.path, agentPreset };
-      try {
-        const workspaceId = await resolveFilmWorkspaceId(project.path);
-        if (text(workspaceId)) {
-          createParams = { workspaceId, agentPreset };
-          void log?.('native-workspace', { projectId, workspaceId, path: project.path });
-        }
-      } catch (error) {
-        void log?.('native-workspace-fallback', { projectId, reason: String(error?.code ?? error?.message ?? error).slice(0, 80) });
-      }
-
-      const created = await ctx.sessionController.create(createParams);
-      if (!created || !text(created.sessionId)) throw failure('OFFICIAL_AGENT_UNAVAILABLE', 'sessionController returned no sessionId');
-      session.sessionId = created.sessionId;
-      session.reopened = false;
-      sessionProjects.set(session.sessionId, { projectId, path: project.path, conversation: session.conversation });
-      if (typeof store.setSession === 'function') store.setSession(projectId, session.conversation, { sessionId: created.sessionId, cwd: project.path });
-      else store.set(projectId, { sessionId: created.sessionId, cwd: project.path });
-
-      if (session.model) {
-        try {
-          await ctx.sessionController.selectModel({
-            sessionId: session.sessionId,
-            provider: session.model.provider,
-            model: session.model.model,
-            ...(text(session.reasoningEffort) ? { reasoningEffort: session.reasoningEffort } : {}),
-          });
-          persistSelection(projectId, session);
-        } catch (error) {
-          void log?.('native-preselected-model-failed', { projectId, reason: String(error?.code ?? error?.message ?? error).slice(0, 80) });
-        }
-      } else {
-        await adoptDefaultSelection(projectId, session);
-      }
-      ensureFollow(projectState, session);
-      void syncUsage(projectId, session);
-      void log?.('native-session', {
-        projectId,
-        conversation: session.conversation,
-        created: true,
-        agentPreset: created.agentPreset ?? agentPreset,
-        model: session.model ? `${session.model.provider}/${session.model.model}` : null,
-        effort: session.reasoningEffort ?? null,
-        modelSource: session.modelSource ?? null,
-      });
-      return session;
+      throw failure('OFFICIAL_CHAT_SESSION_NOT_FOUND');
     })();
 
     try {
@@ -1302,6 +1173,32 @@ export function createDshNativeAgentService({
   }
 
   return Object.freeze({
+    async createSession(projectId, draft) {
+      if (closed) throw failure('OFFICIAL_AGENT_CLOSED');
+      const project = await verifier(projectId);
+      if (!text(project?.path)) throw failure('OFFICIAL_AGENT_PROJECT_UNVERIFIED');
+      await prepareProject?.(projectId, project.path);
+      // A film owns its directory, not a DSH workspace with the same path.
+      const { sessionId } = await ctx.sessionController.create({ cwd: project.path, agentPreset });
+      if (!text(sessionId) || !CONVERSATION.test(sessionId)) throw failure('OFFICIAL_AGENT_UNAVAILABLE');
+      store.setSession(projectId, sessionId, { sessionId, cwd: project.path });
+      const projectState = projectStateOf(projectId);
+      projectState.projectPath = project.path;
+      const session = sessionStateOf(projectState, sessionId);
+      session.sessionId = sessionId;
+      sessionProjects.set(sessionId, { projectId, path: project.path, conversation: sessionId });
+      const source = projectState.sessions.get(draft);
+      if (source?.workMode) applyWorkMode(projectId, session, source.workMode);
+      if (source?.modelSource === 'selected') {
+        const requested = { ...source.model, ...(source.reasoningEffort ? { reasoningEffort: source.reasoningEffort } : {}) };
+        try {
+          const result = await ctx.sessionController.selectModel({ sessionId, ...requested });
+          applySelection(session, result?.selected ?? requested, 'selected');
+        } catch { session.selectionFailed = true; }
+      } else await adoptDefaultSelection(projectId, session);
+      if (source) projectState.sessions.delete(draft);
+      return sessionId;
+    },
     ensureAgentBinding,
     /** Check whether a live DSH Agent belongs to an active OpenFilm native session. */
     isProjectAgent(agent) {
@@ -1328,7 +1225,9 @@ export function createDshNativeAgentService({
       if (session.sessionId && session.sessionId !== childId && session.inflight) {
         throw failure('OFFICIAL_AGENT_BUSY', 'this conversation is running another session');
       }
-      store.setChildSession(projectId, conversation, { sessionId: childId, parentSessionId });
+      if (!store.setChildSession(projectId, conversation, { sessionId: childId, parentSessionId, cwd: value.path })) {
+        throw failure('OFFICIAL_AGENT_INPUT', 'invalid work session binding');
+      }
       session.sessionId = childId;
       session.child = { parentSessionId, mode: 'continuable' };
       if (text(value.path)) sessionProjects.set(childId, { projectId, conversation: session.conversation, path: value.path });
@@ -1345,7 +1244,10 @@ export function createDshNativeAgentService({
         });
       }
       const projectState = projectStateOf(projectId);
+      if (!text(turnId) || !text(conversation) || !store.hasExactSession(projectId, conversation)) throw failure('OFFICIAL_CHAT_SESSION_NOT_FOUND');
       const session = await ensure(projectId, conversation);
+      if (session.selectionFailed) throw failure('OFFICIAL_AGENT_MODEL_UNAVAILABLE');
+      if (session.receipts?.has(turnId)) return { accepted: session.receipts.get(turnId), turnId };
       let local = [];
       try { local = await creationReferences?.(projectId) ?? []; }
       catch { void log?.('creation-references-unavailable', { projectId }); }
@@ -1356,8 +1258,9 @@ export function createDshNativeAgentService({
       // Creation/resume notifications are opportunistic (not all scopes expose them
       // to the Host listener). Ensure registration for ordinary prompts as well.
       let live = ctx.agents?.get?.(session.sessionId);
-      if (!live && typeof ctx.sessionController.resolveAgent === 'function') {
+      if (!session.child && !live && typeof ctx.sessionController.resolveAgent === 'function') {
         const resolved = await ctx.sessionController.resolveAgent(session.sessionId);
+        if (resolved?.error) throw failure('OFFICIAL_AGENT_UNAVAILABLE', resolved.error.code);
         live = ctx.agents?.get?.(session.sessionId) ?? resolved?.agent;
       }
       registerWorkModeContext(live);
@@ -1374,7 +1277,7 @@ export function createDshNativeAgentService({
         });
       }
 
-      session.key = text(key) ? key : session.key;
+      const pageKey = text(key) ? key : session.key;
       session.lastUsed = Date.now();
       session.turnStats = { deltas: 0, seals: 0, syncs: 0, textCommits: 0 };
 
@@ -1391,17 +1294,28 @@ export function createDshNativeAgentService({
       // Only a narrowly recognized, explicit request can initialize Auto's
       // phase before the first model step; manual modes always win. A phase is
       // not export or batch authorization and does not change either gate.
-      prepareAutoWorkMode(projectId, session, promptText);
       ensureFollow(projectState, session);
-      if (typeof beforeSend === 'function') {
-        await beforeSend({ projectId, conversation: session.conversation, session }).catch(() => {});
+      const subscription = session.followAbort;
+      let timer;
+      try {
+        const ready = await Promise.race([session.followReady.promise, new Promise(resolve => { timer = setTimeout(() => resolve(false), 9000); })]);
+        if (!ready) throw failure('OFFICIAL_AGENT_SUBSCRIPTION');
+      } finally { clearTimeout(timer); }
+      await beforeSend?.({ projectId, conversation: session.conversation, session });
+      if (!session.child) {
+        const state = await ctx.sessionController.state({ sessionId: session.sessionId }, AbortSignal.timeout(6000));
+        if (state.running || state.pendingInput?.length || state.queue?.length) throw failure('OFFICIAL_AGENT_BUSY');
       }
-      const requestId = randomUUID();
-      const turnDone = new Promise((resolve, reject) => {
-        // The key and the page's turn meta ride with the turn: a page reloaded
-        // mid-turn asks for it back and must get the same key its events carry.
-        session.inflight = { turnId, cancelled: false, resolve, reject, skillContext, templateContext, key: session.key ?? null, meta: turnMeta(meta, session, projectId, turnId), startedAt: Date.now() };
-      });
+      if (closed || session.followAbort !== subscription || subscription.signal.aborted) throw failure('OFFICIAL_AGENT_SUBSCRIPTION');
+      if (session.inflight || session.receipts?.has(turnId)) throw failure('OFFICIAL_AGENT_BUSY');
+      prepareAutoWorkMode(projectId, session, promptText);
+      session.key = pageKey;
+      const requestId = rpcIdOf(turnId);
+      const pending = { turnId, requestId, cancelled: false, skillContext, templateContext, key: pageKey, meta: turnMeta(meta, session, projectId, turnId), startedAt: Date.now() };
+      session.inflight = pending;
+      session.receipts ??= new Map();
+      session.receipts.set(turnId, null);
+      if (session.receipts.size > 256) session.receipts.delete(session.receipts.keys().next().value);
 
       try {
         void log?.('native-prompt-start', { projectId, conversation: session.conversation, sessionId: session.sessionId });
@@ -1417,53 +1331,35 @@ export function createDshNativeAgentService({
             new AbortController().signal,
           );
         } else {
-          await ctx.sessionController.prompt(
+          const receipt = await ctx.sessionController.prompt(
             { requestId, sessionId: session.sessionId, mode: 'queue', content },
-            new AbortController().signal,
+            AbortSignal.timeout(15000),
           );
+          if (receipt?.accepted !== true) throw failure('OFFICIAL_AGENT_PROMPT_UNKNOWN');
         }
-        const outcome = await turnDone;
-        const stopReason = outcome?.stopReason === 'cancelled' ? 'cancelled' : 'end_turn';
-        void log?.('native-prompt-done', { projectId, conversation: session.conversation, stopReason, deltas: session.turnStats.deltas, textCommits: session.turnStats.textCommits });
-        if (await emit(projectId, { key: session.key, kind: 'done', turnId, ok: true, stopReason }) === false) {
-          throw failure('OFFICIAL_AGENT_STREAM_LOST', 'no live event stream accepted the terminal event');
-        }
-        return { ok: true, stopReason };
+        session.receipts.set(turnId, true);
+        if (session.inflight === pending) void reconcileNative(projectState, session);
+        return { accepted: true, turnId };
       } catch (error) {
-        session.inflight = undefined;
-        if (error?.code === 'OFFICIAL_AGENT_STREAM_LOST') throw error;
-        const reason = String(error?.code ?? error?.message ?? error).slice(0, 300);
-        void log?.('native-prompt-failed', { projectId, reason: reason.slice(0, 120) });
-        diag?.error?.({
-          layer: 'native-agent',
-          code: typeof error?.code === 'string' ? error.code : 'NATIVE_PROMPT_FAILED',
-          projectId,
-          conversation: session.conversation,
-          sessionId: session.sessionId,
-          location: 'src/native/dsh-native-agent-service.mjs:send',
-          summary: `发送消息失败：${reason.slice(0, 180)}`,
-          detail: {
-            reason,
-            model: session.model ? `${session.model.provider}/${session.model.model}` : null,
-            effort: session.reasoningEffort ?? null,
-            turnStats: session.turnStats,
-          },
-        });
-        // Turn/model failures (e.g. 429 rate limit, cooldown) are surfaced inside
-        // the chat transcript via `done: { ok: false, error }` — returning cleanly
-        // avoids a redundant HTTP 503 global error banner at the bottom of the screen.
-        await emit(projectId, { key: session.key, kind: 'done', turnId, ok: false, error: reason }).catch(() => {});
-        return { ok: false, error: reason };
+        if (session.inflight === pending) {
+          if (error?.code === 'OFFICIAL_AGENT_UNAVAILABLE' || (error?.isDSHRemoteError && !['gateway/internal', 'gateway/cancelled'].includes(error.code))) {
+            session.inflight = undefined;
+            session.receipts.delete(turnId);
+            throw failure('OFFICIAL_AGENT_REJECTED', error.code);
+          }
+          void reconcileNative(projectState, session);
+        }
+        return { accepted: null, turnId };
       }
     },
 
-    async cancel(projectId, conversation) {
+    async cancel(projectId, conversation, turnId) {
       const projectState = projects.get(projectId);
       const session = projectState ? sessionStateOf(projectState, conversation) : undefined;
       if (!projectState || !session || !session.sessionId || !session.inflight) throw failure('OFFICIAL_AGENT_NOT_RUNNING');
       const inflight = session.inflight;
-      inflight.cancelled = true;
-      let reached = true;
+      if (turnId !== inflight.turnId) throw failure('OFFICIAL_AGENT_NOT_RUNNING');
+      if (!session.child && !inflight.claimed) throw failure('OFFICIAL_AGENT_BUSY');
       try {
         if (session.child) {
           const subagents = ctx.get?.('subagents');
@@ -1473,32 +1369,10 @@ export function createDshNativeAgentService({
         } else {
           await ctx.sessionController.cancel({ sessionId: session.sessionId });
         }
-      } catch {
-        /* the turn may already be over: the chat still must stop waiting on it */
-        reached = false;
-      }
-      /*
-       * A session that does not report its abort keeps the chat on "正在处理" and makes the next message wait on a turn
-       * that is gone (the same turn then never settles). Give DSH a moment to say it stopped, then settle it here: the
-       * page returns to ready, and the next message is a new turn.
-       */
-      // A child session reports its stop through the subagent seam we just called;
-      // waiting on the ordinary-session grace period would keep the work spinning.
-      if (session.child && reached) {
-        settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
-        return { ok: true };
-      }
-      if (!inflight.cancelTimer) {
-        inflight.cancelTimer = setTimeout(() => {
-          if (session.inflight !== inflight) return;
-          void log?.('native-cancel-timeout', {
-            projectId,
-            conversation: session.conversation,
-            sessionId: session.sessionId,
-            reached,
-          });
-          settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
-        }, CANCEL_SETTLE_MS);
+      } catch { throw failure('OFFICIAL_AGENT_UNAVAILABLE'); }
+      if (session.inflight === inflight) {
+        inflight.cancelled = true;
+        void reconcileNative(projectState, session);
       }
       return { ok: true };
     },
@@ -1566,7 +1440,7 @@ export function createDshNativeAgentService({
         ? await ctx.sessionController.selectModel({ sessionId: session.sessionId, ...requested })
         : undefined;
       applySelection(session, applied?.selected ?? requested, 'selected');
-      persistSelection(projectId, session);
+      session.selectionFailed = false;
       if (session.key) void syncUsage(projectId, session);
       void log?.('native-select-model', {
         projectId,
@@ -1633,7 +1507,6 @@ export function createDshNativeAgentService({
       // "Default" here means "whatever the service decides", so it must survive
       // a later model switch; it is not the same state as never having chosen.
       session.followEffort = useDefault;
-      persistSelection(projectId, session);
       void log?.('native-select-thinking', {
         projectId,
         conversation: session.conversation,
@@ -1677,18 +1550,11 @@ export function createDshNativeAgentService({
       if (!project || !text(project.path)) throw failure('OFFICIAL_AGENT_UNAVAILABLE', 'project has no folder');
       projectState.projectPath = project.path;
 
-      const known = (typeof store.getSession === 'function' ? store.getSession(projectId, session.conversation) : undefined)
-        ?? (session.conversation === '' ? store.get(projectId) : undefined);
+      const known = store.getSession(projectId, session.conversation);
 
-      if (known?.sessionId && await sessionExists(known.sessionId)) {
-        try { await ensure(projectId, conversation); }
-        catch (error) {
-          if (error?.code !== 'OFFICIAL_AGENT_PROJECT_FOLDER_CHANGED') throw error;
-          // History belongs to the same id. Browsing it does not grant the old
-          // native Session access to the new folder; send still verifies its cwd.
-          if (text(key)) session.key = key;
-          return { ok: true, sessionId: known.sessionId, resumed: true, key: session.key ?? null, activeTurn: null };
-        }
+      if (known?.sessionId) {
+        await ensure(projectId, conversation);
+        ensureFollow(projectState, session);
         // A turn still running keeps its key: a reloaded page must receive the same
         // events it would have received before, and must not mint a key nobody
         // publishes under. The next send binds the page's fresh key.
@@ -1698,9 +1564,6 @@ export function createDshNativeAgentService({
         await syncUsage(projectId, session);
       } else {
         if (text(key)) session.key = key;
-        const pendingSelection = known?.selection
-          ?? (typeof store.getSelection === 'function' ? store.getSelection(projectId, session.conversation) : undefined);
-        if (!session.model && pendingSelection) applySelection(session, pendingSelection, 'store');
         if (!session.model) await adoptDefaultSelection(projectId, session, { persist: false });
         if (!session.model) {
           try {
@@ -1825,7 +1688,7 @@ export function createDshNativeAgentService({
       projectState.sessions.delete(conversation);
       stopFollow(session);
       if (session.sessionId) sessionProjects.delete(session.sessionId);
-      if (session.inflight) settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
+      clearTimeout(session.inflight?.check);
       return { ok: true };
     },
 
@@ -1836,7 +1699,7 @@ export function createDshNativeAgentService({
       for (const session of projectState.sessions.values()) {
         stopFollow(session);
         if (session.sessionId) sessionProjects.delete(session.sessionId);
-        if (session.inflight) settleTurn(projectId, session, { ok: true, stopReason: 'cancelled' });
+        clearTimeout(session.inflight?.check);
       }
       return { ok: true };
     },
@@ -1928,6 +1791,7 @@ export function createDshNativeAgentService({
       for (const projectState of projects.values()) {
         for (const session of projectState.sessions.values()) {
           const follow = session.followPromise;
+          clearTimeout(session.inflight?.check);
           stopFollow(session);
           if (follow) pending.push(follow.catch(() => {}));
         }

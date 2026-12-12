@@ -18,7 +18,6 @@
 import { getStudioPresentation, setStudioPresentation, subscribeStudioPresentation } from '../studio/focus-layout.mjs';
 import { RELEASE_MINUTES, getStudioBackground, setStudioBackground, subscribeStudioBackground } from '../studio/background-policy.mjs';
 
-import { areaBus } from '../host/area-bus.mjs';
 import { createCapabilityControls } from './capability-controls.mjs';
 import { createAgentExtensionControls } from './agent-extension-controls.mjs';
 import { createCreationLibraryControls } from './creation-library-controls.mjs';
@@ -99,6 +98,18 @@ export function createNo996SettingsSection(React, BrandMark) {
     // Keep `data` as the first useState call: the node test harness feeds the
     // environment fixture through the first state slot.
     const [data, setData] = React.useState(null);
+    const [recovery, setRecovery] = React.useState({});
+    const recover = async token => {
+      setRecovery({ busy: true });
+      try {
+        const response = await fetch('/api/no996-openfilm/editing-recovery', {
+          method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(token ? { action: 'restore', confirmed: true, token } : { action: 'preview' }),
+        });
+        if (!response.ok) throw new Error(response.status === 409 ? '预览已过期或绑定变化，请重新扫描。' : '请先打开剪辑工作台，确认项目库和 DSH 已就绪后重新扫描。');
+        setRecovery(await response.json());
+      } catch (error) { setRecovery({ error: error.message }); }
+    };
     const [tab, setTab] = React.useState('overview');
     const [focusExtensions, setFocusExtensions] = React.useState(false);
     const extensionsAnchor = React.useRef(null);
@@ -522,11 +533,16 @@ export function createNo996SettingsSection(React, BrandMark) {
           )) : h('p', { [S]: 'notice' }, '暂无剪辑工具。')),
         ),
         h(Card, { title: '诊断与维护' },
-          h(Row, { label: '项目导航', detail: 'DSH 左侧剪辑区不可用时，可恢复创作台内建的项目导航。' },
-            h('div', { [S]: 'toolbar' },
-              h(Btn, { onClick: () => areaBus.setStudioSidebar(true) }, '恢复 Studio 导航'),
-              h(Btn, { onClick: () => areaBus.setStudioSidebar(false) }, '使用 DSH 左侧导航'),
-            )),
+          h(Row, { label: '恢复旧版剪辑会话', detail: '仅恢复目录一致且归属唯一的原生会话绑定。不会复制聊天、取消归档或修改项目。' },
+            h(Btn, { onClick: () => void recover(), disabled: recovery.busy }, recovery.busy ? '处理中…' : '扫描旧绑定')),
+          recovery.error && h(Notice, { tone: 'error' }, recovery.error),
+          recovery.restored != null && h('p', { role: 'status' }, `已恢复 ${recovery.restored} 条绑定。已归档会话仍在归档列表。`),
+          recovery.groups && h('div', null,
+            h('p', null, recovery.missingFile ? '未找到旧版原生会话索引。' : `可恢复 ${recovery.count} 条。冲突、缺失、子会话及状态未知的记录将跳过。`),
+            h('div', { style: { maxHeight: 230, overflowY: 'auto' } }, recovery.groups.map((g, i) => h('p', { key: i },
+              `${g.name} · 可恢复 ${g.ready}（含归档 ${g.archived}） · 已绑定 ${g.bound} · 缺失 ${g.missing} · 冲突 ${g.conflict} · 不可用 ${g.unavailable}`))),
+            recovery.count > 0 && h(Btn, { onClick: () => void recover(recovery.token) }, `确认恢复 ${recovery.count} 条绑定`),
+            h(Btn, { onClick: () => setRecovery({}) }, '关闭预览')),
           h(Row, { label: '环境信息', detail: `Web 服务：${data?.web?.available ? '可用' : '不可用'} · 剪辑预设：${preset ? (preset.ok ? '已加载' : '异常') : '未知'}` },
             h(Btn, { icon: 'refresh', onClick: () => void load(), disabled: loading }, loading ? '读取中…' : '重新读取')),
           error ? h(Notice, { tone: 'error' }, `环境读取失败：${error}`) : null,

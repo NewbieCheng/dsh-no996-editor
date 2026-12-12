@@ -84,7 +84,8 @@ import { createModeTool } from '../tools/mode-tool.mjs';
 import { createTranscribeService } from '../asr/transcribe-service.mjs';
 import { refineTranscript } from '../asr/asr-refine.mjs';
 import { resolveOfficialShell } from '../official/official-shell.mjs';
-import { openOfficialChatStore } from '../official/official-chat-store.mjs';
+import { createBindingRecovery } from '../native/session/recovery.mjs';
+import { createSessionGateway } from '../native/session/gateway.mjs';
 import { createOfficialChatRpc } from '../official/official-chat-rpc.mjs';
 import { createOfficialEventHub } from '../official/official-event-hub.mjs';
 import { createOfficialApprovals } from '../official/official-approvals.mjs';
@@ -138,7 +139,6 @@ import { createPerfMetrics } from '../host/perf-metrics.mjs';
 import { openBatchStore } from '../batch/batch-store.mjs';
 import { createBatchService } from '../batch/service.mjs';
 import { createStudioBatchPort } from '../batch/studio-port.mjs';
-import { ensureWorkConversation, createChatProjectState } from '../official/work-conversation.mjs';
 import { createEditingArchiveBatch } from '../project/editing-archive-batch.mjs';
 import { createSystemRoutes } from './studio-controller/routes/system.mjs';
 import { createTurnLog } from './studio-controller/turns.mjs';
@@ -180,7 +180,7 @@ export function createStudioController(ctx, createProxy, {
     log,
     enabled: () => process.env.NO996_STUDIO_CLI_GUARD !== 'off',
   });
-  const diagLog = createDiagnosticLog();
+  const diagLog = createDiagnosticLog({ pluginVersion: HOST_VERSION });
   // What the bridge actually published to the panel, and what the page reported
   // receiving. Read through /diagnose; never exposed as user content.
   const bridgeTrace = createBridgeTrace();
@@ -242,7 +242,6 @@ export function createStudioController(ctx, createProxy, {
   const loginRemember = createLoginRememberStore();
   let permissionsPromise;
   let httpClient;
-  let officialStorePromise;
   let lastProxy;
   let debugBridge;
   // The installer's resolved path wins over PATH so a downloaded or packaged
@@ -432,14 +431,7 @@ export function createStudioController(ctx, createProxy, {
               parentSessionId: input.parentSessionId,
               path: partProjects.get(input.projectId),
             });
-            // The left panel lists conversations from the project's own chat
-            // store; this is what makes the work's chat appear (and be selected).
-            const chat = await officialStore();
-            await ensureWorkConversation(chat, {
-              projectId: input.projectId,
-              conversation: input.conversation,
-              title: input.title,
-            });
+            notifyChat(input.projectId, 'child');
           },
           // The batch service records the actual DSH activation result, not an
           // inference from the panel's unrelated in-flight turn list.
@@ -503,19 +495,7 @@ export function createStudioController(ctx, createProxy, {
     });
     return { ...created, prefs, onboarding: onboardingCopy(templateId, presets) };
   };
-  const officialStore = () => {
-    if (disposed) throw new Error('Studio disposed');
-    if (!officialStorePromise) {
-      officialStorePromise = openOfficialChatStore(ctx, {
-        z,
-        // Part projects opened by this Host are real chat targets even though the
-        // project library never lists them; everything else is verified as before.
-        requireVerifiedProject: verifyChatTarget,
-      });
-      officialStorePromise.catch(() => { officialStorePromise = undefined; });
-    }
-    return officialStorePromise;
-  };
+  const officialStore = () => gateway;
   // Declared here, assigned once the ACP service is built below, so the host RPC
   // handlers can tell the two paths apart without reading a const before its
   // initialization (the bone this repo has broken twice).
@@ -532,11 +512,10 @@ export function createStudioController(ctx, createProxy, {
     }
     if (channel === 'agent:prompt') {
       if (!agentService) throw new Error('Agent bridge unavailable');
-      // The conversation is what the page's chat is: without it the Host would send
-      // every project's turns into one DSH Session (the "new chat continues the old
-      // one" bug). '' is the project's default conversation.
-      const conversation = typeof payload?.conversation === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(payload.conversation) ? payload.conversation : '';
-      return agentService.send(payload?.projectId, { conversation, key: payload?.key, turnId: payload?.turnId, text: payload?.text, images: payload?.images, skillIds: payload?.skillIds, meta: payload?.meta });
+      const { projectId, conversation, key, turnId, text, images, skillIds, meta } = payload ?? {};
+      if (typeof turnId !== 'string' || !/^[\w:-]{1,120}$/.test(turnId) || !key) throw Object.assign(new Error('Invalid turn'), { code: 'OFFICIAL_AGENT_INPUT' });
+      await gateway.resolve(projectId, conversation, true);
+      return agentService.send(projectId, { conversation, key, turnId, text, images, skillIds, meta });
     }
     if (channel === 'agent:running') {
       // Read-only: what this project still runs, so a reloaded page adopts its turn
@@ -594,9 +573,6 @@ export function createStudioController(ctx, createProxy, {
         return { ok: false, preset: null, applied: false, error: String(error?.code ?? 'PERMISSION_STORE_UNAVAILABLE'), message: safeDetail(error) };
       }
       try {
-        // The child cannot change its sandbox while running, so stop it: the next
-        // turn spawns under the preset just chosen, read back from the decision.
-        await nativeAgentService?.reset?.(projectId);
         await store.decide(projectId, preset);
         return { ok: true, preset, applied: false };
       } catch (error) {
@@ -606,7 +582,9 @@ export function createStudioController(ctx, createProxy, {
     if (channel === 'agent:cancel') {
       if (!agentService) throw new Error('Agent bridge unavailable');
       const conversation = typeof payload?.conversation === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(payload.conversation) ? payload.conversation : '';
-      return agentService.cancel(payload?.projectId, conversation);
+      await gateway.resolve(payload.projectId, conversation, true);
+      if (!payload.turnId) throw new Error('Exact turn required');
+      return agentService.cancel(payload.projectId, conversation, payload.turnId);
     }
     if (channel === 'agent:trace') {
       // The page's own count of what it received. Counters only: no text, no
@@ -1180,25 +1158,13 @@ export function createStudioController(ctx, createProxy, {
     if (channel === 'diag:list' || channel === 'diag:export' || channel === 'diag:clear' || channel === 'diag:prefs') {
       return diagLogs.handleRpc(channel, payload);
     }
-    // chat:load/save and the archive channels share the same Host-side state:
-    // an archived project withholds history and refuses writes, and both
-    // surfaces (DSH sidebar, this panel) mutate the same durable set.
+    // Every conversation action is authorized against the native ownership registry.
     return createOfficialChatRpc(await officialStore(), agentService, {
-      state: createChatProjectState({ isPartProject: id => partProjects.has(id), archiveState, available: archive.available }),
-      hasExactSession: (projectId, conversation) => nativeSessions.hasExactSession(projectId, conversation),
-      archive: async projectId => { const current = await archiveState(projectId); await archive.archive(current.sessionId, { stopActivity: true }); },
-      unarchive: async projectId => { const current = await archiveState(projectId); await archive.unarchive(current.sessionId); },
       // The trace tab's reading: what this turn called and what came back.
       turnLog: turnLogOf,
       // Openers for an empty conversation: only public project facts (clips,
       // storyboard) decide, and only the ids cross the wire.
       starters: createProjectStarters(verifyOfficialProject),
-      /* 归档/恢复之后广播一次：两侧（剪辑台列表、工作区侧栏）各自重取，
-         仍然只有一份状态；通知失败不影响这次操作。 */
-      changed: (projectId, reason) => {
-        void log.info('chat-list-changed', { projectId: String(projectId).slice(0, 10), reason });
-        try { eventHub.publish(projectId, { key: 'dsh-native', kind: 'conversation_archived', reason }, { replay: false }); } catch { /* 通知而已 */ }
-      },
       /* 官方聊天门面短暂不可用时，模式切换仍写进同一份会话模式存储。 */
       workMode: {
         get: (projectId, conversation) => nativeAgentService?.getWorkMode?.(projectId, conversation),
@@ -1231,7 +1197,13 @@ export function createStudioController(ctx, createProxy, {
     return permissionsPromise;
   };
   const dshFilmDir = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'no996-openfilm');
-  const nativeSessions = createDshSessionStore({ file: join(dshFilmDir, 'native-sessions.json') });
+  const nativeSessions = createDshSessionStore({ file: join(dshFilmDir, 'session-ownership-v3.json') });
+  const notifyChat = (projectId, reason) => {
+    try { eventHub.publish(projectId, { key: 'dsh-native', kind: 'conversation_archived', reason }, { replay: false }); }
+    catch { /* The session is already committed. */ }
+  };
+  const gateway = createSessionGateway({ controller: ctx.sessionController, bindings: nativeSessions, archive,
+    verify: verifyChatTarget, create: (id, draft) => nativeAgentService.createSession(id, draft), changed: notifyChat });
   // Pin and display name of a project in the editing area; cosmetic and local to
   // this list (never the project's real name or the DSH Session title).
   const editingPrefs = createEditingPrefs({ file: join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'no996-openfilm', 'editing-prefs.json') });
@@ -1269,21 +1241,16 @@ export function createStudioController(ctx, createProxy, {
     log,
   });
   /** Read a small JSON request body; returns {} on anything malformed. */
-  // Archive state of a project's bound conversation. Always resolved in the
-  // Host: the page supplies a project ID and never a Session ID. This never
-  // creates a Session — reading chat history must not have that side effect.
-  const archiveState = async projectId => {
-    await verifyOfficialProject(projectId);
-    const acp = nativeSessions.get(projectId);
-    if (!acp || typeof acp.sessionId !== 'string') return { sessionId: null, archived: false, available: archive.available };
-    return { sessionId: acp.sessionId, archived: archive.isArchived(acp.sessionId) === true, available: archive.available };
+  const archiveState = async (projectId, conversation) => {
+    if (conversation) return gateway.resolve(projectId, conversation);
+    await verifyChatTarget(projectId);
+    return { sessionId: null, archived: false, available: archive.available };
   };
   const beforeProjectDelete = async projectId => {
     try { await nativeAgentService?.reset?.(projectId); } catch { /* the delete still has to run */ }
-    try {
-      const current = await archiveState(projectId);
-      if (current.sessionId && !current.archived) await archive.archive(current.sessionId, { stopActivity: true });
-    } catch { /* the delete still has to run */ }
+    for (const row of nativeSessions.all().filter(row => row.projectId === projectId)) {
+      if (!archive.isArchived(row.sessionId)) await archive.archive(row.sessionId, { stopActivity: true });
+    }
   };
   const chatTrace = createChatTrace();
   if (chatTrace.enabled) void log.info('chat-trace', { enabled: true, dir: tmpdir() + '\\no996-editor\\trace' });
@@ -1291,6 +1258,9 @@ export function createStudioController(ctx, createProxy, {
   isProjectAgentRef = isProjectAgent;
   // One project-scoped event fan-out feeds the official chat's stream.
   const eventHub = createOfficialEventHub();
+  archive.subscribe(() => {
+    for (const id of new Set(nativeSessions.all().map(row => row.projectId))) notifyChat(id, 'workspace');
+  });
   const runtimePreview = createRuntimePreview({ root: join(pluginHome, 'runtime-preview'), verifyProject: verifyOfficialProject,
     canWrite: async id => {
       if ((await archiveState(id)).archived) throw Object.assign(new Error('RUNTIME_ARCHIVED'), { code: 'RUNTIME_ARCHIVED' });
@@ -1348,6 +1318,7 @@ export function createStudioController(ctx, createProxy, {
     },
     canRestoreAgent: agent => archive.state(agent?.id) === 'live',
     store: nativeSessions,
+    beforeSend: ({ projectId, conversation }) => gateway.resolve(projectId, conversation, true),
     emit: async (projectId, event) => deliverToPanel(projectId, event),
     prepareProject: prepareProjectInstructions,
     approvals,
@@ -1830,26 +1801,8 @@ export function createStudioController(ctx, createProxy, {
   unregisterArchiveBridge = trackRoute(registerArchiveBridge(ctx, {
     webOrigin,
     state: archiveState,
-    archive: async projectId => {
-      const current = await archiveState(projectId);
-      if (!current.sessionId) return current; // nothing bound yet, nothing to hide
-      await archive.archive(current.sessionId, { stopActivity: true });
-      return { sessionId: current.sessionId, archived: true, available: archive.available };
-    },
-    unarchive: async projectId => {
-      const current = await archiveState(projectId);
-      if (!current.sessionId) return current;
-      await archive.unarchive(current.sessionId);
-      return { sessionId: current.sessionId, archived: false, available: archive.available };
-    },
-    // Under ACP there is no Host-side binding to repair: forgetting the recorded
-    // Session makes the next turn open a fresh one in the (possibly moved) folder.
-    rebind: async projectId => {
-      await verifyOfficialProject(projectId);
-      nativeSessions.remove(projectId);
-      await nativeAgentService?.reset?.(projectId);
-      return { sessionId: null, archived: false, available: archive.available };
-    },
+    archive: async () => { throw new Error('Exact session required'); },
+    unarchive: async () => { throw new Error('Exact session required'); },
     isDisposed: () => disposed,
   }));
   // Who the film agent is told to be, and which instruction files it reads. The
@@ -1960,13 +1913,20 @@ export function createStudioController(ctx, createProxy, {
       return { projectId: target.projectId, conversationId: target.conversationId, archived, editor: 'cut' };
     },
     archive,
+    recoverBindings: createBindingRecovery({
+      file: join(dshFilmDir, 'native-sessions.json'), bindings: nativeSessions, gateway, archive, changed: notifyChat,
+      projects: async () => (await lastProxy).listProjects(),
+    }),
     archiveBatch: createEditingArchiveBatch({
-      file: join(dshFilmDir, 'editing-archive-receipt.json'), bindings: nativeSessions, archive,
-      verify: verifyOfficialProject,
-      isBusy: row => {
-        if (nativeAgentService?.turnState(row.projectId, { conversation: row.conversation ?? '' }).active) return true;
-        const agent = ctx.agents?.get?.(row.sessionId);
-        return Boolean(agent && (!ctx.agents?.turnBoundaryOf || ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq != null));
+      file: join(dshFilmDir, 'editing-archive-v3.json'), bindings: nativeSessions, archive,
+      verify: async (projectId, row) => {
+        const target = await gateway.resolve(projectId, row.conversation);
+        return target.child ? null : verifyOfficialProject(projectId);
+      },
+      isBusy: async row => {
+        if (nativeAgentService?.turnState(row.projectId, { conversation: row.conversation }).active) return true;
+        const state = await ctx.sessionController.state({ sessionId: row.sessionId }, AbortSignal.timeout(6000));
+        return Boolean(state.running || state.queue?.length || state.pendingInput?.length);
       },
     }),
     editingPrefs,
@@ -1978,10 +1938,6 @@ export function createStudioController(ctx, createProxy, {
     deleteEditingProject,
     resolveDeleteTarget,
     log,
-    getAcpAgentService: () => nativeAgentService,
-    onConversationsDeleted: ({ projectId, sessionId, revision, removedIds }) => {
-      eventHub.publish(projectId, { key: 'dsh-native', kind: 'conversation_deleted', sessionId, revision, removedIds });
-    },
   });
   diagLogs = createDiagLogsController({
     ctx,
@@ -2133,9 +2089,7 @@ export function createStudioController(ctx, createProxy, {
     try { await perm?.close?.(); } catch { /* already closed */ }
     try { await (await brandMemory?.catch(() => undefined))?.close(); } catch { /* already closed */ }
     try { await (await batchServicePromise?.catch?.(() => undefined))?.close?.(); } catch { /* already closed */ }
-    const chat = await officialStorePromise?.catch(() => undefined);
-    try { await chat?.close(); }
-    finally { await studioCliGuard.stop(); await runtime.close(); }
+    await studioCliGuard.stop(); await runtime.close();
     log.info('host-stop', { uptimeMs: closingAt - openedAt, events: log.count });
     await Promise.all([log.flush().catch(() => {}), diagLog.flush().catch(() => {})]);
   };

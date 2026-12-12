@@ -31,7 +31,7 @@ export function createEditingArchiveBatch({ file, bindings, archive, verify, isB
       if (!row.sessionId || seen.has(row.sessionId) || (action === 'restore' && !receipts.has(row.sessionId))) continue;
       seen.add(row.sessionId);
       try {
-        const project = await verify(row.projectId);
+        const project = await verify(row.projectId, row);
         if (!project) continue;
         if (row.cwd) {
           const key = path => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
@@ -44,7 +44,8 @@ export function createEditingArchiveBatch({ file, bindings, archive, verify, isB
     for (const row of candidates) {
       const id = row.sessionId;
       const expected = action === 'restore' ? 'archived' : 'live';
-      if (archive.state(id) !== expected || (action !== 'restore' && await isBusy(row))) { skipped++; continue; }
+      try { if (archive.state(id) !== expected || (action !== 'restore' && await isBusy(row))) { skipped++; continue; } }
+      catch { failed++; continue; }
       eligible++;
       if (action === 'preview') continue;
       try {

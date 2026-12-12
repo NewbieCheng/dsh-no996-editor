@@ -1,27 +1,91 @@
 diff --git a/packages/openfilm/studio/ui/src/components/WhatsNew.tsx b/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
-index e52e7af..c2e3c59 100644
+index e52e7af..408dfe9 100644
 --- a/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
 +++ b/packages/openfilm/studio/ui/src/components/WhatsNew.tsx
-@@ -41,6 +41,14 @@ export function WhatsNew() {
-     return () => { live = false; };
-   }, []);
+@@ -1,19 +1,11 @@
+-/**
+- * "What's new" after an update (lib/whats-new.ts): once Studio runs a newer version than the one whose notes were last
+- * shown, this version's notes, in the language shown, grouped as new, improved and fixed. Only this version's, however
+- * many came between: earlier releases are in the changelog on GitHub, a click away. Closing it marks this version
+- * seen. A new install shows nothing (it only remembers the version). Settings › About shows them again, and Developer
+- * previews them before they ship (WHATS_NEW_EVENT).
+- */
++// Announce the plugin version, not the independently versioned media kernel.
+ import React from 'react';
+ import { createPortal } from 'react-dom';
+ import { ArrowUpRight, Sparkles, Wrench, Zap, X } from 'lucide-react';
+-import { api } from '@/api';
+ import { useLanguage, useT } from '@/i18n';
+-import { RELEASE, WHATS_NEW_EVENT, compareVersions, releaseNotes, type NoteKind, type ReleaseNotes } from '@/lib/whats-new';
++import { RELEASE, WHATS_NEW_EVENT, type NoteKind, type ReleaseNotes } from '@/lib/whats-new';
  
+-/* every version's notes: the changelog, as releases are no longer GitHub's */
+-const CHANGELOG = 'https://github.com/openfilm/openfilm/blob/main/packages/openfilm/CHANGELOG.md';
++const CHANGELOG = 'https://github.com/NewbieCheng/dsh-no996-editor/blob/main/CHANGELOG.md';
+ const KINDS: readonly NoteKind[] = ['new', 'improved', 'fixed'];
+ const KIND_ICON: Record<NoteKind, React.ReactNode> = {
+   new: <Sparkles size={14} aria-hidden />,
+@@ -24,21 +16,12 @@ const KIND_ICON: Record<NoteKind, React.ReactNode> = {
+ export function WhatsNew() {
+   const t = useT();
+   const [shown, setShown] = React.useState<ReleaseNotes | null>(null);
+-  /** the version to mark seen when closed (after an update), null when opened on asking */
+-  const [marking, setMarking] = React.useState<string | null>(null);
+-
+-  /* after an update: this version's notes; a new install only remembers its version */
 +  /* 本插件的更新公告：按版本记一次，看过就不再弹；只看本地，不依赖内核版本 */
-+  React.useEffect(() => {
+   React.useEffect(() => {
+-    let live = true;
+-    void Promise.all([api.version(), api.prefs()]).then(([v, prefs]) => {
+-      if (!live) return;
+-      const current = v.version;
+-      if (!prefs.seenVersion) { void api.setPrefs({ seenVersion: current }).catch(() => {}); return; }
+-      if (compareVersions(prefs.seenVersion, current) >= 0) return;
+-      const notes = releaseNotes(current);
+-      if (notes) { setShown(notes); setMarking(current); } else void api.setPrefs({ seenVersion: current }).catch(() => {});
+-    }).catch(() => {});
+-    return () => { live = false; };
 +    let seen: string | null = null;
 +    try { seen = localStorage.getItem('no996.whats-new.seen'); } catch { /* private mode */ }
 +    if (seen === RELEASE.version) return;
 +    setShown(RELEASE);
-+  }, []);
-+
+   }, []);
+ 
    /* asked for (Settings › About, Developer): this release's notes */
-   React.useEffect(() => {
-     const onAsk = () => setShown(RELEASE);
-@@ -49,6 +57,7 @@ export function WhatsNew() {
+@@ -49,10 +32,9 @@ export function WhatsNew() {
    }, []);
  
    const close = React.useCallback(() => {
+-    if (marking) void api.setPrefs({ seenVersion: marking }).catch(() => {});
+-    setMarking(null);
 +    try { localStorage.setItem('no996.whats-new.seen', RELEASE.version); } catch { /* private mode */ }
-     if (marking) void api.setPrefs({ seenVersion: marking }).catch(() => {});
-     setMarking(null);
      setShown(null);
+-  }, [marking]);
++  }, []);
+ 
+   React.useEffect(() => {
+     if (!shown) return undefined;
+@@ -78,7 +60,7 @@ export function WhatsNew() {
+           <div className="min-w-0 flex-1">
+             <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-[var(--text-faint)]">{t('whatsNew.eyebrow')}</p>
+             <h2 id="whats-new-title" className="mt-1 text-[20px] font-semibold text-[var(--text)]">
+-              {t('whatsNew.title').replace('{version}', shown.version)}
++              不加班剪辑 {shown.version} 更新内容
+             </h2>
+           </div>
+           <button type="button" onClick={close} aria-label={t('whatsNew.close')}
+@@ -92,7 +74,7 @@ export function WhatsNew() {
+         <div className="flex items-center gap-3 border-t border-[var(--border)] px-6 py-4">
+           <a href={CHANGELOG} target="_blank" rel="noreferrer"
+             className="inline-flex items-center gap-1 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
+-            {t('whatsNew.changelog')}<ArrowUpRight size={14} aria-hidden />
++            查看项目更新记录<ArrowUpRight size={14} aria-hidden />
+           </a>
+           <button type="button" onClick={close} autoFocus
+             className="ml-auto inline-flex h-9 items-center justify-center rounded-[8px] bg-[var(--primary)] px-5 text-[14px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
+@@ -139,4 +121,4 @@ function Release({ release }: { release: ReleaseNotes }) {
+ }
+ 
+ /** Whether this release has notes to show again (Settings › About). */
+-export const hasNotes = (version: string | undefined) => Boolean(version && releaseNotes(version));
++export const hasNotes = (_version: string | undefined) => RELEASE.notes.en.length > 0;

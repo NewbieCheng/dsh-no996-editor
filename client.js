@@ -612,34 +612,14 @@
   }
 
   // src/studio/sidebar-handoff.mjs
-  function createSidebarHandoff(send, { graceMs = 900, later = setTimeout, cancel = clearTimeout } = {}) {
-    let timer;
-    let missing = false;
-    let external = false;
+  function createSidebarHandoff(send) {
+    let disposed = false;
     return {
-      update({ embedded, mounted, useStudioSidebar }) {
-        if (!embedded || useStudioSidebar || mounted) {
-          cancel(timer);
-          timer = void 0;
-          missing = false;
-          external = embedded && !useStudioSidebar;
-          send(external);
-          return;
-        }
-        if (!missing) {
-          missing = true;
-          external = true;
-          timer = later(() => {
-            timer = void 0;
-            external = false;
-            send(false);
-          }, graceMs);
-        }
-        send(external);
+      update({ embedded }) {
+        if (!disposed) send(embedded === true);
       },
       dispose() {
-        cancel(timer);
-        timer = void 0;
+        disposed = true;
       }
     };
   }
@@ -2729,6 +2709,22 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const presentation = React.useSyncExternalStore(subscribeStudioPresentation, getStudioPresentation);
       const background = React.useSyncExternalStore(subscribeStudioBackground, getStudioBackground);
       const [data, setData] = React.useState(null);
+      const [recovery, setRecovery] = React.useState({});
+      const recover = async (token) => {
+        setRecovery({ busy: true });
+        try {
+          const response = await fetch("/api/no996-openfilm/editing-recovery", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(token ? { action: "restore", confirmed: true, token } : { action: "preview" })
+          });
+          if (!response.ok) throw new Error(response.status === 409 ? "\u9884\u89C8\u5DF2\u8FC7\u671F\u6216\u7ED1\u5B9A\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u626B\u63CF\u3002" : "\u8BF7\u5148\u6253\u5F00\u526A\u8F91\u5DE5\u4F5C\u53F0\uFF0C\u786E\u8BA4\u9879\u76EE\u5E93\u548C DSH \u5DF2\u5C31\u7EEA\u540E\u91CD\u65B0\u626B\u63CF\u3002");
+          setRecovery(await response.json());
+        } catch (error2) {
+          setRecovery({ error: error2.message });
+        }
+      };
       const [tab, setTab] = React.useState("overview");
       const [focusExtensions, setFocusExtensions] = React.useState(false);
       const extensionsAnchor = React.useRef(null);
@@ -3241,13 +3237,22 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             { title: "\u8BCA\u65AD\u4E0E\u7EF4\u62A4" },
             h(
               Row,
-              { label: "\u9879\u76EE\u5BFC\u822A", detail: "DSH \u5DE6\u4FA7\u526A\u8F91\u533A\u4E0D\u53EF\u7528\u65F6\uFF0C\u53EF\u6062\u590D\u521B\u4F5C\u53F0\u5185\u5EFA\u7684\u9879\u76EE\u5BFC\u822A\u3002" },
-              h(
-                "div",
-                { [S2]: "toolbar" },
-                h(Btn, { onClick: () => areaBus.setStudioSidebar(true) }, "\u6062\u590D Studio \u5BFC\u822A"),
-                h(Btn, { onClick: () => areaBus.setStudioSidebar(false) }, "\u4F7F\u7528 DSH \u5DE6\u4FA7\u5BFC\u822A")
-              )
+              { label: "\u6062\u590D\u65E7\u7248\u526A\u8F91\u4F1A\u8BDD", detail: "\u4EC5\u6062\u590D\u76EE\u5F55\u4E00\u81F4\u4E14\u5F52\u5C5E\u552F\u4E00\u7684\u539F\u751F\u4F1A\u8BDD\u7ED1\u5B9A\u3002\u4E0D\u4F1A\u590D\u5236\u804A\u5929\u3001\u53D6\u6D88\u5F52\u6863\u6216\u4FEE\u6539\u9879\u76EE\u3002" },
+              h(Btn, { onClick: () => void recover(), disabled: recovery.busy }, recovery.busy ? "\u5904\u7406\u4E2D\u2026" : "\u626B\u63CF\u65E7\u7ED1\u5B9A")
+            ),
+            recovery.error && h(Notice, { tone: "error" }, recovery.error),
+            recovery.restored != null && h("p", { role: "status" }, `\u5DF2\u6062\u590D ${recovery.restored} \u6761\u7ED1\u5B9A\u3002\u5DF2\u5F52\u6863\u4F1A\u8BDD\u4ECD\u5728\u5F52\u6863\u5217\u8868\u3002`),
+            recovery.groups && h(
+              "div",
+              null,
+              h("p", null, recovery.missingFile ? "\u672A\u627E\u5230\u65E7\u7248\u539F\u751F\u4F1A\u8BDD\u7D22\u5F15\u3002" : `\u53EF\u6062\u590D ${recovery.count} \u6761\u3002\u51B2\u7A81\u3001\u7F3A\u5931\u3001\u5B50\u4F1A\u8BDD\u53CA\u72B6\u6001\u672A\u77E5\u7684\u8BB0\u5F55\u5C06\u8DF3\u8FC7\u3002`),
+              h("div", { style: { maxHeight: 230, overflowY: "auto" } }, recovery.groups.map((g, i) => h(
+                "p",
+                { key: i },
+                `${g.name} \xB7 \u53EF\u6062\u590D ${g.ready}\uFF08\u542B\u5F52\u6863 ${g.archived}\uFF09 \xB7 \u5DF2\u7ED1\u5B9A ${g.bound} \xB7 \u7F3A\u5931 ${g.missing} \xB7 \u51B2\u7A81 ${g.conflict} \xB7 \u4E0D\u53EF\u7528 ${g.unavailable}`
+              ))),
+              recovery.count > 0 && h(Btn, { onClick: () => void recover(recovery.token) }, `\u786E\u8BA4\u6062\u590D ${recovery.count} \u6761\u7ED1\u5B9A`),
+              h(Btn, { onClick: () => setRecovery({}) }, "\u5173\u95ED\u9884\u89C8")
             ),
             h(
               Row,
@@ -3503,14 +3508,14 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   function readView(doc) {
     try {
       const value = JSON.parse(doc.defaultView?.localStorage?.getItem(VIEW_KEY2) ?? "null");
-      if (!value || typeof value !== "object") return { sort: "recent", archived: true, path: true };
+      if (!value || typeof value !== "object") return { sort: "recent", archived: false, path: true };
       return {
         sort: value.sort === "name" ? "name" : "recent",
-        archived: value.archived !== false,
+        archived: value.archived === true,
         path: value.path !== false
       };
     } catch {
-      return { sort: "recent", archived: true, path: true };
+      return { sort: "recent", archived: false, path: true };
     }
   }
   function installWorkspaceSwitch({ document: doc, fetchSessions, openStudio } = {}) {
@@ -3898,6 +3903,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           const title = doc.createElement("span");
           if (session.pinned) title.append(pinBadge());
           if (session.archived) title.append("\u5DF2\u5F52\u6863 \xB7 ");
+          else if (session.unavailable) title.append("\u5F85\u786E\u8BA4 \xB7 ");
+          else if (session.running) title.append("\u8FD0\u884C\u4E2D \xB7 ");
           appendHighlight(title, sessionDisplayTitle(session), query);
           title.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
           const time = doc.createElement("span");
@@ -3913,6 +3920,14 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           open.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
+            if (session.archived) {
+              toast("\u5BF9\u8BDD\u5DF2\u5F52\u6863\uFF0C\u8BF7\u4ECE\u53F3\u4FA7\u83DC\u5355\u6062\u590D\u3002");
+              return;
+            }
+            if (session.unavailable) {
+              toast("\u4F1A\u8BDD\u72B6\u6001\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0\u6216\u5728 DSH \u4E2D\u67E5\u770B\u3002");
+              return;
+            }
             openProject(project, session.sessionId);
           });
           const childMore = rowAction(child, "\u5BF9\u8BDD\u64CD\u4F5C", (anchor) => openRowMenu(anchor, project, session));
@@ -3947,12 +3962,16 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         const data = await fetchSessions?.();
         if (!Array.isArray(data?.projects)) throw new Error("Invalid edit sidebar payload");
         if (container !== list || !mounted || disposed) return;
-        sidebarDataReady = true;
+        if (data.waitingForStudio && !data.projects.length) {
+          if (!sidebarDataReady) container.textContent = "\u7B49\u5F85\u526A\u8F91\u5DE5\u4F5C\u53F0\u5C31\u7EEA\uFF0C\u6253\u5F00\u5DE5\u4F5C\u53F0\u540E\u5C06\u81EA\u52A8\u5237\u65B0\u3002";
+          return;
+        }
         const projects2 = data.projects;
-        const key2 = JSON.stringify(projects2);
-        if (quiet && key2 === lastKey) return;
-        lastKey = key2;
+        const key2 = JSON.stringify([view, projects2]);
+        if (quiet && sidebarDataReady && key2 === lastKey && container.firstElementChild) return;
         renderRows(container, projects2);
+        sidebarDataReady = true;
+        lastKey = key2;
       } catch (error) {
         if (container !== list || !mounted || disposed) return;
         if (error?.code === "ROUTE_MISSING") {
@@ -3960,7 +3979,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           return;
         }
         if (quiet) {
-          toast("\u5237\u65B0\u5931\u8D25\uFF0C\u5217\u8868\u4FDD\u6301\u539F\u6837\u3002");
+          if (lastKey !== null) toast("\u5237\u65B0\u5931\u8D25\uFF0C\u5217\u8868\u4FDD\u6301\u539F\u6837\u3002");
+          lastKey = null;
           return;
         }
         const failed = doc.createElement("div");
@@ -3994,7 +4014,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       pollTimer = view2.setInterval(() => {
         if (doc.visibilityState === "hidden" || !list || !list.isConnected) return;
         refresh();
-      }, 1e4);
+      }, 2e3);
       view2.addEventListener?.("focus", refresh);
     };
     const menuButton = (parent, label, onClick, { checked = false, danger = false, icon: iconName = "" } = {}) => {
@@ -4145,7 +4165,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           openProject(project);
         }, { icon: "external" });
         menuButton(menu, "\u6253\u5F00\u9879\u76EE\u76EE\u5F55", () => launchStudio("reveal", project.projectId), { icon: "folder" });
-        menuButton(menu, "\u67E5\u770B\u5DF2\u5F52\u6863\u5BF9\u8BDD", () => launchStudio("archived", project.projectId), { icon: "archive" });
+        menuButton(menu, "\u67E5\u770B\u5DF2\u5F52\u6863\u5BF9\u8BDD", () => {
+          view = { ...view, archived: true };
+          collapsed.delete(project.projectId);
+          expanded.add(project.projectId);
+          saveView();
+          refresh();
+        }, { icon: "archive" });
         menuButton(menu, "\u4ECE\u5BFC\u822A\u5217\u8868\u79FB\u9664\uFF08\u4FDD\u7559\u9879\u76EE\uFF09", () => launchStudio("unlist", project.projectId));
         menuSeparator(menu);
       }
@@ -4155,6 +4181,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           await postJson("/api/no996-openfilm/editing-prefs", { ...base, pinned: !pinned });
           refresh();
         } catch {
+          toast("\u7F6E\u9876\u72B6\u6001\u672A\u66F4\u65B0\uFF0C\u8BF7\u68C0\u67E5\u4F1A\u8BDD\u540E\u91CD\u8BD5\u3002");
         }
       }, { icon: "pin" });
       menuButton(menu, "\u91CD\u547D\u540D\u2026", () => openRename(project, session), { icon: "pencil" });
@@ -4164,13 +4191,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           try {
             await postJson("/api/no996-openfilm/editing-archive", { ...base, archived: !archived });
             refresh();
-          } catch {
+          } catch (error) {
+            toast(/BUSY/.test(error.message) ? "\u4EFB\u52A1\u8FD0\u884C\u6216\u7B49\u5F85\u8F93\u5165\u4E2D\uFF0C\u8BF7\u5148\u505C\u6B62\u4EFB\u52A1\u518D\u5F52\u6863\u3002" : "\u672A\u80FD\u66F4\u65B0\u5F52\u6863\u72B6\u6001\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
           }
         }, { icon: archived ? "restore" : "archive" });
-        menuButton(menu, "\u5220\u9664\u5BF9\u8BDD\u2026", () => openConfirm(project, session), { icon: "message", danger: true });
       } else {
         menuSeparator(menu);
-        if ((project.sessions ?? []).length) menuButton(menu, "\u6E05\u7A7A\u5BF9\u8BDD\uFF08\u4FDD\u7559\u9879\u76EE\uFF09\u2026", () => openConfirm(project, null), { icon: "eraser" });
         menuButton(menu, "\u5220\u9664\u9879\u76EE\u2026", () => openDeleteProject(project), { icon: "trash", danger: true });
       }
     };
@@ -4237,8 +4263,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
               title
             });
             if (result?.persisted === false) {
-              overlay.remove();
-              toast("\u5DF2\u6539\u540D\uFF0C\u4F46\u5199\u5165\u78C1\u76D8\u5931\u8D25\uFF08\u6743\u9650\u4E0D\u8DB3\u6216\u76EE\u5F55\u4E0D\u53EF\u5199\uFF09\uFF0C\u91CD\u5F00\u5DE5\u4F5C\u53F0\u540E\u53EF\u80FD\u6062\u590D\u539F\u540D\u3002");
+              button.disabled = false;
+              fail("\u9879\u76EE\u540D\u79F0\u672A\u80FD\u4FDD\u5B58\u5230\u78C1\u76D8\uFF0C\u8BF7\u68C0\u67E5\u5199\u5165\u6743\u9650\u540E\u91CD\u8BD5\u3002");
               refresh();
               return;
             }
@@ -4282,28 +4308,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       node.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483002;max-width:min(560px,calc(100vw - 32px));padding:8px 12px;border-radius:8px;background:var(--dsw-alias-bg-overlay,#232325);border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.14));box-shadow:0 10px 30px rgba(0,0,0,.4);font:12px/1.5 system-ui,sans-serif;color:inherit;word-break:break-all;";
       doc.body.append(node);
       doc.defaultView?.setTimeout?.(() => node.remove(), 8e3);
-    };
-    const openConfirm = (project, session) => {
-      closeMenus();
-      const body = doc.createElement("div");
-      body.textContent = session ? "\u53EA\u5220\u9664\u8FD9\u6761\u5BF9\u8BDD\u548C\u804A\u5929\u8BB0\u5F55\uFF1B\u9879\u76EE\u6587\u4EF6\u5939\u3001film \u548C\u5176\u5B83\u5BF9\u8BDD\u90FD\u4E0D\u52A8\u3002" : "\u5220\u9664\u8FD9\u4E2A\u9879\u76EE\u4E0B\u7684\u5168\u90E8\u5BF9\u8BDD\u548C\u804A\u5929\u8BB0\u5F55\uFF1B\u9879\u76EE\u6587\u4EF6\u5939\u548C film \u4F1A\u4FDD\u7559\u3002";
-      const { overlay } = openModal(session ? "\u5220\u9664\u5BF9\u8BDD" : "\u6E05\u7A7A\u5BF9\u8BDD\uFF08\u4FDD\u7559\u9879\u76EE\uFF09", body, [
-        ["\u53D6\u6D88", () => overlay.remove(), null],
-        ["\u5220\u9664", async (button) => {
-          button.disabled = true;
-          try {
-            await postJson("/api/no996-openfilm/editing-delete", {
-              projectId: project.projectId,
-              ...session ? { sessionId: session.sessionId } : {}
-            });
-            overlay.remove();
-            refresh();
-          } catch (failure) {
-            button.disabled = false;
-            toast(deleteMessage(failure));
-          }
-        }, "danger"]
-      ]);
     };
     const openDeleteProject = (project) => {
       closeMenus();
@@ -5562,11 +5566,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const [state, setState] = React.useState({ busy: false, data: null, error: "" });
       const [copy, setCopy] = React.useState("");
       const [filter, setFilter] = React.useState("all");
+      const [history, setHistory] = React.useState(false);
       const [query, setQuery] = React.useState("");
       React.useEffect(() => {
         if (shown) {
           setFilter("all");
           setQuery("");
+          setHistory(false);
         }
       }, [shown, traceId]);
       const title = t("\u526A\u8F91\u8BCA\u65AD\u65E5\u5FD7", "Video Workbench diagnostics");
@@ -5602,8 +5608,8 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       }, [shown, revision]);
       if (!shown) return null;
       const { busy, data, error } = state;
-      const report = data ? JSON.stringify(data, null, 2) : "";
-      const entries = data?.entries.slice().sort((a, b) => Number(b.traceId === traceId && !!traceId) - Number(a.traceId === traceId && !!traceId));
+      const entries = data?.entries.filter((item) => history || item.current !== false).sort((a, b) => Number(b.traceId === traceId && !!traceId) - Number(a.traceId === traceId && !!traceId));
+      const report = data ? JSON.stringify({ ...data, entries }, null, 2) : "";
       const factors = { unconfigured: ["\u672A\u914D\u7F6E\u5E02\u573A\u5730\u5740", "Market address not configured"], timeout: ["\u5E02\u573A\u54CD\u5E94\u8D85\u65F6", "Market request timed out"], transport: ["\u65E0\u6CD5\u8FDE\u63A5\u5E02\u573A", "Could not reach the market"], "upstream-status": ["\u5E02\u573A\u8FD4\u56DE\u5F02\u5E38\u72B6\u6001", "Market returned an error status"], "body-read": ["\u65E0\u6CD5\u8BFB\u53D6\u5E02\u573A\u76EE\u5F55", "Could not read the market catalog"], "size-limit": ["\u76EE\u5F55\u8D85\u51FA\u5927\u5C0F\u9650\u5236", "Catalog size limit exceeded"], "invalid-json": ["\u5E02\u573A\u54CD\u5E94\u4E0D\u662F JSON", "Market returned invalid JSON"], "invalid-catalog": ["\u5E02\u573A\u76EE\u5F55\u683C\u5F0F\u4E0D\u517C\u5BB9", "Market catalog format is incompatible"] };
       const names = { error: t("\u9519\u8BEF", "Error"), warn: t("\u8B66\u544A", "Warning"), info: t("\u4FE1\u606F", "Info") };
       const caption = (item) => Object.hasOwn(labels, item.code) ? t(...labels[item.code]) : t("\u526A\u8F91\u8BCA\u65AD\u4E8B\u4EF6", "Workbench event");
@@ -5612,7 +5618,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         return out;
       }, { error: 0, warn: 0, info: 0 });
       const needle = query.trim().toLowerCase();
-      const shownEntries = (entries ?? []).filter((item) => (filter === "all" || item.level === filter) && (!needle || [caption(item), item.code, item.channel, item.traceId, item.httpStatus, item.projectId].some((value) => String(value ?? "").toLowerCase().includes(needle))));
+      const shownEntries = (entries ?? []).filter((item) => (filter === "all" || item.level === filter) && (!needle || [caption(item), item.code, item.reason, item.channel, item.traceId, item.httpStatus, item.projectId].some((value) => String(value ?? "").toLowerCase().includes(needle))));
       const button = (name, onClick, disabled = false, primary = false) => h("button", { type: "button", "data-action": primary ? "primary" : "", onClick, disabled }, name);
       const stamp = (timestamp) => {
         const date = new Date(timestamp);
@@ -5644,7 +5650,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           !busy && !error && !shownEntries.length && h("p", { "data-log-state": "" }, entries?.length ? t("\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u8BB0\u5F55\u3002", "No matching events.") : t("\u6CA1\u6709\u8FD1\u671F\u8BCA\u65AD\u8BB0\u5F55\u3002", "No recent diagnostic records.")),
           shownEntries.map((item, index) => {
             const selected = Boolean(traceId && traceId === item.traceId);
-            const fields = [[t("\u9519\u8BEF\u7801", "Code"), item.code], [t("\u64CD\u4F5C", "Operation"), item.channel], [t("\u5173\u8054\u7F16\u53F7", "Trace ID"), item.traceId], [t("\u72B6\u6001", "Status"), item.httpStatus && "HTTP " + item.httpStatus], [t("\u4E0A\u6E38\u72B6\u6001", "Upstream status"), item.upstreamStatus && "HTTP " + item.upstreamStatus], [t("\u8017\u65F6", "Time spent"), item.durationMs != null && item.durationMs + " ms"], [t("\u9636\u6BB5", "Phase"), item.phase], [t("\u7B49\u5F85\u54CD\u5E94\u5934", "Response headers"), item.upstreamHeadersMs != null && item.upstreamHeadersMs + " ms"], [t("\u9879\u76EE", "Project"), item.projectId], [t("\u539F\u59CB\u65F6\u95F4", "Timestamp"), item.ts]].filter(([, value]) => Boolean(value));
+            const fields = [[t("\u9519\u8BEF\u7801", "Code"), item.code], [t("\u539F\u56E0", "Reason"), item.reason === "React #310" ? t("React #310\uFF1A\u7EC4\u4EF6\u6E32\u67D3\u65F6 Hook \u6570\u91CF\u589E\u52A0", "React #310: more hooks rendered") : item.reason], [t("\u8BB0\u5F55\u7248\u672C", "Recorded version"), item.pluginVersion || t("\u65E7\u8BB0\u5F55\uFF0C\u7248\u672C\u672A\u77E5", "Unknown version")], [t("\u64CD\u4F5C", "Operation"), item.channel], [t("\u5173\u8054\u7F16\u53F7", "Trace ID"), item.traceId], [t("\u72B6\u6001", "Status"), item.httpStatus && "HTTP " + item.httpStatus], [t("\u4E0A\u6E38\u72B6\u6001", "Upstream status"), item.upstreamStatus && "HTTP " + item.upstreamStatus], [t("\u8017\u65F6", "Time spent"), item.durationMs != null && item.durationMs + " ms"], [t("\u9636\u6BB5", "Phase"), item.phase], [t("\u7B49\u5F85\u54CD\u5E94\u5934", "Response headers"), item.upstreamHeadersMs != null && item.upstreamHeadersMs + " ms"], [t("\u9879\u76EE", "Project"), item.projectId], [t("\u539F\u59CB\u65F6\u95F4", "Timestamp"), item.ts]].filter(([, value]) => Boolean(value));
             return h(
               "details",
               { key: [item.ts, item.code, item.traceId, index].join(":"), open: selected || void 0 },
@@ -5663,8 +5669,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         h(
           "footer",
           null,
-          h("div", { "data-log-meta": "" }, status ? h("span", { role: "status" }, status) : data && h("span", null, "No996 ", data.pluginVersion, " \xB7 ", data.source === "memory" ? t("\u672C\u6B21\u8FD0\u884C\u8BB0\u5F55", "Current run only") : t("\u6700\u8FD1 24 \u5C0F\u65F6", "Last 24 hours"))),
-          h("div", { "data-log-actions": "" }, button(t("\u5237\u65B0\u65E5\u5FD7", "Refresh"), refresh, busy), button(t("\u590D\u5236\u8131\u654F\u8BCA\u65AD", "Copy redacted report"), async () => {
+          h("div", { "data-log-meta": "" }, status ? h("span", { role: "status" }, status) : data && h("span", null, "No996 ", data.pluginVersion, " \xB7 ", !history || data.source === "memory" ? t("\u672C\u6B21\u8FD0\u884C\u8BB0\u5F55", "Current run only") : t("\u6700\u8FD1 24 \u5C0F\u65F6", "Last 24 hours"))),
+          h("div", { "data-log-actions": "" }, data?.source === "recent" && button(history ? t("\u4EC5\u672C\u6B21\u8FD0\u884C", "Current run") : t("\u542B\u5386\u53F2\u8BB0\u5F55", "Include history"), () => {
+            setHistory(!history);
+            setCopy("");
+          }), button(t("\u5237\u65B0\u65E5\u5FD7", "Refresh"), refresh, busy), button(t("\u590D\u5236\u8131\u654F\u8BCA\u65AD", "Copy redacted report"), async () => {
             try {
               await navigator.clipboard.writeText(report);
               setCopy("ok");

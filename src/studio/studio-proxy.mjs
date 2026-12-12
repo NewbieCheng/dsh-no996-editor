@@ -42,10 +42,15 @@ const AGENT_HINTS = Object.freeze({
   OFFICIAL_AGENT_NOT_RUNNING: '当前没有可取消的回合',
   OFFICIAL_AGENT_MODEL_UNAVAILABLE: '当前拿不到模型列表，稍后再试',
   OFFICIAL_AGENT_UNAVAILABLE: '项目或对话服务暂时不可用',
-  // Distinct from OFFICIAL_AGENT_FAILED: the child often finished; the page's
-  // EventSource died (refresh / remount). Saying "子进程出错" here caused 2026-11-16
-  // "你好" turns to look like ACP crashes when the log was STREAM_LOST.
-  OFFICIAL_AGENT_STREAM_LOST: '页面连接断了（请勿中途刷新），输出可能不完整，请重试',
+  OFFICIAL_AGENT_STREAM_LOST: '页面连接断了，请先查看原生会话状态，不要重复发送。',
+  OFFICIAL_AGENT_SUBSCRIPTION: '实时订阅未就绪，本次消息未提交，请检查连接。',
+  OFFICIAL_AGENT_REJECTED: '原生会话拒绝了本次提交，请检查会话状态。',
+  OFFICIAL_CHAT_SESSION_NOT_FOUND: '未找到原生会话，请返回列表刷新。',
+  OFFICIAL_CHAT_SCOPE_MISMATCH: '原生会话与项目不匹配。',
+  OFFICIAL_CHAT_ARCHIVE_UNKNOWN: '暂时无法确认归档状态，请检查连接。',
+  OFFICIAL_CHAT_ARCHIVED: '对话已归档，请先恢复。',
+  OFFICIAL_CHAT_BUSY: '有任务运行、排队或等待输入，请先处理后再归档。',
+  OFFICIAL_CHAT_MIGRATION_REQUIRED: '请先在 DSH 处理会话格式升级。',
   OFFICIAL_AGENT_INPUT: '请求内容无效',
   OFFICIAL_AGENT_CLOSED: '对话已关闭',
   OFFICIAL_AGENT_PROJECT_UNVERIFIED: '项目校验失败，刷新面板再试',
@@ -1603,7 +1608,7 @@ async function serveBrand(req, res) {
       const reply = await studioCall('GET', '/api/projects');
       const items = Array.isArray(reply.value) ? reply.value : reply.value?.projects;
       if (reply.status !== 200 || !Array.isArray(items)) throw Object.assign(new Error('Studio project list unavailable'), { upstreamStatus: reply.status });
-      return items.map(project => ({ id: String(project.id), path: String(project.path), ...(projectTitles ? { name: titled(project).name } : {}), ...(project.offSidebar === true ? { offSidebar: true } : {}) }));
+      return items.map(project => ({ id: String(project.id), path: String(project.path), ...(project.missing ? { missing: true } : {}), ...(projectTitles ? { name: titled(project).name } : {}), ...(project.offSidebar === true ? { offSidebar: true } : {}) }));
     },
     async createProject(projectPath) {
       if (typeof projectPath !== 'string' || !projectPath) throw new Error('A project path is required');

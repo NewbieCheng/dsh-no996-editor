@@ -11,24 +11,11 @@ export function createEditingProjectDelete({
     let identity;
     try { identity = await verifyProject(projectId); }
     catch (cause) { throw failure('UNKNOWN_PROJECT', 'Studio does not know this project', cause); }
-    const record = acpSessions.get(projectId);
-    const sessionIds = new Set();
-    if (record && typeof record.sessionId === 'string') sessionIds.add(record.sessionId);
-    try {
-      const store = await officialStore();
-      const data = await store.load(projectId);
-      for (const session of Array.isArray(data?.sessions) ? data.sessions : []) {
-        if (typeof session?.id === 'string') sessionIds.add(session.id);
-      }
-    } catch { /* a project without a chat record is still deletable */ }
+    const sessionIds = new Set(acpSessions.all().filter(row => row.projectId === projectId).map(row => row.sessionId));
     // Stop the ACP child before touching its cwd; on Windows an open file can
     // otherwise turn the rename into a lock error.
     try { await reset?.(projectId); } catch { /* best effort */ }
     const discarded = await trash.discard(identity.path, { permanent });
-    try {
-      const store = await officialStore();
-      await store.remove(projectId);
-    } catch { /* the orphaned record is unreachable once the folder is gone */ }
     acpSessions.remove(projectId);
     editingPrefs.remove(projectId);
     for (const sessionId of sessionIds) {

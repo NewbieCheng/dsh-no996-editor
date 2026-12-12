@@ -25,7 +25,11 @@ function createCtx(record) {
       follow(request) {
         record.follows.push(request);
         // One long-lived subscription, like a real agent that stays busy.
-        return (async function* () { await new Promise(() => {}); })();
+        return (async function* () {
+          yield { type: 'snapshot', cursor: 0, records: [] };
+          await new Promise(resolve => { record.end = resolve; });
+          yield { type: 'event', event: { type: 'turn/end', data: { reason: { kind: 'aborted' } } } };
+        })();
       },
     },
     agents: { get(id) { return record.agents?.get(id); } },
@@ -51,11 +55,11 @@ const emptyRecord = () => ({ prompts: [], interrupts: [], follows: [], violation
 test('a work conversation reads and continues its child session, never an ordinary Session', async () => {
   const record = emptyRecord();
   const { film, store, service } = makeService(record);
-  const bound = service.bindChildSession(film.projectId, 'conv-work', { childId: 'child-1', parentSessionId: 'parent-1' });
+  const bound = service.bindChildSession(film.projectId, 'work-cut', { childId: 'child-1', parentSessionId: 'parent-1' });
   assert.deepEqual(bound, { sessionId: 'child-1', parentSessionId: 'parent-1' });
-  assert.deepEqual(store.childOf(film.projectId, 'conv-work'), { parentSessionId: 'parent-1', mode: 'continuable' });
+  assert.deepEqual(store.childOf(film.projectId, 'work-cut'), { parentSessionId: 'parent-1', mode: 'continuable' });
 
-  const running = service.send(film.projectId, { conversation: 'conv-work', turnId: 'turn-1', text: '把 B 的节奏改快一点' });
+  const running = service.send(film.projectId, { conversation: 'work-cut', turnId: 'turn-1', text: '把 B 的节奏改快一点' });
   for (let i = 0; i < 200 && record.prompts.length === 0; i++) await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(record.prompts.length, 1, 'the message reached the subagent seam');
@@ -69,23 +73,28 @@ test('a work conversation reads and continues its child session, never an ordina
   const childAgent = { id: 'child-1', session: { id: 'child-1', header: { agentPreset: 'openfilm-video-editing' } } };
   record.agents = new Map([['child-1', childAgent]]);
   assert.deepEqual(service.projectOfAgent(childAgent), {
-    projectId: film.projectId, path: film.path, conversation: 'conv-work',
+    projectId: film.projectId, path: film.path, conversation: 'work-cut',
   }, 'the child resolves back to the work project');
   assert.deepEqual(record.violations, [], 'no ordinary Session was created, prompted or cancelled');
 
-  await service.cancel(film.projectId, 'conv-work');
+  await service.cancel(film.projectId, 'work-cut', 'turn-1');
   assert.deepEqual(record.interrupts, [{ childSessionId: 'child-1' }]);
   const outcome = await running;
-  assert.equal(outcome.ok, true, 'stopping a work settles its turn instead of leaving it running');
+  assert.deepEqual(outcome, { accepted: true, turnId: 'turn-1' });
+  assert.equal(service.turnState(film.projectId, { conversation: 'work-cut' }).active, true, 'interrupt is not a terminal');
+  record.end();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.turnState(film.projectId, { conversation: 'work-cut' }).active, false);
+  await service.close();
 });
 
 test('an unknown child without a parent is refused, not silently made ordinary', async () => {
   const record = emptyRecord();
   const { film, store, service } = makeService(record);
-  assert.throws(() => service.bindChildSession(film.projectId, 'conv-work', { childId: 'child-1' }), { code: 'OFFICIAL_AGENT_INPUT' });
-  assert.equal(store.childOf(film.projectId, 'conv-work'), undefined);
+  assert.throws(() => service.bindChildSession(film.projectId, 'work-cut', { childId: 'child-1' }), { code: 'OFFICIAL_AGENT_INPUT' });
+  assert.equal(store.childOf(film.projectId, 'work-cut'), undefined);
 
   // A record that somehow lost its parent must not fall back to creating a Session.
-  store.setChildSession(film.projectId, 'conv-lost', { sessionId: 'child-2', parentSessionId: '' });
-  assert.equal(store.getSession(film.projectId, 'conv-lost'), undefined, 'a parentless binding is not a child binding');
+  store.setChildSession(film.projectId, 'work-lost', { sessionId: 'child-2', parentSessionId: '' });
+  assert.equal(store.getSession(film.projectId, 'work-lost'), undefined, 'a parentless binding is not a child binding');
 });
