@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // The diagnose route: one JSON answer to "why does the panel show nothing".
 //
 // It deliberately reports evidence, not guesses — Studio health, preset activation,
@@ -44,7 +45,7 @@ export function createDiagnoseRoute({
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
       const proxy = await getLastProxy()?.catch(() => undefined);
       // Which project the page is asking about, if it named one. Both the turn
       // record and the grouping state are per project.

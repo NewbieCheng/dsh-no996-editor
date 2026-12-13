@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // Attachment bytes for the panel: a picture the agent made, served back to the
 // origin that shows it. `id` must be a 64-hex digest, and the path is built from
 // that digest under <DSH_HOME>/attachments — it cannot leave the object store.
@@ -18,7 +19,7 @@ export function createAssetRoutes({ ctx, register, track }) {
       res.setHeader('cache-control', 'private, max-age=600');
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { allow: 'GET, HEAD' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end(); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end(); return; }
       const raw = String(new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? '').trim().toLowerCase();
       const id = raw.replace(/^sha256:/, '');
       if (!/^[a-f0-9]{64}$/.test(id)) { res.writeHead(400, { 'content-type': 'text/plain' }).end('bad attachment id'); return; }

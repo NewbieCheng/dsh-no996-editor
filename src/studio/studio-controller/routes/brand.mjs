@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 import { readJsonBody } from '../http-body.mjs';
 import {
   BRAND_OVERRIDE_PATH, brandOverridden, brandVersion, clearBrandOverride, getBrand, saveBrandOverride,
@@ -43,7 +44,7 @@ export function createBrandRoutes({ ctx, register, track }) {
         send(admission.rejection, { code: admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED' });
         return;
       }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { send(403, { code: 'DSH_BROWSER_REQUIRED' }); return; }
+      if (!isBrowserPeer(ctx, req.headers, admission.peer)) { send(403, { code: 'DSH_BROWSER_REQUIRED' }); return; }
 
       let body;
       try {

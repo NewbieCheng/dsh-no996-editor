@@ -295,7 +295,7 @@ window.__ModuleLoader__.load({
         const safeCode = known.includes(code) ? code : /^Studio is unavailable \((STUDIO_START|STUDIO_CLOSE|STUDIO_DEPENDENCY|OFFICIAL_SHELL_UNAVAILABLE|STUDIO_PROXY_LISTEN_FAILED|RESTART_REQUIRED)\)$/.exec(code)?.[1];
         const trace = response.headers.get('x-no996-trace-id');
         const traceId = safeCode === 'STUDIO_PROXY_LISTEN_FAILED' && /^bind-[0-9a-f]{8}$/.test(trace || '') ? trace : undefined;
-        throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status, traceId });
+        throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status, traceId, emptyResponse: code.trim() === '' });
       }
       const data = await response.json();
       if (typeof data?.editorOrigin !== 'string') throw new Error('Invalid Studio response');

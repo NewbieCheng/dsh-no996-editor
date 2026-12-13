@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // Debug window URL: the style/inspection window on its own port.
 //
 // A browser cannot hold Studio's Secure/Partitioned cookie, so the debug listener
@@ -25,7 +26,7 @@ export function createDebugUrlRoute({
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       try {
         const openUrl = typeof getPortalUrl === 'function' ? getPortalUrl() : '';
         if (openUrl) {

@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // System capability: what this machine already has, what is downloading, and the
 // ASR weights the panel can start without a chat turn.
 //
@@ -12,7 +13,7 @@ export function createSystemRoutes({ ctx, register, transcribeService, toolInsta
       res.setHeader('content-type', 'application/json; charset=utf-8');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end('{}'); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
       let action = 'status';
       try {
         const chunks = [];
@@ -78,7 +79,7 @@ export function createSystemRoutes({ ctx, register, transcribeService, toolInsta
       res.setHeader('content-type', 'application/json; charset=utf-8');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end('{}'); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
       try { res.writeHead(200).end(JSON.stringify(await systemSnapshot())); }
       catch (error) { res.writeHead(500).end(JSON.stringify({ error: String(error?.message || error).slice(0, 200) })); }
     },
@@ -90,7 +91,7 @@ export function createSystemRoutes({ ctx, register, transcribeService, toolInsta
       res.setHeader('content-type', 'application/json; charset=utf-8');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end('{}'); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
       let tool = 'all';
       try {
         const chunks = [];

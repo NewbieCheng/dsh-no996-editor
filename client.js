@@ -127,7 +127,16 @@
     try {
       return await bootstrap(signal);
     } catch (error) {
-      if (signal?.aborted || error?.code || Number.isInteger(error?.httpStatus) && error.httpStatus !== 404) throw error;
+      if (signal?.aborted || error?.code) throw error;
+      if (error?.httpStatus === 400 && error.emptyResponse === true) {
+        try {
+          return await consoleFallback(signal);
+        } catch (fallbackError) {
+          if (signal?.aborted || /HTTP 503\b/.test(fallbackError?.message)) throw fallbackError;
+          throw error;
+        }
+      }
+      if (Number.isInteger(error?.httpStatus) && error.httpStatus !== 404) throw error;
       return consoleFallback(signal);
     }
   }
@@ -6169,7 +6178,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           const safeCode = known.includes(code) ? code : /^Studio is unavailable \((STUDIO_START|STUDIO_CLOSE|STUDIO_DEPENDENCY|OFFICIAL_SHELL_UNAVAILABLE|STUDIO_PROXY_LISTEN_FAILED|RESTART_REQUIRED)\)$/.exec(code)?.[1];
           const trace = response.headers.get("x-no996-trace-id");
           const traceId = safeCode === "STUDIO_PROXY_LISTEN_FAILED" && /^bind-[0-9a-f]{8}$/.test(trace || "") ? trace : void 0;
-          throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status, traceId });
+          throw Object.assign(new Error(`HTTP ${response.status} (host)`), { code: safeCode, httpStatus: response.status, traceId, emptyResponse: code.trim() === "" });
         }
         const data = await response.json();
         if (typeof data?.editorOrigin !== "string") throw new Error("Invalid Studio response");

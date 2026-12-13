@@ -1,3 +1,4 @@
+import { isBrowserPeer } from './studio-controller/browser-admission.mjs';
 import { projectTemplateContext } from '../film/template-reference.mjs';
 import { filmSkillCatalog, skillListing } from '../native/film-skill-selection.mjs';
 import { createElevationProbe } from '../host/elevation.mjs';
@@ -1618,7 +1619,7 @@ export function createStudioController(ctx, createProxy, {
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end('{}'); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
       if ('rejection' in admission) { res.writeHead(admission.rejection).end('{}'); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      if (!isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
       const result = await restartBackend();
       if (!res.destroyed) res.writeHead(result.ok ? 200 : result.code === 'RESTART_IN_PROGRESS' ? 409 : 503).end(JSON.stringify(result));
     },
@@ -1645,7 +1646,7 @@ export function createStudioController(ctx, createProxy, {
       res.setHeader('cache-control', 'no-store');
       res.setHeader('content-type', 'application/json; charset=utf-8');
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) {
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) {
         res.writeHead(403).end('{}');
         return;
       }
@@ -1766,7 +1767,7 @@ export function createStudioController(ctx, createProxy, {
       if (disposed) return false;
       const headers = { ...req.headers, host: browser.host, origin: browserOrigin };
       const admission = ctx.connection.admit({ headers });
-      return !('rejection' in admission) && admission.peer.id === ctx.connection.browserPeer.id;
+      return !('rejection' in admission) && isBrowserPeer(ctx, headers, admission.peer);
     };
     const pending = Promise.resolve(devReady).then((ext) => createProxy({
       upstream,

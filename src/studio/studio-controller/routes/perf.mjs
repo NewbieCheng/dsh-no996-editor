@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 import { readJsonBody } from '../http-body.mjs';
 import { needsReload, readStudioPrefs, saveStudioPrefs } from '../../studio-prefs.mjs';
 
@@ -23,7 +24,7 @@ export function createPerfRoutes({ ctx, register, track, metrics }) {
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
       if ('rejection' in admission) { refusal(admission.rejection, admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { refusal(403, 'DSH_BROWSER_REQUIRED'); return; }
+      if (!isBrowserPeer(ctx, req.headers, admission.peer)) { refusal(403, 'DSH_BROWSER_REQUIRED'); return; }
 
       const body = await readJsonBody(req, 4 * 1024);
       const action = typeof body.action === 'string' ? body.action : '';

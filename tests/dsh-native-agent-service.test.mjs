@@ -731,6 +731,17 @@ test('selectModel refreshes effort to a supported tier and refuses unsupported t
   }
 });
 
+test('DSH 0.3 reads models without sessionController.modelCatalog', async () => {
+  const project = makeProject();
+  const { ctx } = createFakeCtx();
+  const models = { catalog: ctx.sessionController.modelCatalog };
+  delete ctx.sessionController.modelCatalog;
+  ctx.get = key => key === 'modelController' ? models : undefined;
+  const service = createDshNativeAgentService({ ctx, verifier: async () => project, store: createDshSessionStore(), emit: async () => true });
+  try { assert.ok((await service.modelCatalog(project.projectId, '')).groups.length); }
+  finally { await service.close(); }
+});
+
 test('probe/attach on blank conversation never creates ghost DSH session or workspace', async () => {
   const project = makeProject();
   const { ctx, created } = createFakeCtx();

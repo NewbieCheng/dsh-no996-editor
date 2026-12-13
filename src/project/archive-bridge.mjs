@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../studio/studio-controller/browser-admission.mjs';
 // Browser route for archive state. It runs on DSH's existing Web server and
 // reuses the same fence as the template bridge: authenticated browser peer,
 // this Host's exact authority, JSON only, 1 KiB body, fixed reply fields.
@@ -18,7 +19,7 @@ export function registerArchiveBridge(ctx, { webOrigin, state, archive, unarchiv
     if (isDisposed()) return reply(res, 503, { error: 'UNAVAILABLE' });
     const admission = ctx.connection.admit({ headers: req.headers });
     if ('rejection' in admission) return reply(res, admission.rejection, { error: 'AUTH' });
-    if (admission.peer.id !== ctx.connection.browserPeer.id) return reply(res, 403, { error: 'AUTH' });
+    if (!isBrowserPeer(ctx, req.headers, admission.peer)) return reply(res, 403, { error: 'AUTH' });
     let host;
     try { host = new URL(`http://${req.headers.host}`); } catch { return reply(res, 403, { error: 'ORIGIN' }); }
     if (!['127.0.0.1', 'localhost'].includes(host.hostname) || host.port !== web.port || host.host !== req.headers.host || host.pathname !== '/') return reply(res, 403, { error: 'ORIGIN' });

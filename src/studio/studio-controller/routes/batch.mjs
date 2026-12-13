@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 import { readJsonBody } from '../http-body.mjs';
 
 /**
@@ -25,7 +26,7 @@ export function createBatchRoutes({ ctx, register, track, getService }) {
       if (!req.__no996TrustedEditor) {
         const admission = ctx.connection.admit({ headers: req.headers });
         if ('rejection' in admission) { refusal(admission.rejection, admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
-        if (admission.peer.id !== ctx.connection.browserPeer.id) { refusal(403, 'DSH_BROWSER_REQUIRED'); return; }
+        if (!isBrowserPeer(ctx, req.headers, admission.peer)) { refusal(403, 'DSH_BROWSER_REQUIRED'); return; }
       }
 
       const body = await readJsonBody(req, 32 * 1024);

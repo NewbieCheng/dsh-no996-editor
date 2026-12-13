@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 import { readJsonBody } from '../http-body.mjs';
 
 /** Local desktop settings only. The iframe can list reference IDs through its project-scoped RPC, not edit the library. */
@@ -9,7 +10,7 @@ export function registerCreationLibraryRoute({ ctx, register, library, verifyPro
         'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers,
       }).end(JSON.stringify(value));
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) return send(403, { code: 'CREATION_LIBRARY_ACCESS' });
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) return send(403, { code: 'CREATION_LIBRARY_ACCESS' });
       try {
         if (req.method === 'GET') return send(200, { entries: await library.list() });
         if (req.method !== 'POST') return send(405, { code: 'METHOD' }, { allow: 'GET, POST' });

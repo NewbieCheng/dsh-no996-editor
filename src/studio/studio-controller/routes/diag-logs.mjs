@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // Unified diagnostic log RPC & Host HTTP routes.
 //
 // Exposes the persistent, pinpointed diagnostic log store (`diagnostic-log.mjs`)
@@ -187,7 +188,7 @@ export function createDiagLogsController({
         res.setHeader('cache-control', 'no-store');
         if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
         const admission = ctx.connection.admit({ headers: req.headers });
-        if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+        if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
         const body = await readJsonBody(req, 16 * 1024);
         const action = typeof body?.action === 'string' ? body.action : 'list';
         const channelMap = { list: 'diag:list', export: 'diag:export', clear: 'diag:clear', prefs: 'diag:prefs' };
@@ -214,7 +215,7 @@ export function createDiagLogsController({
         res.setHeader('cache-control', 'no-store');
         if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
         const admission = ctx.connection.admit({ headers: req.headers });
-        if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end(); return; }
+        if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end(); return; }
         const now = Date.now();
         if (now - panelWindowStart > 60_000) { panelWindowStart = now; panelWindowCount = 0; }
         if (panelWindowCount >= 60) { res.writeHead(429).end(); return; }

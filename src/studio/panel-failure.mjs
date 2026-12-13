@@ -1,8 +1,16 @@
-/** Only an absent desktop route or transport failure may use the legacy console. */
+/** Desktop forwarding can return a bare 400 even when Studio is ready. */
 export async function startDesktopStudio(bootstrap, consoleFallback, signal) {
   try { return await bootstrap(signal); }
   catch (error) {
-    if (signal?.aborted || error?.code || (Number.isInteger(error?.httpStatus) && error.httpStatus !== 404)) throw error;
+    if (signal?.aborted || error?.code) throw error;
+    if (error?.httpStatus === 400 && error.emptyResponse === true) {
+      try { return await consoleFallback(signal); }
+      catch (fallbackError) {
+        if (signal?.aborted || /HTTP 503\b/.test(fallbackError?.message)) throw fallbackError;
+        throw error;
+      }
+    }
+    if (Number.isInteger(error?.httpStatus) && error.httpStatus !== 404) throw error;
     return consoleFallback(signal);
   }
 }

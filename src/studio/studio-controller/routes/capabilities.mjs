@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 import { readJsonBody } from '../http-body.mjs';
 
 export function registerCapabilityRoute({ ctx, register, settings, policy, onChange }) {
@@ -9,7 +10,7 @@ export function registerCapabilityRoute({ ctx, register, settings, policy, onCha
       }).end(JSON.stringify(value));
       const admitted = ctx.connection.admit({ headers: req.headers });
       if ('rejection' in admitted) return send(admitted.rejection, { code: 'CAPABILITY_ACCESS' });
-      if (admitted.peer.id !== ctx.connection.browserPeer.id) return send(403, { code: 'CAPABILITY_ACCESS' });
+      if (!isBrowserPeer(ctx, req.headers, admitted.peer)) return send(403, { code: 'CAPABILITY_ACCESS' });
       if (req.method !== 'GET' && req.method !== 'POST') return send(405, { code: 'METHOD' }, { allow: 'GET, POST' });
       if (req.method === 'POST') {
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) return send(415, { code: 'CONTENT_TYPE' });

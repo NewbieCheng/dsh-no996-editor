@@ -13,9 +13,12 @@ test('Host exposes system/check and system/install from one module', () => {
   assert.match(routes, /path: '\/api\/no996-openfilm\/system\/check'/);
   assert.match(routes, /path: '\/api\/no996-openfilm\/system\/install'/);
   // Both routes are POST-only and admitted like the other loopback routes.
-  const check = routes.slice(routes.indexOf("'/api/no996-openfilm/system/check'"));
-  assert.match(check, /req\.method !== 'POST'/);
-  assert.match(check, /browserPeer\.id/);
+  for (const action of ['check', 'install']) {
+    const handler = routes.split(`'/api/no996-openfilm/system/${action}'`)[1].split('path:')[0];
+    assert.match(handler, /req\.method !== 'POST'/);
+    assert.match(handler, /ctx\.connection\.admit\(/);
+    assert.match(handler, /'rejection' in admission \|\| !isBrowserPeer\(ctx, req\.headers, admission\.peer\)/);
+  }
 });
 
 test('the Host RPC answers from the same snapshot as the routes', () => {

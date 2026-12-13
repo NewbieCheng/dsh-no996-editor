@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 import { readJsonBody } from '../http-body.mjs';
 import { FILM_PRESET, defaultFilmMode, filmModeOptions, filmModeView, presetOfAgent } from '../../../native/film-mode.mjs';
 
@@ -68,7 +69,7 @@ export function createFilmModeRoutes({
         refuse(admission.rejection, admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED');
         return;
       }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { refuse(403, 'DSH_BROWSER_REQUIRED'); return; }
+      if (!isBrowserPeer(ctx, req.headers, admission.peer)) { refuse(403, 'DSH_BROWSER_REQUIRED'); return; }
 
       const body = await readJsonBody(req, 4 * 1024);
       const action = typeof body?.action === 'string' ? body.action : '';

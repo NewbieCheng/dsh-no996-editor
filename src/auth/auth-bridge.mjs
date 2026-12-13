@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../studio/studio-controller/browser-admission.mjs';
 /**
  * Browser → Host auth bridge.
  *
@@ -106,7 +107,7 @@ export function registerAuthBridge(ctx, { webOrigin, auth, isDisposed, onAuthCha
       if (isDisposed()) return reply(res, 503, { error: 'UNAVAILABLE' });
       const admission = ctx.connection.admit({ headers: req.headers });
       if ('rejection' in admission) return reply(res, admission.rejection, { error: 'AUTH' });
-      if (admission.peer.id !== ctx.connection.browserPeer.id) return reply(res, 403, { error: 'AUTH' });
+      if (!isBrowserPeer(ctx, req.headers, admission.peer)) return reply(res, 403, { error: 'AUTH' });
       let host;
       try { host = new URL(`http://${req.headers.host}`); } catch { return reply(res, 403, { error: 'ORIGIN' }); }
       if (!['127.0.0.1', 'localhost'].includes(host.hostname) || host.port !== web.port || host.host !== req.headers.host || host.pathname !== '/') {

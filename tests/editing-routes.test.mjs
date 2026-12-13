@@ -67,6 +67,43 @@ function mount(overrides = {}) {
 
 const routeOf = (routes, path) => routes.find(route => route.path === path);
 
+test('desktop login is verified independently of other credentials', async () => {
+  const ctx = fakeCtx();
+  const peer = { id: 'desktop-login', principal: { kind: 'owner' }, interactions: 'answer' };
+  ctx.connection.admit = ({ headers }) => {
+    assert.equal(headers.authorization, undefined);
+    assert.equal(headers.host, 'localhost:3000');
+    return headers.cookie === 'dsh-desktop-session=valid' ? { peer } : { rejection: 401 };
+  };
+  const route = routeOf(mount({ ctx }), '/api/no996-openfilm/editing-sessions');
+  for (const [cookie, current, expected] of [
+    ['other=x; dsh-desktop-session=valid', peer, 200],
+    ['dsh-desktop-session=bad', peer, 403],
+    ['dsh-desktop-session=valid', { ...peer, id: 'api' }, 403],
+    ['dsh-desktop-session=valid; dsh-desktop-session=bad', peer, 403],
+  ]) {
+    const res = fakeRes();
+    await route.handler({ method: 'GET', headers: { host: 'localhost:3000', authorization: 'mock', cookie } }, res, current);
+    assert.equal(res.status, expected);
+  }
+});
+
+test('editing accepts a signed-in device peer, not another owner API peer', async () => {
+  const ctx = fakeCtx();
+  ctx.connection.admit = () => assert.fail('must use the authenticated WebServer peer');
+  const login = { id: 'login', principal: { kind: 'owner' }, interactions: 'answer' };
+  const devices = new Map([[login, { kind: 'desktop' }]]);
+  const phone = { ...login, id: 'phone' };
+  devices.set(phone, { kind: 'phone' });
+  ctx.get = key => key === 'deviceHub' ? { lookup: peer => devices.get(peer) } : undefined;
+  const route = routeOf(mount({ ctx }), '/api/no996-openfilm/editing-sessions');
+  for (const [peer, status] of [[login, 200], [phone, 403], [{ ...login, id: 'api' }, 403], [{ ...login, signal: AbortSignal.abort() }, 403]]) {
+    const res = fakeRes();
+    await route.handler({ method: 'GET', headers: {} }, res, peer);
+    assert.equal(res.status, status);
+  }
+});
+
 test('the editing list answers with the projects the Host knows about', async () => {
   const routes = mount({
     officialStore: async () => ({

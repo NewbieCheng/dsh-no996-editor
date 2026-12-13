@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // Read-only inventory of the preset configuration and bundled film capabilities.
 // This is not a model-step snapshot: Host-wide tools and skills may also be
 // visible. Per-turn evidence must come from the actual request.
@@ -50,7 +51,7 @@ export function createEnvironmentRoute({
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('{}'); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('{}'); return; }
       const projectId = (() => {
         try {
           const url = new URL(req.url, 'http://127.0.0.1');

@@ -104,6 +104,11 @@ export function createDshNativeAgentService({
     throw new TypeError('ctx.sessionController, verifier, store and emit are required');
   }
 
+  function readModelCatalog() {
+    const models = ctx.get?.('modelController');
+    return typeof models?.catalog === 'function' ? models.catalog() : ctx.sessionController.modelCatalog?.();
+  }
+
   const projects = new Map();
   const sessionProjects = new Map();
   const pendingAutoIntents = new WeakMap();
@@ -599,7 +604,7 @@ export function createDshNativeAgentService({
 
   async function contextWindowOf(session, overrideTarget) {
     try {
-      const catalog = await ctx.sessionController.modelCatalog?.();
+      const catalog = await readModelCatalog();
       const target = overrideTarget ?? session?.model ?? catalog?.default;
       if (text(target?.provider) && text(target?.model)) {
         const info = await resolveModelMeta(target.provider, target.model);
@@ -737,7 +742,7 @@ export function createDshNativeAgentService({
   }
 
   async function resolveModelEntry(session, overrideTarget) {
-    const catalog = await ctx.sessionController.modelCatalog();
+    const catalog = await readModelCatalog();
     const target = overrideTarget ?? session?.model ?? catalog?.default;
     const group = catalog?.groups?.find(g => g.id === target?.provider);
     let model = group?.models?.find(m => m.id === target?.model);
@@ -1476,7 +1481,7 @@ export function createDshNativeAgentService({
       if (!session.model || session.modelSource === 'default' || session.modelSource === 'catalog') {
         await adoptDefaultSelection(projectId, session, { persist: false, force: true });
       }
-      const catalog = await ctx.sessionController.modelCatalog();
+      const catalog = await readModelCatalog();
       if (!catalog || !Array.isArray(catalog.groups) || catalog.groups.length === 0) {
         throw failure('OFFICIAL_AGENT_MODEL_UNAVAILABLE', 'no models advertised');
       }
@@ -1515,7 +1520,7 @@ export function createDshNativeAgentService({
           reason: 'provider or modelId is empty',
         });
       }
-      const catalog = await ctx.sessionController.modelCatalog();
+      const catalog = await readModelCatalog();
       const group = catalog?.groups?.find(g => g.id === provider);
       let model = group?.models?.find(m => m.id === modelId);
       if (!model?.reasoning || !Array.isArray(model.reasoning.efforts) || model.reasoning.efforts.length === 0) {
@@ -1661,7 +1666,7 @@ export function createDshNativeAgentService({
         if (!session.model) await adoptDefaultSelection(projectId, session, { persist: false });
         if (!session.model) {
           try {
-            const catalog = await ctx.sessionController.modelCatalog?.();
+            const catalog = await readModelCatalog();
             if (catalog?.default && text(catalog.default.provider) && text(catalog.default.model)) {
               applySelection(session, catalog.default, 'catalog');
             }

@@ -8,15 +8,15 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 
 # 模块清单（自动生成）
 
-> 生成命令：`npm run docs:gen`。258 个模块、44041 行。
-> 没有测试直接 import 的模块：26 个（待补清单，不是失败项）；另有 1 个已登记排除。
+> 生成命令：`npm run docs:gen`。259 个模块、44097 行。
+> 没有测试直接 import 的模块：27 个（待补清单，不是失败项）；另有 1 个已登记排除。
 > "测试"列 = 直接 import 该模块的测试文件，来自 `tests/**` 的实际 import 语句，不做名字猜测。
 > 排除项写在 `scripts/test-exclusions.json`，每条必须带理由。
 
 | 模块 | 行数 | 导出 | 同名测试 |
 |---|---|---|---|
-| `src/studio/studio-controller.mjs` | 2134 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
-| `src/native/dsh-native-agent-service.mjs` | 1903 | createDshNativeAgentService | `diag-logs-route.test.mjs`、`dsh-native-agent-service.test.mjs`、`native-child-session.test.mjs`、`native-session-v2.test.mjs`、`pinned-tool-mask-integration.test.mjs`、`work-mode.test.mjs` |
+| `src/studio/studio-controller.mjs` | 2135 | createStudioController | 读源码：`declaration-order.test.mjs`、`dictation-wiring.test.mjs`、`film-mode.test.mjs`、`route-registration-order.test.mjs`、`settings-section.test.mjs`、`shell-plugin-api-wiring.test.mjs`、`shell-routes.test.mjs`、`sidebar-untouched.test.mjs`、`system-routes.test.mjs`、`tool-exposure.test.mjs` |
+| `src/native/dsh-native-agent-service.mjs` | 1908 | createDshNativeAgentService | `diag-logs-route.test.mjs`、`dsh-native-agent-service.test.mjs`、`native-child-session.test.mjs`、`native-session-v2.test.mjs`、`pinned-tool-mask-integration.test.mjs`、`work-mode.test.mjs` |
 | `src/studio/studio-proxy.mjs` | 1681 | startStudioProxy | `dev-hmr-proxy.test.mjs`、`diag-logs-route.test.mjs`、`editor-fullscreen.test.mjs`、`host-diagnostics.test.mjs`、`proxy-error-sanitize.test.mjs`、`session-renewal.test.mjs`、`studio-proxy-files.test.mjs`、`studio-proxy-film-viewer.test.mjs`、`theme-injection.test.mjs` |
 | `src/ui/sidebar-editing.mjs` | 1301 | EDITING_LABEL, installWorkspaceSwitch | `sidebar-editing-rows.test.mjs` |
 | `src/official/official-facade.mjs` | 900 | officialFacadeSource | `facade-conversations.test.mjs`、`facade-page.test.mjs`、`native-session-stability.test.mjs`、`official-attachment.test.mjs`、`official-facade-events.test.mjs`、`workbench-handoff-stability.test.mjs` |
@@ -56,9 +56,9 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/native/skill-catalog.mjs` | 256 | MAX_SELECTED_SKILLS, MAX_SINGLE_SKILL_CHARS, MAX_TOTAL_SKILL_CHARS, createSkillCatalog | `film-runtime-plan.test.mjs` |
 | `src/film/recipe-html.mjs` | 251 | sanitizeRecipeCss, sanitizeRecipeScene, validateRecipeScene | `motion-import.test.mjs`、`template-recipe.test.mjs` |
 | `src/official/official-permission.mjs` | 249 | FULL_ACCESS, PROJECT_PERMISSIONS_DOMAIN, WORKSPACE_WRITE, openProjectPermissions | `official-permission.test.mjs` |
+| `src/studio/studio-controller/routes/editing.mjs` | 248 | createEditingRoutes | `editing-routes.test.mjs` |
 | `src/audio/audio-ops.mjs` | 247 | buildDuckingVolumeExpr, deriveActiveSegments, extractProjectAudio, mergeSpeechRanges, parseSilenceDetect, parseVolumeDetect… | `audio-tool.test.mjs` |
-| `src/studio/studio-controller/routes/editing.mjs` | 247 | createEditingRoutes | `editing-routes.test.mjs` |
-| `src/studio/studio-controller/routes/diag-logs.mjs` | 245 | createDiagLogsController, formatDiagnosticMarkdown | `diag-logs-route.test.mjs`、`host-diagnostics.test.mjs` |
+| `src/studio/studio-controller/routes/diag-logs.mjs` | 246 | createDiagLogsController, formatDiagnosticMarkdown | `diag-logs-route.test.mjs`、`host-diagnostics.test.mjs` |
 | `src/film/storyboard.mjs` | 239 | GROWTH_TYPES, KINDS, MOTIONS, STORYBOARD_FILE, VERSION, normalizeStoryboard… | `storyboard.test.mjs` |
 | `src/batch/service.mjs` | 236 | MAX_IN_FLIGHT, createBatchService, workConversation | `batch-read-derives-state.test.mjs`、`batch-service.test.mjs` |
 | `src/ui/settings/kit.mjs` | 236 | createSettingsKit | **无** |
@@ -101,14 +101,14 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/voice/no996-voice-settings.mjs` | 155 | __testing, createNo996VoiceSettings | `no996-voice-settings.test.mjs` |
 | `src/native/dsh-session-store.mjs` | 154 | createDshSessionStore | `dsh-native-agent-service.test.mjs`、`dsh-session-store-selection.test.mjs`、`native-child-session.test.mjs`、`native-recovery.test.mjs`、`native-session-v2.test.mjs`、`pinned-tool-mask-integration.test.mjs`、`work-conversation.test.mjs`、`work-mode.test.mjs` |
 | `src/tools/vision-browser.mjs` | 153 | withVisionBrowser | **无** |
+| `src/studio/studio-controller/routes/environment.mjs` | 150 | createEnvironmentRoute | `environment-route.test.mjs` |
 | `src/tools/assets-tool.mjs` | 150 | createAssetsTool, flattenFiles | `assets-tool.test.mjs`、`assets-url.test.mjs`、`tool-schema.test.mjs` |
-| `src/studio/studio-controller/routes/environment.mjs` | 149 | createEnvironmentRoute | `environment-route.test.mjs` |
 | `src/studio/register-film-tools.mjs` | 148 | createFilmToolRegistrar | **无** |
 | `src/studio/studio-cli-guard.mjs` | 148 | DEFAULT_STUDIO_PORT, createStudioCliGuard, homeDigest, installedVersion, studioHome | `studio-cli-guard.test.mjs` |
+| `src/auth/auth-bridge.mjs` | 146 | dispatchAuthAction, registerAuthBridge | `workbench-auth.test.mjs` |
 | `src/project/workspace-archive.mjs` | 146 | createArchiveWatcher | `workspace-archive.test.mjs` |
-| `src/auth/auth-bridge.mjs` | 145 | dispatchAuthAction, registerAuthBridge | `workbench-auth.test.mjs` |
+| `src/studio/studio-controller/routes/film-mode.mjs` | 145 | createFilmModeRoutes | `film-mode-route.test.mjs` |
 | `src/tools/film-tool.mjs` | 145 | createFilmTool, exportReadiness, summarizeFilm | `film-tool-studio-note.test.mjs`、`studio-tools.test.mjs`、`tool-schema.test.mjs` |
-| `src/studio/studio-controller/routes/film-mode.mjs` | 144 | createFilmModeRoutes | `film-mode-route.test.mjs` |
 | `src/film/spoken-blueprint.mjs` | 142 | MAX_SPOKEN_BEATS, MAX_SPOKEN_COPY, MAX_SPOKEN_SENTENCES, addMeasuredAccents, buildSpokenBlueprint, planSpokenCopy… | `spoken-bgm.test.mjs`、`spoken-blueprint.test.mjs`、`spoken-project.test.mjs` |
 | `src/film/timeline-operations.mjs` | 142 | TimelineEditError, applyTimelineOperations | `timeline-operations.test.mjs` |
 | `src/asr/asr-audio.mjs` | 140 | TARGET, extractPcm, parseProbeOutput, probeMedia, resolveFfmpeg, runFfmpeg | `asr-audio.test.mjs`、`asr-media.test.mjs` |
@@ -120,8 +120,8 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/project/editing-prefs.mjs` | 136 | createEditingPrefs | `editing-prefs.test.mjs`、`editor-fullscreen.test.mjs` |
 | `src/host/component-updates.mjs` | 135 | COMPONENT_CHECK_INTERVAL, createComponentUpdates | `component-updates.test.mjs` |
 | `src/host/film-mode-store.mjs` | 130 | FILM_MODE_FILE, createFilmModeStore, defaultFilmModePath | `film-mode-route.test.mjs`、`film-mode.test.mjs` |
+| `src/studio/studio-controller/routes/diagnose.mjs` | 128 | createDiagnoseRoute | `diagnose-route.test.mjs` |
 | `src/studio/studio-proxy/upstream.mjs` | 128 | COMMAND_FAILURE, RESPONSE_HEADERS, SAFE_HEADERS, ancestorsFor, bindStudioListener, fail… | `plugin-surface.test.mjs`、`studio-listener.test.mjs` |
-| `src/studio/studio-controller/routes/diagnose.mjs` | 127 | createDiagnoseRoute | `diagnose-route.test.mjs` |
 | `src/tools/fonts-tool.mjs` | 127 | buildFontStack, createFontsTool | `fonts-tool.test.mjs`、`tool-schema.test.mjs` |
 | `src/auth/login-remember.mjs` | 124 | createLoginRememberStore | `login-remember.test.mjs` |
 | `src/ui/editing-footer.mjs` | 124 | createEditingFooter, installEditingFooterStyle | **无** |
@@ -140,13 +140,13 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/host/plugin-log.mjs` | 116 | createPluginLog, redact | `plugin-log.test.mjs` |
 | `src/native/film-skill-provider.mjs` | 116 | registerFilmSkillProvider | `film-runtime-plan.test.mjs` |
 | `src/studio/runtime-preview.mjs` | 115 | LIVE_CHANNELS, createRuntimePreview, createRuntimePreviewTool | `runtime-preview.test.mjs` |
-| `src/studio/studio-controller/routes/bootstrap.mjs` | 115 | createBootstrapRoute | `bootstrap-route.test.mjs` |
 | `src/tools/get-tool.mjs` | 115 | createGetTool | `get-tool.test.mjs`、`studio-tools.test.mjs`、`tool-schema.test.mjs` |
 | `src/dev/dev-live-sse.mjs` | 114 | createDevLiveSse | `dev-browser-portal.test.mjs` |
 | `src/official/official-event-stream.mjs` | 113 | attachOfficialEventStream | `official-event-stream.test.mjs` |
 | `src/voice/install-no996-provider.mjs` | 113 | installNo996Provider, openfilmPresent, preferNo996Defaults, preferNo996ForTts, resolveSharedHome | `no996-studio-bridge.test.mjs`、`voice-bridge.test.mjs` |
 | `src/asr/asr-text.mjs` | 112 | countChars, formatTimecode, ribbonTimes, round3, splitSentences, textWeight… | `asr-text.test.mjs` |
-| `src/studio/studio-controller/routes/system.mjs` | 111 | createSystemRoutes | 读源码：`system-routes.test.mjs` |
+| `src/studio/studio-controller/routes/bootstrap.mjs` | 112 | createBootstrapRoute | `bootstrap-route.test.mjs` |
+| `src/studio/studio-controller/routes/system.mjs` | 112 | createSystemRoutes | 读源码：`system-routes.test.mjs` |
 | `src/studio/studio-http.mjs` | 111 | createStudioHttp | `studio-http.test.mjs` |
 | `src/studio/drop-catcher.mjs` | 106 | installDropCatcher | `drop-catcher.test.mjs` |
 | `src/native/dsh-event-map.mjs` | 105 | convertToolContent, mapToolCallForUi, parseToolArgs, planEntriesFromTool | **无** |
@@ -158,9 +158,9 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/studio/desktop-loopback.mjs` | 102 | startDesktopLoopback | **无** |
 | `src/batch/film-target.mjs` | 101 | PART_DIR, filmSources, rebaseForPart, rebaseSource, workFilmPath, workFolder… | `film-target.test.mjs` |
 | `src/host/creation-library.mjs` | 101 | createCreationLibrary | `creation-library.test.mjs` |
+| `src/studio/studio-controller/routes/batch.mjs` | 101 | createBatchRoutes | `batch-routes.test.mjs` |
 | `src/host/vision-auth-store.mjs` | 100 | VISION_OPERATIONS, VISION_SCOPES, computeSourceRevision, createVisionAuthStore | `vision-auth-intent.test.mjs` |
 | `src/native/instruction-inventory.mjs` | 100 | headOf, instructionChain, projectRootOf | `agent-overlays.test.mjs` |
-| `src/studio/studio-controller/routes/batch.mjs` | 100 | createBatchRoutes | `batch-routes.test.mjs` |
 | `src/host/bridge-trace.mjs` | 99 | createBridgeTrace | `bridge-trace.test.mjs` |
 | `src/host/perf-metrics.mjs` | 99 | createPerfMetrics, createSeries | `perf-metrics.test.mjs`、`perf-routes.test.mjs` |
 | `src/project/project-instructions.mjs` | 99 | INSTRUCTIONS, ensureProjectInstructions, upgradeProjectInstructions | `project-instructions.test.mjs` |
@@ -170,12 +170,12 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/host/host-components.mjs` | 96 | createHostComponentDetector | `host-components.test.mjs` |
 | `src/asr/asr-segments.mjs` | 95 | SEGMENT_LIMITS, normalizeSegments, planSegments | `asr-segments.test.mjs` |
 | `src/film/character-theater-archive.mjs` | 94 | CHARACTER_EXCERPT_SECONDS, CHARACTER_PAGE, CHARACTER_THEATER_SHA256, CHARACTER_THEATER_TITLE_ID, CHARACTER_TITLE_SELECTOR, adaptLocalCharacterTheater… | `character-theater-archive.test.mjs` |
+| `src/dev/dev-routes.mjs` | 92 | registerDevRoutes | **无** |
 | `src/film/motion-recipe.mjs` | 92 | motionToRecipe | `motion-recipe.test.mjs` |
 | `src/native/film-skill-selection.mjs` | 92 | filmSkillCatalog, selectedSkillContext, skillListing | `creation-library.test.mjs`、`film-skill-selection.test.mjs`、`pinned-skill-isolation.test.mjs` |
-| `src/dev/dev-routes.mjs` | 91 | registerDevRoutes | **无** |
 | `src/film/recipe-zip.mjs` | 90 | readRecipeZip, writeRecipeZip, writeZip | `local-template-store.test.mjs`、`motion-import.test.mjs`、`motion-package.test.mjs`、`template-recipe-rpc.test.mjs` |
 | `src/asr/asr-sensevoice.mjs` | 89 | createSenseVoiceRecognizer, loadSherpa | **无** |
-| `src/studio/studio-controller/routes/perf.mjs` | 86 | createPerfRoutes | `perf-routes.test.mjs` |
+| `src/studio/studio-controller/routes/perf.mjs` | 87 | createPerfRoutes | `perf-routes.test.mjs` |
 | `src/film/offline-asset-store.mjs` | 84 | OFFLINE_ASSET_NAME, installVerifiedOfflineAssets, installedOfflineAssetVersion, offlineAssetLibrary | `offline-asset-store.test.mjs` |
 | `src/studio/studio-controller/turns.mjs` | 84 | createTurnLog | `turn-log.test.mjs` |
 | `src/tools/mode-tool.mjs` | 84 | createModeTool | `pinned-tool-mask-integration.test.mjs`、`tool-schema.test.mjs`、`work-mode.test.mjs` |
@@ -186,12 +186,12 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/host/preset-report.mjs` | 80 | reportPresetStatus | `preset-report.test.mjs` |
 | `src/native/agent-tool-mask.mjs` | 80 | createAgentToolMask | `agent-tool-mask.test.mjs`、`pinned-tool-mask-integration.test.mjs` |
 | `src/official/official-event-hub.mjs` | 80 | createOfficialEventHub | `export-approval-bridge.test.mjs`、`official-event-stream.test.mjs`、`runtime-preview.test.mjs` |
+| `src/studio/studio-controller/routes/diagnostics.mjs` | 80 | createDiagnosticsRoutes | `client-log-route.test.mjs`、`drag-probe-route.test.mjs` |
 | `src/project/project-trash.mjs` | 79 | TRASH_DIR, createProjectTrash | `project-trash.test.mjs` |
-| `src/studio/studio-controller/routes/diagnostics.mjs` | 79 | createDiagnosticsRoutes | `client-log-route.test.mjs`、`drag-probe-route.test.mjs` |
 | `src/film/brand-logo-layer.mjs` | 78 | applyBrandLogo, brandLogoOps, hasBrandLogo | `brand-logo-layer.test.mjs` |
+| `src/studio/studio-controller/routes/brand.mjs` | 78 | createBrandRoutes | 读源码：`brand-route.test.mjs` |
 | `src/batch/studio-port.mjs` | 77 | createStudioBatchPort | `studio-port.test.mjs` |
 | `src/host/agent-extension-settings.mjs` | 77 | createAgentExtensionSettings | `agent-extension-settings.test.mjs` |
-| `src/studio/studio-controller/routes/brand.mjs` | 77 | createBrandRoutes | 读源码：`brand-route.test.mjs` |
 | `src/film/motion-import/no996.mjs` | 76 | fromNo996Motion | **无** |
 | `src/studio/studio-proxy/plugin-surface.mjs` | 76 | createPluginSurfaceProxy | `plugin-surface.test.mjs` |
 | `index.js` | 75 | apply, inject | 读源码：`lint.test.mjs`、`offline-asset-store.test.mjs`、`preferences.test.mjs`、`release-check.test.mjs`、`template-recipe-rpc.test.mjs` |
@@ -204,9 +204,9 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/film/template-cover.mjs` | 67 | COVER_LIMITS, attachCover, coverAsset, coverPrompt, drawTemplateCover, withCover | `template-cover.test.mjs` |
 | `src/native/session/recovery.mjs` | 67 | createBindingRecovery | `native-recovery.test.mjs` |
 | `src/official/offline-pack-templates.mjs` | 66 | createOfflineTemplateProject, listOfflineTemplates | `offline-pack-templates.test.mjs` |
+| `src/studio/studio-controller/routes/debug-url.mjs` | 66 | createDebugUrlRoute | `debug-url-route.test.mjs` |
 | `src/asr/asr-refine.mjs` | 65 | REFINE_REASONS, buildRefinePrompt, parseRefineReply, refineTranscript | `asr-refine.test.mjs` |
 | `src/film/film-summary.mjs` | 65 | summarizeFilm | `film-summary.test.mjs`、`timeline-layout.test.mjs` |
-| `src/studio/studio-controller/routes/debug-url.mjs` | 65 | createDebugUrlRoute | `debug-url-route.test.mjs` |
 | `src/host/creation-capabilities.mjs` | 64 | GROUPS, capabilityChoices, createCapabilityPolicy | `creation-capabilities.test.mjs` |
 | `src/studio/studio-library-patch.mjs` | 64 | SENSE_VOICE_ABOUT, SENSE_VOICE_ID, SENSE_VOICE_MODEL, applyStudioLibraryPatch | `studio-library-patch.test.mjs` |
 | `src/host/chat-trace.mjs` | 63 | createChatTrace, describeEvent | `chat-trace.test.mjs` |
@@ -214,9 +214,9 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/film/library-transition.mjs` | 62 | planLibraryTransition | `library-transition.test.mjs` |
 | `src/studio/kernel-vision-patch.mjs` | 62 | applyKernelVisionPatch | **无** |
 | `src/host/diagnostic-snapshot.mjs` | 60 | createDiagnosticSnapshot, diagnosticSnapshotEntry | `host-diagnostics.test.mjs`、`native-recovery.test.mjs` |
+| `src/project/archive-bridge.mjs` | 60 | registerArchiveBridge | **无** |
 | `src/project/editing-archive-batch.mjs` | 60 | createEditingArchiveBatch | `editing-archive-batch.test.mjs` |
 | `src/project/editing-filter.mjs` | 60 | SESSION_FALLBACK, filterEditing, matchRange, normalizeQuery, projectDisplayTitle, sessionDisplayTitle | `editing-filter.test.mjs` |
-| `src/project/archive-bridge.mjs` | 59 | registerArchiveBridge | **无** |
 | `src/studio/studio-proxy/websocket.mjs` | 58 | MAX_FRAME, WS_GUID, frames, wsFrame | **无** |
 | `src/film/motion-import/index.mjs` | 56 | LOCAL_MOTION_BYTES, MOTION_UPLOAD_TYPE, importMotion | `motion-import.test.mjs` |
 | `src/studio/focus-layout.mjs` | 55 | findSidebarFrame, focusSidebar, getStudioPresentation, setStudioPresentation, subscribeStudioPresentation | `focus-layout.test.mjs` |
@@ -224,7 +224,7 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/studio/editor-notice.mjs` | 54 | createEditorNotice | **无** |
 | `src/film/template-reference.mjs` | 53 | TEMPLATE_REFERENCE_FILE, projectTemplateContext, templateReferenceForRecipe | `template-reference.test.mjs` |
 | `src/ui/shell-extras.mjs` | 52 | shellUiInjection, shellUiVersion | `shell-extras.test.mjs`、`shell-ui-asi.test.mjs` |
-| `src/film/template-bridge.mjs` | 50 | registerTemplateBridge | `template-bridge.test.mjs` |
+| `src/film/template-bridge.mjs` | 51 | registerTemplateBridge | `template-bridge.test.mjs` |
 | `src/native/film-mode.mjs` | 50 | FILM_MODE_ORDER, FILM_PRESET, defaultFilmMode, filmModeOptions, filmModeView, isFilmAgent… | `film-mode-route.test.mjs`、`film-mode.test.mjs` |
 | `src/host/brand-memory.mjs` | 49 | openBrandMemory | `project-brand.test.mjs` |
 | `src/studio/restart-backend.mjs` | 49 | STUDIO_WAIT_MS, STUDIO_WAIT_SECONDS, createBackendRestart, requestBackendRestart | `restart-backend.test.mjs` |
@@ -238,33 +238,34 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 | `src/native/starter-prompts.mjs` | 40 | MAX_STARTERS, STARTER_IDS, createProjectStarters, starterPromptsFor | `starter-prompts.test.mjs` |
 | `src/film/market-index.mjs` | 38 | buildMarketIndex, marketEntry, readMarketIndex | `market-index.test.mjs` |
 | `src/film/template-layouts.mjs` | 38 | installedTemplatePath, readBundledTemplateLayouts, selectBundledTemplateLayout | `official-templates.test.mjs` |
+| `src/studio/studio-controller/routes/assets.mjs` | 38 | createAssetRoutes | **无** |
 | `src/tools/draft-tool.mjs` | 38 | createDraftTool | `draft-tool.test.mjs`、`tool-schema.test.mjs` |
 | `src/film/spoken-project.mjs` | 37 | spokenProjectFiles | `spoken-bgm.test.mjs`、`spoken-project.test.mjs` |
-| `src/studio/studio-controller/routes/assets.mjs` | 37 | createAssetRoutes | **无** |
 | `src/studio/panel-keepalive.mjs` | 36 | createActivationStore | `panel-keepalive.test.mjs` |
+| `src/studio/studio-controller/routes/creation-library.mjs` | 36 | registerCreationLibraryRoute | **无** |
 | `src/ui/agent-extension-controls.mjs` | 36 | createAgentExtensionControls | `agent-extension-controls.test.mjs` |
 | `src/ui/style-lab.mjs` | 36 | styleLabInjection, styleLabVersion | `style-lab.test.mjs` |
-| `src/studio/studio-controller/routes/creation-library.mjs` | 35 | registerCreationLibraryRoute | **无** |
 | `src/asr/asr-media.mjs` | 34 | createMediaEdge | `asr-media.test.mjs` |
 | `src/official/official-model-catalog.mjs` | 34 | officialModelOptions | **无** |
 | `src/tools/guide-tool.mjs` | 34 | createGuideTool | `tool-schema.test.mjs` |
 | `src/host/capability-settings.mjs` | 33 | createCapabilitySettings | `creation-capabilities.test.mjs` |
 | `src/project/editing-session-target.mjs` | 33 | NATIVE_EDITING_SESSION_ID, resolveEditingSessionTarget | **无** |
+| `src/studio/panel-failure.mjs` | 33 | safeStudioFailureCode, startDesktopStudio, studioFailureSummary | `editing-archive-batch.test.mjs`、`panel-bootstrap-fallback.test.mjs` |
 | `src/tools/export-policy.mjs` | 32 | createExportPolicy | **无** |
 | `src/project/editing-project-delete.mjs` | 31 | createEditingProjectDelete | `editing-project-delete.test.mjs` |
-| `src/studio/studio-controller/routes/capabilities.mjs` | 30 | registerCapabilityRoute | **无** |
+| `src/studio/studio-controller/routes/capabilities.mjs` | 31 | registerCapabilityRoute | **无** |
 | `src/host/dsh-ai.mjs` | 29 | createDshAskAgent | `spoken-creation.test.mjs` |
 | `src/project/editing-sessions.mjs` | 29 | buildEditingProjects | `editing-sessions.test.mjs` |
 | `src/host/distribution.mjs` | 28 | isReleasePackage | `dev-browser-portal.test.mjs` |
 | `src/studio/studio-upstream-contract.mjs` | 28 | adaptStudioInstance, matchesStudioHealth, studioContract | `studio-upstream-contract.test.mjs` |
 | `src/film/template-prompts.mjs` | 27 | TEMPLATES_FILE, readActiveTemplates, writeActiveTemplates | `template-prompts.test.mjs` |
 | `src/host/elevation.mjs` | 26 | createElevationProbe | `elevation.test.mjs` |
+| `src/studio/studio-controller/browser-admission.mjs` | 26 | admitBrowser, isBrowserPeer | **无** |
 | `src/host/host-paths.mjs` | 25 | installHostPathBridge | `host-paths.test.mjs` |
 | `src/studio/mic-delegation.mjs` | 25 | STUDIO_FRAME_ALLOW, micDelegation | `mic-delegation.test.mjs` |
-| `src/studio/panel-failure.mjs` | 25 | safeStudioFailureCode, startDesktopStudio, studioFailureSummary | `editing-archive-batch.test.mjs`、`panel-bootstrap-fallback.test.mjs` |
 | `src/film/draft-session.mjs` | 24 | MAX_DRAFT_OPERATIONS, appendDraft, startDraft, undoDraft | `draft-session.test.mjs` |
 | `src/native/film-intent.mjs` | 23 | inferAutoFilmPhase, isSimpleFilmQuestion | `film-intent.test.mjs` |
-| `src/studio/studio-controller/routes/agent-extensions.mjs` | 22 | registerAgentExtensionsRoute | `agent-extensions-route.test.mjs` |
+| `src/studio/studio-controller/routes/agent-extensions.mjs` | 23 | registerAgentExtensionsRoute | `agent-extensions-route.test.mjs` |
 | `src/official/official-attachment.mjs` | 20 | officialUploadSource | `official-attachment.test.mjs` |
 | `src/native/mic-failure.mjs` | 16 | MIC_FAILURES, micFailureCode | `mic-failure.test.mjs` |
 | `src/official/work-conversation.mjs` | 15 | WORK_CONVERSATION_PREFIX, isWorkConversation, workConversationId | `work-conversation.test.mjs` |
@@ -287,20 +288,21 @@ rot-if: 新增/删除模块或测试（重新生成即可）
 - `src/native/dsh-event-map.mjs`（105 行）
 - `src/studio/desktop-loopback.mjs`（102 行）
 - `src/dev/dev-badge-client.js`（98 行）
-- `src/dev/dev-routes.mjs`（91 行）
+- `src/dev/dev-routes.mjs`（92 行）
 - `src/asr/asr-sensevoice.mjs`（89 行）
 - `src/studio/studio-status-styles.mjs`（81 行）
 - `src/film/motion-import/no996.mjs`（76 行）
 - `src/studio/kernel-vision-patch.mjs`（62 行）
-- `src/project/archive-bridge.mjs`（59 行）
+- `src/project/archive-bridge.mjs`（60 行）
 - `src/studio/studio-proxy/websocket.mjs`（58 行）
 - `src/studio/editor-notice.mjs`（54 行）
-- `src/studio/studio-controller/routes/assets.mjs`（37 行）
-- `src/studio/studio-controller/routes/creation-library.mjs`（35 行）
+- `src/studio/studio-controller/routes/assets.mjs`（38 行）
+- `src/studio/studio-controller/routes/creation-library.mjs`（36 行）
 - `src/official/official-model-catalog.mjs`（34 行）
 - `src/project/editing-session-target.mjs`（33 行）
 - `src/tools/export-policy.mjs`（32 行）
-- `src/studio/studio-controller/routes/capabilities.mjs`（30 行）
+- `src/studio/studio-controller/routes/capabilities.mjs`（31 行）
+- `src/studio/studio-controller/browser-admission.mjs`（26 行）
 - `src/studio/studio-controller/http-body.mjs`（15 行）
 
 ## 已登记排除

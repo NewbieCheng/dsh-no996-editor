@@ -1,3 +1,4 @@
+import { admitBrowser } from '../browser-admission.mjs';
 import { basename } from 'node:path';
 
 import { buildEditingProjects } from '../../../project/editing-sessions.mjs';
@@ -36,15 +37,15 @@ export function createEditingRoutes({
 }) {
   track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-sessions',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) {
         res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED');
         return;
       }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       try {
         // The proxy is created during Host startup; a sidebar refresh can arrive
         // before it resolves. Waiting forever left the list stuck on "正在读取"
@@ -88,15 +89,15 @@ export function createEditingRoutes({
   // conversation ID. Authorize the Owner browser, then read only that binding.
   track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-session-target',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) {
         res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED');
         return;
       }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       const body = await readJsonBody(req, 512);
       if (Object.keys(body).some(key => !['sessionId', 'open'].includes(key)) ||
           (body.open !== undefined && body.open !== true) || typeof body.sessionId !== 'string' || !NATIVE_EDITING_SESSION_ID.test(body.sessionId)) {
@@ -127,12 +128,12 @@ export function createEditingRoutes({
   // Project presentation is local; session preferences are DSH operations.
   track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-prefs',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) { res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       const body = await readJsonBody(req);
       const projectId = typeof body.projectId === 'string' ? body.projectId : '';
       if (!/^[A-Za-z0-9_-]{6,40}$/.test(projectId)) { res.writeHead(400).end('BAD_PROJECT'); return; }
@@ -159,12 +160,12 @@ export function createEditingRoutes({
   }));
   if (recoverBindings) track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-recovery',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) { res.writeHead(admission.rejection).end(); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end(); return; }
       const body = await readJsonBody(req, 512);
       const apply = body?.action === 'restore' && body.confirmed === true && typeof body.token === 'string';
       if (!apply && body?.action !== 'preview') { res.writeHead(400).end(); return; }
@@ -176,12 +177,12 @@ export function createEditingRoutes({
   }));
   if (archiveBatch) track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-archive-batch',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) { res.writeHead(admission.rejection).end(); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end(); return; }
       const body = await readJsonBody(req);
       if (!['preview', 'archive', 'restore'].includes(body.action) || (body.action !== 'preview' && body.confirmed !== true)) {
         res.writeHead(400).end('INVALID_ARCHIVE_ACTION'); return;
@@ -195,12 +196,12 @@ export function createEditingRoutes({
   // Archive / restore the project's bound conversation from the editing list.
   track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-archive',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) { res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       const body = await readJsonBody(req);
       const projectId = typeof body.projectId === 'string' ? body.projectId : '';
       if (!/^[A-Za-z0-9_-]{6,40}$/.test(projectId)) { res.writeHead(400).end('BAD_PROJECT'); return; }
@@ -218,12 +219,12 @@ export function createEditingRoutes({
   // chat records are never dropped for a project that stayed on disk.
   track(register({
     kind: 'exact', path: '/api/no996-openfilm/editing-delete-project',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) { res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       const body = await readJsonBody(req);
       const projectId = typeof body.projectId === 'string' ? body.projectId : '';
       if (!/^[A-Za-z0-9_-]{6,40}$/.test(projectId)) { res.writeHead(400).end('BAD_PROJECT'); return; }

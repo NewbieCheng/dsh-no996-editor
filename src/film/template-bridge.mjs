@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../studio/studio-controller/browser-admission.mjs';
 // The route runs on DSH's existing Web server; it is not an independent listener.
 export function registerTemplateBridge(ctx, { webOrigin, list, create, isDisposed }) {
   const web = new URL(webOrigin);
@@ -10,7 +11,7 @@ export function registerTemplateBridge(ctx, { webOrigin, list, create, isDispose
     if (isDisposed()) return reply(res, 503, { error: 'UNAVAILABLE' });
     const admission = ctx.connection.admit({ headers: req.headers });
     if ('rejection' in admission) return reply(res, admission.rejection, { error: 'AUTH' });
-    if (admission.peer.id !== ctx.connection.browserPeer.id) return reply(res, 403, { error: 'AUTH' });
+    if (!isBrowserPeer(ctx, req.headers, admission.peer)) return reply(res, 403, { error: 'AUTH' });
     // A trusted browser credential is necessary, but never substitutes for the
     // carrier's authority and origin checks. Desktop forwarding may omit Origin.
     let host;

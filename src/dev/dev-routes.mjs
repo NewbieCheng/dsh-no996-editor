@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../studio/studio-controller/browser-admission.mjs';
 // Dev-only debug editor & standalone routes (`src/dev/`).
 //
 // Physically excluded from production `.tgz` packages (`package.json` +
@@ -62,7 +63,7 @@ export function registerDevRoutes({
       if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
       if ('rejection' in admission) { res.writeHead(admission.rejection).end(); return; }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
+      if (!isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       let items = [];
       try { items = await listTemplates(templatesRoot); } catch { /* empty */ }
       const escape = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);

@@ -1,3 +1,4 @@
+import { isBrowserPeer } from '../browser-admission.mjs';
 // Panel diagnostics: the enum-only event sink the page reports through.
 //
 // Deliberately tiny and closed: an event name must be in the fixed list, the body
@@ -13,7 +14,7 @@ export function createDiagnosticsRoutes({ ctx, log, clientEvents, register, trac
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end(); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end(); return; }
       const chunks = [];
       let size = 0;
       const finish = (status) => { if (!res.writableEnded) res.writeHead(status).end(); };
@@ -49,7 +50,7 @@ export function createDiagnosticsRoutes({ ctx, log, clientEvents, register, trac
       res.setHeader('cache-control', 'no-store');
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
       const admission = ctx.connection.admit({ headers: req.headers });
-      if ('rejection' in admission || admission.peer.id !== ctx.connection.browserPeer.id) { res.writeHead(403).end(); return; }
+      if ('rejection' in admission || !isBrowserPeer(ctx, req.headers, admission.peer)) { res.writeHead(403).end(); return; }
       const chunks = [];
       let size = 0;
       const finish = (status) => { if (!res.writableEnded) res.writeHead(status).end(); };

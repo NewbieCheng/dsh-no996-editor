@@ -10,7 +10,18 @@ test('desktop bootstrap preserves Host failures instead of masking them with con
   }
 });
 
-test('desktop fallback is reserved for missing route and transport failure', async () => {
+test('desktop retries an empty 400 through loopback but preserves explicit refusals', async () => {
+  const fail = fields => async () => { throw Object.assign(new Error('host'), fields); };
+  const bare = { httpStatus: 400, emptyResponse: true };
+  assert.equal(await startDesktopStudio(fail(bare), async () => 'ready'), 'ready');
+  for (const fields of [{ ...bare, emptyResponse: false }, { ...bare, code: 'DSH_SESSION_REQUIRED' }, { ...bare, httpStatus: 401 }, { ...bare, httpStatus: 403 }]) {
+    await assert.rejects(startDesktopStudio(fail(fields), async () => 'unexpected'), /host/);
+  }
+  await assert.rejects(startDesktopStudio(fail(bare), fail({ message: 'HTTP 503 (console)' })), /503/);
+  await assert.rejects(startDesktopStudio(fail(bare), fail({ message: 'offline' })), /host/);
+});
+
+test('desktop fallback handles missing route and transport failure', async () => {
   for (const error of [Object.assign(new Error('missing'), { httpStatus: 404 }), new TypeError('network')]) {
     assert.equal(await startDesktopStudio(async () => { throw error; }, async () => 'legacy'), 'legacy');
   }

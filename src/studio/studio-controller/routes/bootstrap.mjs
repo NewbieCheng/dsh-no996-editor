@@ -1,3 +1,4 @@
+import { admitBrowser } from '../browser-admission.mjs';
 // The panel's bootstrap call: authenticate, make sure Studio is up, hand the
 // response to the proxy's `bootstrap`, which writes the editor origin (and, in
 // desktop mode, a one-time ticket).
@@ -19,19 +20,17 @@ export function createBootstrapRoute({
 }) {
   const unregisterBootstrap = track(register({
     kind: 'exact', path: '/api/no996-openfilm/bootstrap',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (isDisposed()) { res.writeHead(503).end('STUDIO_DISPOSED'); return; }
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
       // Use DSH's own Host/Origin and authenticated-peer fence. It intentionally
       // accepts a missing Origin when the authenticated request is otherwise
       // trusted; requiring an Origin here rejects valid local browser requests.
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) {
         res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return;
-      }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) {
-        res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return;
       }
       const bootStarted = Date.now();
       let stage = 'validate';
@@ -81,16 +80,14 @@ export function createBootstrapRoute({
   // in place. Nothing here opens a second session or extends a browser session.
   const unregisterRenewal = track(register({
     kind: 'exact', path: '/api/no996-openfilm/renew-session',
-    async handler(req, res) {
+    async handler(req, res, peer) {
       res.setHeader('cache-control', 'no-store');
       if (isDisposed()) { res.writeHead(503).end('STUDIO_DISPOSED'); return; }
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
-      const admission = ctx.connection.admit({ headers: req.headers });
+      const admission = admitBrowser(ctx, req, peer);
+      if (admission.browserRequired) { res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return; }
       if ('rejection' in admission) {
         res.writeHead(admission.rejection).end(admission.rejection === 403 ? 'DSH_ORIGIN_REJECTED' : 'DSH_SESSION_REQUIRED'); return;
-      }
-      if (admission.peer.id !== ctx.connection.browserPeer.id) {
-        res.writeHead(403).end('DSH_BROWSER_REQUIRED'); return;
       }
       const surface = req.headers['x-no996-surface'];
       const desktop = surface === 'dsh-app://app' || surface === 'app://app';
