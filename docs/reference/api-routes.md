@@ -8,8 +8,14 @@ rot-if: 新增或删除任何 /api 路由（重新生成即可）
 
 # HTTP 路由（自动生成）
 
-> 生成命令：`npm run docs:gen`。共 **31** 条。**不要手改**——改了也会被 `--check` 判为过期。
+> 生成命令：`npm run docs:gen`。共 **32** 条。**不要手改**——改了也会被 `--check` 判为过期。
 > 方法列来自 handler 里的 `request.method` 判断，可能不完整；镜像路由（如代理）不在此表。
+
+## /api/no996-native/
+
+| 方法 | 路径 | 类型 | 处理位置 |
+|---|---|---|---|
+| — | `/api/no996-native` | exact | `src/host/composition/native-studio-host.mjs:506` |
 
 ## /api/no996-openfilm/
 

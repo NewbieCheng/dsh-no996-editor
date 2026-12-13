@@ -6,8 +6,20 @@ import { createWorkbenchAuth } from './src/auth/workbench-auth.mjs';
 import { registerNo996LlmProvider } from './src/native/no996-llm-provider.mjs';
 import { registerNo996WebProvider } from './src/native/no996-web-provider.mjs';
 import { applyKernelVisionPatch } from './src/studio/kernel-vision-patch.mjs';
+import { createNativeStudioHost } from './src/host/composition/native-studio-host.mjs';
 
-export const inject = ['tools', 'connection', 'webServer', 'llm', 'agentDefaultModel', 'storageDomain', 'sessionController', 'systemPrompt', 'agents'];
+export const inject = [
+  'tools',
+  'connection',
+  'connection.authentication',
+  'webServer',
+  'llm',
+  'agentDefaultModel',
+  'storageDomain',
+  'sessionController',
+  'systemPrompt',
+  'agents',
+];
 
 /** Register OpenFilm draft tool, No996 LLM/Web adapters, and the Studio host controller. */
 export function apply(ctx) {
@@ -57,6 +69,14 @@ export function apply(ctx) {
   ctx.effect(() => llmReg.dispose, 'no996: llm adapter');
   const webReg = registerNo996WebProvider(ctx, { auth: workbenchAuth, onWalletDirty });
   ctx.effect(() => webReg.dispose, 'no996: web providers');
+
+  ctx.effect(
+    () => {
+      const nativeHost = createNativeStudioHost(ctx);
+      return () => nativeHost.dispose();
+    },
+    'no996: native studio host',
+  );
 
   ctx.effect(
     () => createStudioController(ctx, startStudioProxy, {

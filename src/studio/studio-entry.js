@@ -17,6 +17,7 @@ import { installDragProbe } from './drag-probe.mjs';
 import { installDropCatcher } from './drop-catcher.mjs';
 import { createDiagnosticsStore, createHostDiagnostics, installHostDiagnosticsStyle } from '../ui/host-diagnostics.mjs';
 import { installStudioStatusStyle } from './studio-status-styles.mjs';
+import { createNativeWorkbench } from '../client/workbench/NativeWorkbench.mjs';
 
 window.__ModuleLoader__.load({
   id: '@newbiecheng/dsh-no996-editor',
@@ -97,13 +98,20 @@ window.__ModuleLoader__.load({
     // The real panel is rendered once and then only shown or hidden; `main`
     // receives a placeholder that reports selection (see panel-keepalive.mjs).
     const activation = createActivationStore();
+    const nativeBridge = { layout: null, openDiagnostics: null };
     function PanelSeat() {
       const ref = React.useRef(null);
+      const NativeWorkbench = React.useMemo(
+        () => createNativeWorkbench(React, { layoutService: nativeBridge.layout, openDiagnostics: nativeBridge.openDiagnostics }),
+        [],
+      );
       React.useEffect(() => {
         activation.enter(ref.current);
         return () => activation.leave();
       }, []);
-      return h('div', { ref, style: { width: '100%', height: '100%', minWidth: 0, minHeight: 0 } });
+      return h('div', { ref, style: { width: '100%', height: '100%', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+        h(NativeWorkbench),
+      );
     }
     function PanelKeepAlive(props) {
       const [shown, setShown] = React.useState(activation.isActive());
@@ -347,8 +355,30 @@ window.__ModuleLoader__.load({
     // a shell corner: it is this plugin's chrome and never injected into the
     // OpenFilm page. Only its styles are installed here.
     if (typeof document !== 'undefined') ctx.effect(() => installBatchPanelStyle(document), 'openfilm: batch styles');
+        const layout = ctx.get('layout');
+        nativeBridge.layout = layout;
+        nativeBridge.openDiagnostics = diagnostics.open;
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, locale: NS }, PanelSeat));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL, order: 21, locale: NS, label: () => t('panel') }, PanelIcon));
+        if (layout) {
+          function NativeSessionContextSection() {
+            return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 0', fontSize: 12 } },
+              h('div', { style: { opacity: 0.8 } }, '视频创作台'),
+              h('button', {
+                type: 'button',
+                onClick: () => layout.selectPanel?.(PANEL),
+                style: { padding: '4px 8px', borderRadius: 6, border: '1px solid currentColor', background: 'transparent', color: 'inherit', cursor: 'pointer', alignSelf: 'flex-start' },
+              }, '返回视频创作台'),
+            );
+          }
+          ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
+            name: 'conversation.session.panel.section',
+            id: 'no996-native-context',
+            order: 45,
+            locale: NS,
+            label: () => t('panel'),
+          }, NativeSessionContextSection));
+        }
         // 制片模式：输入框工具行里的一块紧凑控件，紧贴权限位右侧，只在该预设的
         // 会话出现（判定在 Host，页面自己不做预设判断）。追加列表槽，不替换任何
         // 官方控件；没有这个槽的宿主什么都不渲染。
@@ -359,7 +389,6 @@ window.__ModuleLoader__.load({
           label: () => '制片模式',
           inject: sessionId => ({ sessionId }),
         }, FilmModeControl));
-        const layout = ctx.get('layout');
         if (layout) {
           const WorkspaceEditingAction = createWorkspaceEditingAction(React, { t, layout, navigate: areaBus.navigate });
           ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
@@ -383,18 +412,19 @@ window.__ModuleLoader__.load({
         ));
         if (typeof window !== 'undefined') ctx.effect(() => injectSettingsCss(), 'openfilm: settings styles');
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@newbiecheng/dsh-no996-editor', locale: NS, label: () => t('settingsLabel') }, SettingsSection));
-        // `shell.overlay` is rendered for the whole frame lifetime, so the panel
-        // it hosts survives page switches instead of reloading Studio each time.
-        ctx.slots.inject('shell.overlay', () => {
-          const liveLayout = ctx.get('layout');
-          return ctx.slots.register({
-            name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS,
-            inject: () => ({ startStudio, layout: liveLayout, panelLabel: t('studioTitle'), recoverLabel: t('recoverEmbedded'), openDiagnostics: diagnostics.open }),
-          }, PanelKeepAlive);
-        });
-        // Only the embedded editing area borrows the account seat. The default
-        // DSH launcher remains registered and is uncovered when we dispose ours.
-        if (typeof document !== 'undefined') {
+        const legacyStudioEnabled = typeof window !== 'undefined' && window.localStorage?.getItem('no996.legacyStudio') === '1';
+        // Legacy iframe PanelKeepAlive is bypassed in Native Studio mode unless explicitly requested.
+        if (legacyStudioEnabled) {
+          ctx.slots.inject('shell.overlay', () => {
+            const liveLayout = ctx.get('layout');
+            return ctx.slots.register({
+              name: 'shell.overlay', id: 'no996-openfilm-panel', order: 0, locale: NS,
+              inject: () => ({ startStudio, layout: liveLayout, panelLabel: t('studioTitle'), recoverLabel: t('recoverEmbedded'), openDiagnostics: diagnostics.open }),
+            }, PanelKeepAlive);
+          });
+        }
+        // Only the legacy embedded editing area borrows the account seat.
+        if (legacyStudioEnabled && typeof document !== 'undefined') {
           ctx.effect(() => installEditingFooterStyle(document), 'openfilm: editing footer styles');
           const openStudio = () => ctx.get('layout')?.selectPanel?.(PANEL);
           ctx.slots.inject('settings.launcher', () => {
@@ -437,7 +467,8 @@ window.__ModuleLoader__.load({
         }
         // A drop inside the shell iframe cannot name its own path; this frame can.
         if (typeof window !== 'undefined') ctx.effect(() => installHostPathBridge({ window }), 'openfilm: host paths');
-        if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+        // Legacy sidebar workspace-switch injection is disabled in Native Studio mode.
+        if (legacyStudioEnabled && typeof document !== 'undefined' && typeof window !== 'undefined') {
           const install = () => {
             try {
               return installWorkspaceSwitch({
