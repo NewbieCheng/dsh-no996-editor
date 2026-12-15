@@ -16,6 +16,11 @@ node_modules/
 .tmp-*
 # 发布产物不进 git（用 npm pack 生成到 dist/）
 dist/
+# 本地发布说明和交接备份，即使移到仓库根目录也不提交
+/推送规则.local.md
+/发布交接.txt
+/No996-*-release.zip
+/*.bundle
 
 # 本机 pnpm 内容寻址缓存（1.5 GB，绝不入库）
 .pnpm-store/

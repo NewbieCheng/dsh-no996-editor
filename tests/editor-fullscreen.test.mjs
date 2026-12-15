@@ -212,6 +212,11 @@ test('missing media probes keep the 404 and report once per project; background 
   assert.equal(reported.at(-1).code, 'MEDIA_WAVE_FAILED');
   assert.equal(reported.at(-1).detail.mediaType, 'audio');
   assert.equal(reported.at(-1).detail.phase, 'wave');
+  status = 504;
+  await sandbox.fetch(probe + 'private-name.html');
+  assert.equal(reported.at(-1).code, 'MEDIA_PROBE_TIMEOUT');
+  assert.equal(reported.at(-1).detail.factor, 'media-timeout');
+  assert.doesNotMatch(JSON.stringify(reported.at(-1)), /private-name|photos/);
   assert.deepEqual(bannerChecks, []);
 });
 

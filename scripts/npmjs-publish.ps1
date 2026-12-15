@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
   Publish the current package.json version to npmjs.org.
   Reads token from NPM_TOKEN env, .npmjs-token.tmp (local), or global ~/.npmrc
@@ -47,8 +47,20 @@ $npmrc = Join-Path ([System.IO.Path]::GetTempPath()) ("no996-npmjs-" + [guid]::N
 
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("no996-npmjs-publish-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
+$priorConfig = $env:npm_config_userconfig
 try {
+  $env:npm_config_userconfig = $npmrc
+  $account = npm whoami --registry $Registry --fetch-retries=0
+  if ($LASTEXITCODE -ne 0 -or !$account) { throw 'npm authentication failed. Refresh npm login or the selected token. Nothing was published.' }
+  Write-Host "Authenticated as $account"
+  $versions = npm view $Name versions --json --registry $Registry --fetch-retries=0
+  if ($LASTEXITCODE -ne 0) { throw 'Could not verify existing npm versions. Nothing was published.' }
+  if (($versions | ConvertFrom-Json) -contains $Version) { throw "$Name@$Version is already public. Do not upload again." }
   if ($IsMainPackage) {
+    $kernel = $pkg.dependencies.openfilm -replace '^npm:', ''
+    $pin = (Get-Content (Join-Path $Root 'package-lock.json') -Raw | ConvertFrom-Json).packages.'node_modules/openfilm'
+    $integrity = npm view $kernel dist.integrity --registry $Registry --fetch-retries=0
+    if ($LASTEXITCODE -ne 0 -or !$integrity -or $integrity -cne $pin.integrity) { throw "Verify $kernel on npm and its integrity before publishing the editor." }
     Write-Host "Building…"
     npm run build
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
@@ -76,16 +88,15 @@ try {
   }
 
   Write-Host "Publishing $Name@$Version → $Registry"
-  $env:npm_config_userconfig = $npmrc
-  node (Join-Path $env:ProgramFiles 'nodejs\node_modules\npm\bin\npm-cli.js') publish $publishTarget --registry $Registry --access public --loglevel notice
+  npm publish $publishTarget --registry $Registry --access public --loglevel notice
   $code = $LASTEXITCODE
-  Remove-Item Env:npm_config_userconfig -ErrorAction SilentlyContinue
   if ($code -ne 0) { throw "npm publish failed ($code)" }
 
   Write-Host "`nPublished $Name@$Version"
   Write-Host "Registry: $Registry"
   Write-Host "Install:  dsh plugin --profile desktop add $Name@$Version"
 } finally {
+  $env:npm_config_userconfig = $priorConfig
   Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item $npmrc -Force -ErrorAction SilentlyContinue
 }
