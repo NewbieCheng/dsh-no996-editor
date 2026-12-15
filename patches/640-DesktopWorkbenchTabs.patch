@@ -1,0 +1,16 @@
+diff --git a/packages/openfilm/studio/ui/src/components/DesktopWorkbenchTabs.tsx b/packages/openfilm/studio/ui/src/components/DesktopWorkbenchTabs.tsx
+index 9b4140c..5ca8f7d 100644
+--- a/packages/openfilm/studio/ui/src/components/DesktopWorkbenchTabs.tsx
++++ b/packages/openfilm/studio/ui/src/components/DesktopWorkbenchTabs.tsx
+@@ -250,9 +250,10 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
+             if (!disabled) setMenu({ name, x: event.clientX, y: event.currentTarget.getBoundingClientRect().bottom + 4 });
+           }}>
+           <button type="button" className={tabStyles.select} role="tab" aria-selected={selected} data-workbench-tab={name}
+-            tabIndex={selected ? 0 : -1} disabled={disabled} title={title}
++            tabIndex={selected ? 0 : -1} disabled={disabled} title={name === 'canvas' ? `${title} · 实验功能 · 暂不可用` : title}
+             onClick={() => { if (!selected) onPick(name); }} onKeyDown={event => tabKey(event, index)}>
+             <Icon size={13} aria-hidden /><span className={tabStyles.name}>{title}</span>
++            {name === 'canvas' ? <span className="ml-1 rounded border border-[var(--border)] px-1 py-0 text-[10px] leading-tight text-[var(--text-muted)]">实验</span> : null}
+           </button>
+           <button type="button" className={tabStyles.close} disabled={disabled} tabIndex={-1} draggable={false}
+             data-close-workbench={name} aria-label={closeLabel} title={closeLabel} onClick={() => close(index)}><X size={12} aria-hidden /></button>

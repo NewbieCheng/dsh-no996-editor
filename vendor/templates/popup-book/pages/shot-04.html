@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<title>画面风格</title>
+<link rel="stylesheet" href="../assets/book.css">
+<script src="../assets/book.js"></script>
+</head>
+<body>
+<main class="book-stage stack">
+  <div class="book-shadow" aria-hidden="true"></div>
+  <div class="book-cover">
+    <div class="book-pages">
+      <div class="copy-page">
+        <span id="chapter-label" data-element-id="chapter-label">第四章 · 画面风格</span>
+        <h1 id="chapter-title" data-element-id="chapter-title">同一景，换一种看法</h1>
+        <p id="chapter-body" data-element-id="chapter-body">试着用剪影、网点、像素或霓虹，选最能表达这一幕的那种。</p>
+      </div>
+      <div class="scene-page">
+        <div class="paper-floor" aria-hidden="true"></div>
+        <div class="paper-hinge">
+          <img id="chapter-illustration" data-element-id="chapter-illustration" src="../assets/art/steps.svg" alt="" draggable="false">
+        </div>
+        <div class="tab-slider">
+          <div class="tab-paper"><span id="chapter-tab" data-element-id="chapter-tab">翻看风格</span><span class="tab-arrow" aria-hidden="true">→</span></div>
+        </div>
+      </div>
+      <div class="turning-page" aria-hidden="true"></div>
+    </div>
+  </div>
+</main>
+<script>
+window.PopupBook.mount({ width: 1080, height: 1920, duration: 6 });
+</script>
+</body>
+</html>

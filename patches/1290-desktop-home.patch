@@ -1,0 +1,36 @@
+diff --git a/packages/openfilm/studio/ui/src/shell/desktop-home.tsx b/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
+index b6bab81..3788e25 100644
+--- a/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
++++ b/packages/openfilm/studio/ui/src/shell/desktop-home.tsx
+@@ -36,10 +36,13 @@ function useWindowSize(): { width: number; height: number } {
+ 
+ export function DesktopHome() {
+   const toast = useToast();
+-  const projectSidebar = useHoverOpen();
++  const projectSidebar = useHoverOpen({ disabled: studioHost?.no996 === true });
+   const dragged = useSidebarWidth();
+   const { width, height } = useWindowSize();
+   const [projectsOpen, setProjectsOpen] = React.useState(true);
++  const [createRequested, setCreateRequested] = React.useState(false);
++  const requestProjectCreation = () => { setProjectsOpen(true); setCreateRequested(true); };
++  const consumeCreateRequest = React.useCallback(() => setCreateRequested(false), []);
+   /* New chat: the chat alone in the pages' place (shell/top-bar), until a page is shown */
+   const [homeChat, setHomeChat] = React.useState(false);
+   const [settingsOpen, setSettingsOpen] = useSettings();
+@@ -64,14 +67,14 @@ export function DesktopHome() {
+   const frame: DesktopFrame = {
+     projectId: '', projectSidebar, workspaceLeft,
+     chat: panel ? { open: panel.open } : null, freeGeometry: null, workspacePrefs: { chatSide: panel?.side ?? 'left' }, layoutEditing: false,
+-    projectsOpen, setProjectsOpen, setLoaded: () => {}, toast, settingsOpen, setSettingsOpen, homeChat, setHomeChat,
++    projectsOpen, setProjectsOpen, requestProjectCreation, setLoaded: () => {}, toast, settingsOpen, setSettingsOpen, homeChat, setHomeChat,
+   };
+   return (
+     <>
+       <div className="workspace-shell grid bg-[var(--bg-app)]" data-desktop-home="" style={{ gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
+         <DesktopHeader frame={frame} navigation={navigation} home>{null}</DesktopHeader>
+       </div>
+-      {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(true)} />, host) : null}
++      {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded createRequested={createRequested} consumeCreateRequest={consumeCreateRequest} onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(true)} />, host) : null}
+       <CommunityBoundary><PluginsWindow projectId={null} /></CommunityBoundary>
+       <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
+       <div className="fixed"><Toast toast={toast.current} /></div>

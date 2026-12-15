@@ -1,0 +1,105 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/workbench-start.ts b/packages/openfilm/studio/ui/src/lib/workbench-start.ts
+index 45fc273..92be1e7 100644
+--- a/packages/openfilm/studio/ui/src/lib/workbench-start.ts
++++ b/packages/openfilm/studio/ui/src/lib/workbench-start.ts
+@@ -14,6 +14,100 @@ import { listedParts, ownerOfPart } from './part-tabs';
+ 
+ const key = (projectId: string, conversation?: string | null) => `openfilm.workbench:${projectId}${conversation ? `:${conversation}` : ''}`;
+ 
++/* Draft → real session adoption map: lets useWorkbenchShown and useKeptConversations
++   hand off the live workbench and mounted editor instance in place without flashing
++   the New Tab screen or creating a duplicate editor instance. */
++const adoptedBySession = new Map<string, { draftId: string; at: number }>();
++
++/** Return the draftId that was materialized into `sessionId` for `projectId`, if any. */
++export function adoptedDraftOf(projectId: string, sessionId: string | null | undefined): string | null {
++  if (!projectId || !sessionId) return null;
++  const hit = adoptedBySession.get(`${projectId}\0${sessionId}`);
++  return hit ? hit.draftId : null;
++}
++
++/**
++ * Hand off all remembered workbench state (active workbench, open tabs, timeline page)
++ * from a temporary draft conversation to its materialized native session ID.
++ */
++export function adoptConversationWorkbench({
++  projectId,
++  draftId,
++  sessionId,
++  reason = 'draft-materialized',
++}: {
++  projectId: string;
++  draftId: string;
++  sessionId: string;
++  reason?: string;
++}): { adopted: boolean; workbench: string | null } {
++  if (!projectId || !draftId || !sessionId || draftId === sessionId) {
++    return { adopted: false, workbench: null };
++  }
++  adoptedBySession.set(`${projectId}\0${sessionId}`, { draftId, at: Date.now() });
++  if (adoptedBySession.size > 64) {
++    const oldest = adoptedBySession.keys().next().value;
++    if (oldest) adoptedBySession.delete(oldest);
++  }
++  if (lastShown.get(projectId) === draftId) {
++    lastShown.set(projectId, sessionId);
++  }
++  let copiedWorkbench: string | null = null;
++  try {
++    const wbKeyFrom = key(projectId, draftId);
++    const wbKeyTo = key(projectId, sessionId);
++    const savedWb = localStorage.getItem(wbKeyFrom);
++    if (savedWb) {
++      localStorage.setItem(wbKeyTo, savedWb);
++      localStorage.removeItem(wbKeyFrom);
++      copiedWorkbench = savedWb;
++    } else if (!localStorage.getItem(wbKeyTo)) {
++      const fallbackWb = localStorage.getItem(key(projectId));
++      if (fallbackWb) {
++        localStorage.setItem(wbKeyTo, fallbackWb);
++        copiedWorkbench = fallbackWb;
++      }
++    }
++
++    const tabsFrom = workbenchTabsKey(projectId, draftId);
++    const tabsTo = workbenchTabsKey(projectId, sessionId);
++    const savedTabs = localStorage.getItem(tabsFrom);
++    if (savedTabs !== null) {
++      localStorage.setItem(tabsTo, savedTabs);
++      localStorage.removeItem(tabsFrom);
++    }
++
++    const pageFrom = pageKey(projectId, draftId);
++    const pageTo = pageKey(projectId, sessionId);
++    const savedPage = localStorage.getItem(pageFrom);
++    if (savedPage !== null) {
++      localStorage.setItem(pageTo, savedPage);
++      localStorage.removeItem(pageFrom);
++    }
++  } catch { /* storage unavailable; in-memory adoption still preserves live editor */ }
++
++  try {
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event: 'WORKBENCH_DRAFT_ADOPTED',
++          detail: { reason, workbench: copiedWorkbench || 'current' },
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++
++  return { adopted: true, workbench: copiedWorkbench };
++}
++
++try {
++  (globalThis as { __no996AdoptConversationWorkbench?: typeof adoptConversationWorkbench }).__no996AdoptConversationWorkbench = adoptConversationWorkbench;
++} catch { /* ignore */ }
++
+ /** The workbench last shown with the conversation `conversation` of the project (none: the project's own); null: none remembered. */
+ export function lastWorkbench(projectId: string, conversation?: string | null): string | null {
+   try {

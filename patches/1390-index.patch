@@ -1,0 +1,118 @@
+diff --git a/plugins/canvas/src/index.tsx b/plugins/canvas/src/index.tsx
+index dfb0848..f7e4eda 100644
+--- a/plugins/canvas/src/index.tsx
++++ b/plugins/canvas/src/index.tsx
+@@ -23,6 +23,9 @@ import { LoadBoundary } from './components/LoadBoundary';
+ /* the canvas's own words (i18n/), said as `plugin.canvas.…` */
+ addPluginWords('canvas', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
+ 
++/** Experimental canvas pause gate (M2 C01–C03). Keeps existing board files untouched. */
++export const NO996_CANVAS_PAUSED = true;
++
+ /** The files of the project its boards are kept in, as its manifest's `opens` says: the first board, then the others. */
+ const BOARD_FILES = ['.openfilm/canvas.json', '.openfilm/canvases/*.json'] as const;
+ /** The board a file of the project holds: `.openfilm/canvas.json` the first, `.openfilm/canvases/<id>.json` another; null: none. */
+@@ -48,7 +51,13 @@ function Canvas({ projectId, conversation }: { projectId: string; conversation:
+   /* the board shown: a link to it shows the canvas as it is (the board kept, nothing selected) */
+   const board = React.useRef('main');
+   const showSelf = React.useCallback(() => open(fileOfBoard(board.current)), []);
+-  useProvide('canvas', {
++  useProvide('canvas', NO996_CANVAS_PAUSED ? {
++    add: () => { notice('画布是实验功能，目前暂停开放。已有画布内容会保留。'); },
++    command: () => { notice('画布是实验功能，目前暂停开放。'); },
++    opens: BOARD_FILES,
++    restored: () => {},
++    show: () => {},
++  } : {
+     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
+     command: (command) => {
+       if (command.type !== 'take-example') return;
+@@ -69,6 +78,88 @@ function Canvas({ projectId, conversation }: { projectId: string; conversation:
+       if (read && board) setFocus({ id: read.fragment, board, n: Date.now() });
+     },
+   });
++  if (NO996_CANVAS_PAUSED) {
++    const returnToCut = () => {
++      try {
++        open('film.html');
++      } catch {
++        /* ignore */
++      }
++      try {
++        window.dispatchEvent(new CustomEvent('no996-openfilm:open-cut', { detail: { projectId } }));
++      } catch {
++        /* ignore */
++      }
++    };
++    return (
++      <section
++        data-no996-canvas-paused="true"
++        aria-label="画布暂不可用"
++        style={{
++          display: 'flex',
++          alignItems: 'center',
++          justifyContent: 'center',
++          width: '100%',
++          height: '100%',
++          padding: '24px',
++          background: 'var(--bg-app, var(--background))',
++          color: 'var(--text, var(--foreground))',
++        }}
++      >
++        <div
++          style={{
++            maxWidth: '420px',
++            width: '100%',
++            padding: '28px 24px',
++            borderRadius: '14px',
++            border: '1px solid var(--border)',
++            background: 'var(--bg-panel, var(--card, transparent))',
++            textAlign: 'center',
++            display: 'flex',
++            flexDirection: 'column',
++            alignItems: 'center',
++            gap: '12px',
++          }}
++        >
++          <span
++            style={{
++              fontSize: '11.5px',
++              lineHeight: 1.2,
++              padding: '4px 10px',
++              borderRadius: '999px',
++              border: '1px solid var(--border)',
++              color: 'var(--text-muted)',
++              background: 'var(--bg-hover, transparent)',
++            }}
++          >
++            实验功能 · 暂不可用
++          </span>
++          <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 600 }}>画布暂不可用</h2>
++          <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.6, color: 'var(--text-muted)' }}>
++            画布是实验功能，目前暂停开放。已有画布内容会保留。
++          </p>
++          <button
++            type="button"
++            data-no996-canvas-return=""
++            onClick={returnToCut}
++            style={{
++              marginTop: '6px',
++              padding: '7px 16px',
++              borderRadius: '8px',
++              border: '1px solid var(--border)',
++              background: 'var(--bg-hover, transparent)',
++              color: 'var(--text)',
++              fontSize: '13px',
++              fontWeight: 500,
++              cursor: 'pointer',
++            }}
++          >
++            返回剪辑
++          </button>
++        </div>
++      </section>
++    );
++  }
+   if (!state) return <CanvasLoading />;
+   const refer = chat.refer;
+   return (

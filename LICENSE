@@ -1,0 +1,31 @@
+Copyright (C) 2026 NewbieCheng
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+本程序是自由软件：你可以再分发之和/或依照由自由软件基金会发布的
+GNU 通用公共许可证修改之，无论是版本 3 许可证，还是（按你的决定）
+任何以后版都可以。
+
+本程序是希望它能有用，但没有任何担保；甚至没有可销售性或适合
+特定用途的默示担保。更多细节请参阅 GNU 通用公共许可证。
+
+你应该已经收到一份 GNU 通用公共许可证的副本。如果没有，请参阅
+<https://www.gnu.org/licenses/>。
+
+---
+
+上游组件说明：本产品捆绑的上游组件（含 OpenFilm）依其各自许可证授权，
+见 vendor/official-shell/ 与 THIRD_PARTY_NOTICES.md；本许可证适用于
+授权方享有权利的接入代码，不改变上游组件的许可证条款。

@@ -1,0 +1,10 @@
+{
+  "entry": "film.html",
+  "prompt": "按 motion-styles 动效风格样片模板做一部影片：保留整片动效语言（弹簧、错峰、相机推镜、矢量图形），替换成我的主题与文案。",
+  "mode": "film",
+  "title": "动效风格样片",
+  "id": "motion-styles",
+  "description": "双比例可编辑动效样板：扁平矢量与包豪斯两幕，文字、形状和节奏分别可改。",
+  "layoutVariants": { "defaultRatio": "9:16", "ratios": ["9:16", "16:9"] },
+  "slots": ["标题", "副标题", "几何形状", "节奏"]
+}

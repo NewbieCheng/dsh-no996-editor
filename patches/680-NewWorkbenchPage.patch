@@ -1,0 +1,39 @@
+diff --git a/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx b/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
+index 43be5dc..0118bb5 100644
+--- a/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
++++ b/packages/openfilm/studio/ui/src/components/NewWorkbenchPage.tsx
+@@ -51,8 +51,11 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
+   const browser = frame.workModes.includes('browser') ? studioHost?.browser : undefined;
+   const address = browser?.address(query);
+   const searchLabel = t(browser ? 'canvas.newTabSearchUrl' : 'canvas.newTabSearch');
+-  const editors = frame.benchPlugins.filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
+-    || plugin.workbench!.toLocaleLowerCase().includes(needle));
++  /* 画布的渲染死循环还没定位到具体组件（取证探针已上线：>1.5s 记 UI_LONG_TASK）。
++     入口恢复，否则永远拿不到现场数据；打开前先由顶栏的确认提示告知风险。 */
++  const editors = frame.benchPlugins
++    .filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
++      || plugin.workbench!.toLocaleLowerCase().includes(needle));
+   /* the Community's editors (its plugins, at the editors); with words typed, the Community searched for them */
+   const editorsInCommunity = () => openPlugins({ line: 'plugins', sub: 'editors' });
+   const community = () => (needle ? openPlugins({ line: 'plugins', query: query.trim() }) : editorsInCommunity());
+@@ -107,13 +110,17 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
+                 className="flex h-24 min-w-0 flex-col items-start justify-between rounded-[18px] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-[26px] pb-[22px] pt-[24px] text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                 onClick={() => frame.pickNewWorkbench(plugin.workbench!)}>
+                 <Icon size={19} strokeWidth={1.5} aria-hidden />
+-                <span className="w-full truncate">{words(plugin).title}</span>
++                <div className="min-w-0 w-full">
++                  <span className="block w-full truncate">{words(plugin).title}</span>
++                  {plugin.workbench === 'canvas' ? <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-muted)]">实验功能 · 暂不可用</span> : null}
++                </div>
+               </button>;
+             })}
+           </div> : <div className="flex flex-col items-start gap-2 text-[13px] text-[var(--text-muted)]">
+             {needle && <p role="status">{t('canvas.newTabNoMatch')}</p>}
+-            <button type="button" className="rounded-md px-0 text-[var(--text)] underline-offset-2 hover:underline" onClick={community}>
+-              {needle ? t('canvas.newTabCommunity').replace('{query}', query.trim()) : t('canvas.newTabMore')}
++            {/* 社区入口按产品边界移除：不在这里把人送去 OpenFilm 的社区。 */}
++            <button type="button" className="rounded-md px-0 text-[var(--text)] underline-offset-2 hover:underline" onClick={community} hidden>
++              {t('canvas.newTabMore')}
+             </button>
+           </div>}
+         </div>

@@ -1,0 +1,30 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ProjectPoster.tsx b/packages/openfilm/studio/ui/src/components/ProjectPoster.tsx
+index 2b9d42b..d0d17d1 100644
+--- a/packages/openfilm/studio/ui/src/components/ProjectPoster.tsx
++++ b/packages/openfilm/studio/ui/src/components/ProjectPoster.tsx
+@@ -3,10 +3,11 @@ import { Video } from 'lucide-react';
+ import { posterRetryDelay, posterTry } from '@/lib/projects-page';
+ 
+ /** A project's chosen cover, with a stable gradient while it loads or when there is none. */
+-export function ProjectPoster({ project }: { project: { id: string; poster?: string } }) {
++export function ProjectPoster({ project }: { project: { id: string; poster?: string; duration?: number; missing?: boolean } }) {
++  const poster = project.poster || (!project.missing && (project.duration ?? 0) > 0 ? `/api/projects/${encodeURIComponent(project.id)}/poster` : '');
+   const [attempt, setAttempt] = React.useState<{ url: string; n: number; failed: boolean } | null>(null);
+   const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
+-  const tried = attempt && attempt.url === project.poster ? attempt : { url: project.poster ?? '', n: 0, failed: false };
++  const tried = attempt && attempt.url === poster ? attempt : { url: poster, n: 0, failed: false };
+   const again = tried.failed ? posterRetryDelay(tried.n) : null;
+   React.useEffect(() => {
+     if (again == null) return undefined;
+@@ -15,9 +16,9 @@ export function ProjectPoster({ project }: { project: { id: string; poster?: str
+   }, [again, tried.url, tried.n]);
+ 
+   const face = <span className="absolute inset-0 opacity-80" style={{ background: gradientForId(project.id) }} />;
+-  if (!project.poster || (tried.failed && again == null)) return face;
++  if (!poster || (tried.failed && again == null)) return <>{face}<span aria-hidden="true" className="absolute inset-0 grid place-items-center text-white/65"><Video size={22} strokeWidth={1.5} /></span></>;
+ 
+-  const src = posterTry(project.poster, tried.n);
++  const src = posterTry(poster, tried.n);
+   const ready = loadedUrl === src;
+   return (
+     <>

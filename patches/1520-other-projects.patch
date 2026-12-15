@@ -1,0 +1,28 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/other-projects.ts b/packages/openfilm/studio/ui/src/lib/other-projects.ts
+index 62a5b37..cbfa48b 100644
+--- a/packages/openfilm/studio/ui/src/lib/other-projects.ts
++++ b/packages/openfilm/studio/ui/src/lib/other-projects.ts
+@@ -48,6 +48,7 @@ export function useProjectMedia(projectId: string | null): { listing: MediaListi
+   React.useEffect(() => {
+     if (!projectId) return;
+     let live = true;
++    const controller = new AbortController();
+     setFacts(new Map());
+     const factsIn = batchMap<string, ReturnType<typeof factsOfProbe>>((batch) => {
+       if (live) setFacts((m) => { const next = new Map(m); for (const [path, f] of batch) next.set(path, f); return next; });
+@@ -58,13 +59,13 @@ export function useProjectMedia(projectId: string | null): { listing: MediaListi
+         setRead({ id: projectId, raw });
+         for (const { path, page, version } of mediaProbeTargets(raw, [], 0)) {
+           if (page) continue;
+-          void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, 'background')
++          void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, { signal: controller.signal }, 'background')
+             .then((r) => (r.ok ? r.json() : null)).then((probe) => { if (probe && live) factsIn.set(path, factsOfProbe(probe)); }, () => {});
+         }
+       },
+       () => { if (live) setRead({ id: projectId, raw: null }); },
+     );
+-    return () => { live = false; factsIn.cancel(); };
++    return () => { live = false; controller.abort(); factsIn.cancel(); };
+   }, [projectId]);
+   return React.useMemo(() => {
+     if (!read || read.id !== projectId) return null;

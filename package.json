@@ -1,0 +1,146 @@
+{
+  "name": "@newbiecheng/dsh-no996-editor",
+  "version": "0.31.0",
+  "description": "不加班剪辑 · No996 Editor：在 DSH 里用对话做分镜、剪视频、加字幕和动效，随时预览并导出成片。",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "icon": "./icon.svg",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NewbieCheng/dsh-no996-editor.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "dsh",
+    "plugin",
+    "no996",
+    "video",
+    "cordis"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "lint": "node scripts/lint.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:fast": "node --test --experimental-test-isolation=none tests/*.test.mjs",
+    "check:quick": "node scripts/check-quick.mjs",
+    "check": "npm run lint -- --strict && npm run status:check && npm run login:sync -- --check && npm run shell:typecheck && npm test && npm run smoke:apply && npm run docs:check && npm run brand:check && npm run packages:check && npm run templates:check && npm run patches:check",
+    "dev": "node scripts/dev.mjs",
+    "dev:live": "node scripts/dev-live.mjs",
+    "dev:up": "node scripts/dev-up.mjs",
+    "dev:dsh": "node scripts/dev-up.mjs --dsh-only",
+    "packages:build": "node scripts/build-packages.mjs",
+    "packages:check": "node scripts/build-packages.mjs --check",
+    "templates:build": "node scripts/templates-build.mjs",
+    "templates:check": "node scripts/templates-build.mjs --check",
+    "motion:index": "node scripts/build-motion-index.mjs",
+    "login:city": "node scripts/build-login-city.mjs",
+    "frame:page": "node scripts/render-page-frame.mjs",
+    "frame:studio": "node scripts/studio-frame-check.mjs",
+    "studio:ui": "node scripts/studio-ui-check.mjs",
+    "studio:window": "node scripts/workbench-window-check.mjs",
+    "benchmark:films": "node scripts/benchmark-films.mjs",
+    "transition:frames": "node scripts/transition-frame-check.mjs",
+    "onboard:preview": "node scripts/onboard-preview.mjs",
+    "smoke:system": "node scripts/system-smoke.mjs",
+    "dev:styles": "node scripts/dev-styles.mjs",
+    "brand:check": "node scripts/brand-check.mjs",
+    "docs:check": "node scripts/docs-check.mjs && node scripts/gen-docs.mjs --check && node scripts/build-motion-index.mjs --check",
+    "docs:gen": "node scripts/gen-docs.mjs",
+    "status:check": "node scripts/status-check.mjs",
+    "patches:split": "node scripts/split-patch.mjs",
+    "patches:check": "node scripts/split-patch.mjs --check",
+    "upstream:status": "node scripts/upstream.mjs status",
+    "upstream:fetch": "node scripts/upstream.mjs fetch",
+    "upstream:verify": "node scripts/upstream.mjs verify",
+    "shell:dev": "node scripts/upstream.mjs shell:dev",
+    "shell:bake": "node scripts/theme-bake.mjs",
+    "release:check": "node scripts/run-release-check.mjs",
+    "login:sync": "node scripts/sync-shell-login.mjs",
+    "smoke:apply": "node scripts/smoke-apply.mjs",
+    "shell:typecheck": "node scripts/shell-typecheck.mjs",
+    "shell:boot": "node .dev/shell-boot-check.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.2",
+    "openfilm": "npm:@newbiecheng/openfilm-kernel@0.5.5-no996.5",
+    "onnxruntime-web": "1.31.1",
+    "playwright-core": "1.64.1",
+    "zod": "3.25.76"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "5.3.0",
+    "ffprobe-static": "3.1.0",
+    "sherpa-onnx-node": "2.0.1"
+  },
+  "engines": {
+    "node": ">=22.2",
+    "dsh": ">=0.2.1"
+  },
+  "bundledDependencies": [
+    "zod"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./openfilm-prompt": "./src/native/openfilm-prompt.mjs",
+    "./openfilm-skills": "./src/native/openfilm-skills.mjs",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "assets",
+    "!assets/style-lab.js",
+    "brand",
+    "skills",
+    "src",
+    "!src/dev/**",
+    "!src/official/official-chat-store.mjs",
+    "!src/ui/style-lab.mjs",
+    "!src/studio/studio-debug.mjs",
+    "!src/studio/studio-debug-redirect.mjs",
+    "!src/studio/studio-controller/routes/debug-url.mjs",
+    "vendor",
+    "!vendor/templates/popup-book",
+    "!vendor/templates/popup-book-original",
+    "packages/no996-scene-kit",
+    "packages/no996-motion-runtime",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/assets/install-guide.png",
+    "LICENSE"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ]
+    }
+  }
+}

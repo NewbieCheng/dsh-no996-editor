@@ -1,0 +1,30 @@
+diff --git a/packages/openfilm/studio/ui/src/globals.css b/packages/openfilm/studio/ui/src/globals.css
+index 064ce23..2e957b8 100644
+--- a/packages/openfilm/studio/ui/src/globals.css
++++ b/packages/openfilm/studio/ui/src/globals.css
+@@ -165,9 +165,9 @@
+   --folder-front: #dedede;
+   --folder-front-hi: #ececec;
+ 
+-  --brand-wind-from: #2f9e63;
+-  --brand-wind-mid: #3cbc93;
+-  --brand-wind-to: #55bfd0;
++  --brand-wind-from: #ff6400;
++  --brand-wind-mid: #ff7200;
++  --brand-wind-to: #ff8a00;
+ }
+ 
+ /* ── Dark ── */
+@@ -273,9 +273,9 @@
+   --folder-front: #4d4d4d;
+   --folder-front-hi: #5a5a5a;
+ 
+-  --brand-wind-from: #5ecb92;
+-  --brand-wind-mid: #66d8b8;
+-  --brand-wind-to: #7fd3e4;
++  --brand-wind-from: #ff7a1a;
++  --brand-wind-mid: #ff7200;
++  --brand-wind-to: #ffa040;
+ }
+ 
+ * {

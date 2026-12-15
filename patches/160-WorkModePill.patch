@@ -1,0 +1,444 @@
+diff --git a/apps/desktop/chat/src/components/WorkModePill.tsx b/apps/desktop/chat/src/components/WorkModePill.tsx
+new file mode 100644
+index 0000000..a016ecf
+--- /dev/null
++++ b/apps/desktop/chat/src/components/WorkModePill.tsx
+@@ -0,0 +1,438 @@
++'use client';
++
++import React from 'react';
++import { app, type TeamCollaborationState } from '../app-bridge';
++import { Check, Clapperboard, Compass, MessageSquare, Sparkles } from 'lucide-react';
++import { Popover, keepFocus } from '@/components/Popover';
++import { POPOVER_CHROME } from '@/components/ComposerCard';
++import { Tooltip } from '@/components/Tooltip';
++import { useT } from '@/i18n';
++import type { LocalAgentId } from '@/lib/desktop-bridge';
++import { setAgentAutoExport, setAgentWorkMode, useAgentWorkMode, type WorkMode } from '@/lib/local-agent-run';
++
++const CARD_W = 264;
++
++const MODES: ReadonlyArray<{ id: WorkMode; icon: typeof Sparkles }> = [
++  { id: 'auto', icon: Sparkles },
++  { id: 'chat', icon: MessageSquare },
++  { id: 'design', icon: Compass },
++  { id: 'produce', icon: Clapperboard },
++];
++
++function TeamSwitch({ project, conversation }: { project: string; conversation: string }) {
++  const [team, setTeam] = React.useState<TeamCollaborationState | null>(null);
++  const [busy, setBusy] = React.useState(false);
++  const [error, setError] = React.useState('');
++  React.useEffect(() => {
++    let active = true;
++    const refresh = async () => {
++      try {
++        const state = await app.chat.collaboration?.(project, conversation);
++        if (active) { setTeam(state ?? null); if (!state) setError('当前版本不支持团队协作'); }
++      } catch { if (active) { setTeam(null); setError('无法读取团队状态，请重新打开菜单'); } }
++    };
++    if (!busy) {
++      void refresh();
++      window.addEventListener('focus', refresh);
++    }
++    return () => { active = false; window.removeEventListener('focus', refresh); };
++  }, [project, conversation, busy]);
++  const toggle = async () => {
++    if (!team?.canToggle || busy || !app.chat.setTeamEnabled) return;
++    setBusy(true);
++    setError('');
++    try {
++      const result = await app.chat.setTeamEnabled(project, conversation, !team.enabled, crypto.randomUUID());
++      if (result.enabled === team.enabled) throw new Error();
++      setTeam({ ...team, enabled: result.enabled });
++      window.dispatchEvent(new Event('no996-openfilm:collab-changed'));
++    } catch { setError('团队设置未保存，请重试'); }
++    finally { setBusy(false); }
++  };
++  return <button type="button" role="switch" aria-label="智能体团队协作" aria-checked={Boolean(team?.enabled)}
++    data-chat-team-toggle="" disabled={busy || !team?.available || !team.canToggle || team.followLead || !app.chat.setTeamEnabled}
++    onMouseDown={keepFocus} onClick={toggle}
++    className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]">
++    <span className="min-w-0 flex-1"><span className="block text-[12.5px] font-medium text-[var(--text)]">智能体团队协作</span>
++      <span className="mt-0.5 block text-[11px] leading-snug text-[var(--text-muted)]" aria-live="polite">
++        {busy ? '正在保存…' : error || (!team ? '正在读取…' : team.followLead ? '跟随总导演的团队设置' : !team.available ? team.reason || '团队协作暂不可用' : '通过共享任务板协调分工，可能增加用量。关闭后仍可使用子智能体。')}
++      </span></span>
++    <span aria-hidden="true" className={`mt-0.5 inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${team?.enabled ? 'bg-[#4fd1a5]' : 'bg-[var(--border)]'}`}>
++      <span className={`h-3 w-3 rounded-full bg-white shadow transition-transform ${team?.enabled ? 'translate-x-3' : 'translate-x-0'}`} />
++    </span>
++  </button>;
++}
++
++export function WorkModePill({
++  projectId,
++  conversation,
++  agent,
++  disabled = false,
++}: {
++  projectId: string;
++  conversation: string;
++  agent: LocalAgentId;
++  disabled?: boolean;
++}) {
++  const t = useT();
++  const state = useAgentWorkMode(projectId, conversation, agent);
++  const [open, setOpen] = React.useState(false);
++  const [saving, setSaving] = React.useState(false);
++  const [saveFailed, setSaveFailed] = React.useState(false);
++  /* 模式存在「项目 + 对话」上：没有项目就落不下去，点了也不会生效。
++     所以这里显式判绑，界面上说清原因，而不是让人以为点坏了。 */
++  const bound = Boolean(projectId && projectId.trim());
++
++  const activeMode = state.mode;
++  const effective = state.effective;
++  const autoExport = state.autoExport === true;
++  const Icon = activeMode === 'auto'
++    ? (effective === 'design' ? Compass : effective === 'produce' ? Clapperboard : Sparkles)
++    : (MODES.find((m) => m.id === activeMode)?.icon ?? Sparkles);
++
++  // Fixed short label on the trigger button so mode/phase/autoExport changes never shift layout.
++  const shortText = t(`workMode.short_${activeMode}` as Parameters<typeof t>[0]);
++
++  const accentClass = activeMode === 'design' || (activeMode === 'auto' && effective === 'design')
++    ? 'text-[#f0b44b]'
++    : activeMode === 'produce' || (activeMode === 'auto' && effective === 'produce')
++      ? 'text-[#4fd1a5]'
++      : 'text-[var(--text-muted)]';
++
++  const save = async (request: () => ReturnType<typeof setAgentWorkMode>, close: boolean) => {
++    if (saving || !bound) return;
++    setSaving(true);
++    setSaveFailed(false);
++    try {
++      if (await request()) { if (close) setOpen(false); }
++      else setSaveFailed(true);
++    } catch { setSaveFailed(true); }
++    finally { setSaving(false); }
++  };
++  const pick = (mode: WorkMode) => void save(() => setAgentWorkMode(projectId, conversation, agent, mode), true);
++  const toggleAutoExport = () => void save(() => setAgentAutoExport(projectId, conversation, agent, !autoExport), false);
++
++  return (
++    <Popover
++      open={open}
++      onOpenChange={setOpen}
++      placement="top"
++      align="start"
++      bare
++      trigger={
++        <Tooltip label={state.reason ? `${t('workMode.tooltip')} — ${state.reason}` : t('workMode.tooltip')}>
++          <button
++            type="button"
++            disabled={disabled}
++            onMouseDown={keepFocus}
++            data-chat-work-mode={activeMode}
++            data-chat-work-phase={effective}
++            data-chat-auto-export={autoExport ? 'true' : 'false'}
++            className="group inline-flex h-8 w-[6.5em] shrink-0 items-center justify-center gap-1 rounded-full px-2 text-[12px] font-medium transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
++          >
++            <Icon size={12.5} strokeWidth={1.9} className={`shrink-0 transition ${accentClass}`} />
++            <span className="truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]">
++              {shortText}
++            </span>
++          </button>
++        </Tooltip>
++      }
++    >
++      <div style={{ ...POPOVER_CHROME, width: Math.min(CARD_W, Math.max(220, Math.floor(window.innerWidth * 0.72))), padding: 4, maxHeight: 'calc(100dvh - 100px)', overflowY: 'auto' }}>
++        <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-[var(--text-faint)]">
++          {t('workMode.heading')}
++        </div>
++        {saving ? <p role="status" className="px-2.5 py-1 text-xs">正在保存…</p> : null}
++        {saveFailed ? <p role="alert" className="px-2.5 py-1 text-xs text-[var(--text)]">未能保存当前对话的制片设置。请等会话连接后重试。</p> : null}
++        {bound ? null : (
++          <div className="mx-1 mb-1 rounded-[6px] bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] leading-snug text-[var(--text-muted)]" data-work-mode-hint="needs-project">
++            {t('workMode.needsProject')}
++          </div>
++        )}
++        {MODES.map(({ id, icon: ItemIcon }) => {
++          const selected = activeMode === id;
++          return (
++            <button
++              key={id}
++              type="button"
++              role="menuitemradio"
++              aria-checked={selected}
++              onMouseDown={keepFocus}
++              disabled={!bound || saving}
++              onClick={() => pick(id)}
++              className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]"
++            >
++              <ItemIcon size={14} className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
++              <div className="min-w-0 flex-1">
++                <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text)]">
++                  <span className="truncate">{t(`workMode.label_${id}` as Parameters<typeof t>[0])}</span>
++                </div>
++                {selected && id === 'auto' ? (
++                  <div className="mt-0.5 text-[11px] font-medium text-[var(--text-muted)]" data-work-mode-effective={effective}>
++                    {`当前阶段：${t(`workMode.label_${effective}` as Parameters<typeof t>[0])}`}
++                  </div>
++                ) : null}
++                <div className="mt-0.5 text-[11px] leading-snug text-[var(--text-faint)]">
++                  {t(`workMode.desc_${id}` as Parameters<typeof t>[0])}
++                </div>
++              </div>
++              {selected ? <Check size={13} className="mt-0.5 shrink-0 text-[var(--text)]" /> : null}
++            </button>
++          );
++        })}
++        <div className="my-1 border-t border-[var(--border)]" />
++        {open && bound && conversation && <TeamSwitch key={`${projectId}:${conversation}`} project={projectId} conversation={conversation} />}
++        <button
++          type="button"
++          role="switch"
++          aria-checked={autoExport}
++          onMouseDown={keepFocus}
++          disabled={!bound || saving}
++          onClick={toggleAutoExport}
++          data-chat-auto-export-toggle={autoExport ? 'true' : 'false'}
++          className="flex w-full items-start gap-2 rounded-[6px] px-2.5 py-1.5 text-left outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]"
++        >
++          <div className="min-w-0 flex-1">
++            <div className="text-[12.5px] font-medium text-[var(--text)]">
++              {t('workMode.autoExportLabel')}
++            </div>
++            <div className="mt-0.5 text-[11px] leading-snug text-[var(--text-faint)]">
++              {t('workMode.autoExportDesc')}
++            </div>
++          </div>
++          <span
++            aria-hidden="true"
++            className={`mt-0.5 inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition ${
++              autoExport ? 'bg-[#4fd1a5]' : 'bg-[var(--border)]'
++            }`}
++          >
++            <span
++              className={`h-3 w-3 rounded-full bg-white shadow transition-transform ${
++                autoExport ? 'translate-x-3' : 'translate-x-0'
++              }`}
++            />
++          </span>
++        </button>
++      </div>
++    </Popover>
++  );
++}
++
++// ---- 批量制片进度入口（合并进本文件以避免新增源文件：补丁只允许改既有文件）----
++
++
++/**
++ * 批量制片进度入口。
++ *
++ * 它只读本机 Host 的批次状态，不启动任何东西：批次由对话里的 no996_batch 决定。
++ * 没有批次时完全不渲染——平时剪辑不该多出一个常驻按钮。
++ */
++
++type WorkState = 'queued' | 'making' | 'checking' | 'reviewable' | 'renderQueued' | 'rendering' | 'delivered' | 'needsAttention';
++
++interface WorkView {
++  workId: string;
++  title: string;
++  editorReady?: boolean;
++  state: WorkState;
++  lastError?: { code?: string; message?: string };
++}
++
++interface BatchView {
++  batchId: string;
++  projectId?: string;
++  deliveryPolicy?: 'autoDeliver' | 'reviewFirst';
++  works: WorkView[];
++}
++
++const LABEL: Record<WorkState, string> = {
++  queued: '排队中',
++  making: '制作中',
++  checking: '检查中',
++  reviewable: '待你确认',
++  renderQueued: '开始导出',
++  rendering: '导出中',
++  delivered: '已交付',
++  needsAttention: '需要处理',
++};
++
++async function callBatch(body: unknown, signal?: AbortSignal): Promise<any> {
++  const response = await fetch('/api/no996-openfilm/batch', {
++    method: 'POST',
++    credentials: 'same-origin',
++    signal,
++    headers: { 'content-type': 'application/json', accept: 'application/json' },
++    body: JSON.stringify(body),
++  });
++  const value = await response.json().catch(() => null);
++  if (!response.ok) throw new Error(value?.message || `HTTP ${response.status}`);
++  return value;
++}
++
++export function BatchProgressPill({ disabled = false, projectId, conversation }: { disabled?: boolean; projectId: string; conversation: string }) {
++  const [batches, setBatches] = React.useState<BatchView[]>([]);
++  const [selectedBatch, setSelectedBatch] = React.useState('');
++  const [open, setOpen] = React.useState(false);
++  const [busy, setBusy] = React.useState('');
++  const [error, setError] = React.useState('');
++  const anchorRef = React.useRef<HTMLButtonElement>(null);
++
++  React.useEffect(() => {
++    const request = new AbortController();
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    setBatches([]);
++    if (!projectId) return;
++    const hasActiveWork = (list: BatchView[]) =>
++      list.some((b) => b.works.some((w) => w.state !== 'delivered'));
++    const tick = async () => {
++      try {
++        if (document.visibilityState !== 'hidden') {
++          const value = await callBatch({ action: 'list', projectId, ...(conversation ? { conversation } : {}) }, request.signal);
++          if (!request.signal.aborted) {
++            const next = Array.isArray(value?.batches) ? value.batches : [];
++            setBatches(next);
++            setError('');
++            if (hasActiveWork(next) || open) {
++              timer = setTimeout(tick, 10000);
++            }
++          }
++        }
++      } catch {
++        if (!request.signal.aborted) setError('读不到制片进度');
++      }
++    };
++    const onFocus = () => {
++      if (timer) { clearTimeout(timer); timer = undefined; }
++      void tick();
++    };
++    void tick();
++    window.addEventListener('focus', onFocus);
++    return () => {
++      request.abort();
++      if (timer) clearTimeout(timer);
++      window.removeEventListener('focus', onFocus);
++    };
++  }, [projectId, conversation, open]);
++
++  /* 只属于这一条对话所在的影片：切到别的影片时，这条胶囊不该跟着出现，
++     否则会让人以为"新开的这个也在批量制片"。 */
++  const scoped = projectId ? batches.filter(batch => batch.projectId === projectId) : batches;
++  const latest = scoped.find(batch => batch.batchId === selectedBatch) ?? scoped[0];
++  const works = latest?.works ?? [];
++  if (!latest || works.length === 0) return null;
++
++  const done = works.filter(work => work.state === 'delivered').length;
++  const stalled = works.some(work => work.state === 'needsAttention');
++  const ratio = works.length ? done / works.length : 0;
++
++  const previewWork = (work: WorkView) => {
++    window.dispatchEvent(new CustomEvent('no996-openfilm:preview-work', {
++      detail: { projectId, batchId: latest.batchId, workId: work.workId, title: work.title },
++    }));
++    setOpen(false);
++  };
++
++  const openWork = async (work: WorkView) => {
++    if (busy) return;
++    setBusy(work.workId);
++    setError('');
++    try {
++      const accepted = !window.dispatchEvent(new CustomEvent('no996-openfilm:request-enter-work', {
++        cancelable: true,
++        detail: {
++          projectId,
++          batchId: latest.batchId,
++          workId: work.workId,
++          title: work.title,
++        },
++      }));
++      if (!accepted) {
++        const value = await callBatch({ action: 'open', batchId: latest.batchId, workId: work.workId });
++        if (!value?.projectId) { setError('这条影片还没准备好'); return; }
++        const fallbackAccepted = !window.dispatchEvent(new CustomEvent('no996-openfilm:open-work', {
++          cancelable: true,
++          detail: { projectId: value.projectId, conversation: value.conversation },
++        }));
++        if (!fallbackAccepted) { setError('无法打开作品编辑器，请重试'); return; }
++      }
++      setOpen(false);
++    } catch (cause) {
++      setError(cause instanceof Error ? cause.message : '打不开这条影片');
++    } finally {
++      setBusy('');
++    }
++  };
++
++  return (
++    <Popover
++      open={open}
++      onOpenChange={setOpen}
++      placement="top"
++      align="start"
++      anchorRef={anchorRef}
++      bare
++      trigger={(
++        <button
++          ref={anchorRef}
++          type="button"
++          aria-haspopup="dialog"
++          aria-expanded={open}
++          aria-label={`制片进度 ${done}/${works.length}`}
++          title={error || `这次制片：${done}/${works.length} 个成片`}
++          disabled={disabled}
++          onClick={() => setOpen(!open)}
++          className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] data-[stalled=true]:text-[var(--text)]"
++          data-stalled={stalled ? 'true' : undefined}
++        >
++          <Clapperboard size={15} strokeWidth={1.75} />
++          <span className="tabular-nums">{done}/{works.length}</span>
++          <span className="relative h-[3px] w-8 overflow-hidden rounded-full bg-[var(--bg-hover)]">
++            <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--text)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
++          </span>
++          {stalled ? <span aria-hidden>!</span> : null}
++        </button>
++      )}
++    >
++      <div role="dialog" aria-label="制片进度" className={`${POPOVER_CHROME} w-[300px] p-2 text-[12px]`}>
++        <div className="flex items-center justify-between px-1 pb-2 text-[11px] text-[var(--text-muted)]">
++          <span>{latest.deliveryPolicy === 'reviewFirst' ? '先看草稿' : '自动交付'}</span>
++          <span className="tabular-nums">{done}/{works.length}</span>
++        </div>
++        {scoped.length > 1 && <select aria-label="选择制片批次" value={latest.batchId} disabled={Boolean(busy)} onChange={event => { setSelectedBatch(event.currentTarget.value); setError(''); }} className="mb-2 w-full rounded border border-[var(--border)] bg-[var(--bg-panel)] px-1 py-1 text-xs">
++          {scoped.map((batch, index) => <option key={batch.batchId} value={batch.batchId}>{index === 0 ? '最近一批' : `历史批次 ${index}`} · {batch.works[0]?.title ?? '制片'}</option>)}
++        </select>}
++        {error ? <p role="alert" className="px-1 pb-2 text-[11px] text-[var(--text)]">{error}</p> : null}
++        <ul className="flex flex-col">
++          {works.map(work => (
++            <li key={work.workId} className="flex items-center gap-1.5 rounded-md px-1.5 py-1.5 hover:bg-[var(--bg-hover)]">
++              <span className="min-w-0 flex-1 truncate" title={work.title}>{work.title}</span>
++              <span className="shrink-0 text-[11px] text-[var(--text-muted)]" title={work.lastError?.message}>{LABEL[work.state] ?? work.state}</span>
++              <button
++                type="button"
++                data-no996-batch-preview={work.workId}
++                onClick={() => previewWork(work)}
++                disabled={Boolean(busy)}
++                className="shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
++              >
++                预览
++              </button>
++              {!work.editorReady
++                ? null
++                : (
++                  <button
++                    type="button"
++                    data-no996-batch-enter={work.workId}
++                    onClick={() => void openWork(work)}
++                    disabled={Boolean(busy)}
++                    className="shrink-0 rounded border border-[var(--bg-hover)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
++                  >
++                    {busy === work.workId ? '打开中…' : '继续聊'}
++                  </button>
++                )}
++            </li>
++          ))}
++        </ul>
++      </div>
++    </Popover>
++  );
++}

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "note": "素材目录：模板页由这里的单元拼出来。加一个单元 = 在 units 里加一条 + 两个文件（.html 与同名 .css）。",
+  "units": {
+    "paper.grain": {
+      "file": "paper/units/grain.html",
+      "css": "paper/units/grain.css",
+      "kind": "layer",
+      "slots": [],
+      "doc": "纸张颗粒噪点层，铺满画面；只在需要纹理的镜头上出现。"
+    },
+    "paper.head": {
+      "file": "paper/units/head.html",
+      "css": "paper/units/head.css",
+      "kind": "block",
+      "slots": [
+        "kicker",
+        "title"
+      ],
+      "vars": [
+        "--kicker-size",
+        "--kicker-tracking",
+        "--title-size",
+        "--title-gap",
+        "--title-line",
+        "--em-pad"
+      ],
+      "doc": "顶部双行标题。kicker 是字距拉开的小字，title 可用 <em> 做麦黄衬底高亮。三个字号与字距都是变量，便于同一模板的不同镜头微调。"
+    },
+    "paper.stage": {
+      "file": "paper/units/stage.html",
+      "css": "paper/units/stage.css",
+      "kind": "block",
+      "slots": [
+        "slideTitle",
+        "slideHint"
+      ],
+      "doc": "中上部通栏课件区：白色纸卡 + 虚线占位框，用来放 PPT / 截图 / 板书。"
+    },
+    "paper.nameplate": {
+      "file": "paper/units/nameplate.html",
+      "css": "paper/units/nameplate.css",
+      "kind": "block",
+      "slots": [
+        "text"
+      ],
+      "doc": "左下竖排名牌（writing-mode: vertical-rl），放讲者姓名或栏目名。"
+    },
+    "paper.presenter": {
+      "file": "paper/units/presenter.html",
+      "css": "paper/units/presenter.css",
+      "kind": "block",
+      "slots": [
+        "text"
+      ],
+      "doc": "右下圆角人物窗口占位。要换成真人视频时，把这个 div 换成 <video> 即可，尺寸与圆角已由 CSS 定义。"
+    },
+    "paper.capsule": {
+      "file": "paper/units/capsule.html",
+      "css": "paper/units/capsule.css",
+      "kind": "block",
+      "slots": [
+        "text"
+      ],
+      "vars": [
+        "--capsule-bottom"
+      ],
+      "doc": "底部炭黑字幕胶囊。一句一页，和分镜时长对齐。"
+    },
+    "paper.steps": {
+      "file": "paper/units/steps.html",
+      "css": "paper/units/steps.css",
+      "kind": "block",
+      "slots": [
+        "items"
+      ],
+      "doc": "竖排步骤容器：编号圆点 + 标题 + 说明。items 由 paper.step 逐个渲染后拼进 {{{items}}}。"
+    },
+    "paper.step": {
+      "file": "paper/units/step.html",
+      "css": null,
+      "kind": "item",
+      "slots": [
+        "num",
+        "title",
+        "body"
+      ],
+      "doc": "单个步骤条目（仅由 paper.steps 重复使用）。"
+    }
+  }
+}

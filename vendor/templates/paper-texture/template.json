@@ -1,0 +1,15 @@
+{
+  "kit": "paper",
+  "size": [
+    1080,
+    1920
+  ],
+  "wallTitle": "纸纹讲堂",
+  "sharedStyles": [
+    "_kit/paper/tokens.css"
+  ],
+  "sharedScripts": [
+    "_kit/motion/motion.js",
+    "_kit/vibe/vibe-overlay.js"
+  ]
+}

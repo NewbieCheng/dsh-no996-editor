@@ -1,0 +1,26 @@
+{
+  "name": "视频创作台",
+  "nameEn": "No996 Editor",
+  "slug": "no996-studio",
+  "vendor": "不加班",
+  "tagline": "把一句话剪成一支片",
+  "colors": {
+    "accent": "#ff6400",
+    "accentDeep": "#e55a00",
+    "paper": "#fbfbfc",
+    "ink": "#0a0b0d",
+    "night": "#051d43",
+    "navyMuted": "#0a2f5c",
+    "darkBg": "#071120"
+  },
+  "links": {
+    "home": "https://bujiaban.top",
+    "support": "https://bujiaban.top"
+  },
+  "upstream": {
+    "name": "OpenFilm",
+    "version": "0.5.2",
+    "license": "MIT",
+    "notice": "OpenFilm 的版权、商标与第三方许可声明保留在 vendor/official-shell 与 THIRD_PARTY_NOTICES 中；本产品的名称与标识不代表上游背书。"
+  }
+}

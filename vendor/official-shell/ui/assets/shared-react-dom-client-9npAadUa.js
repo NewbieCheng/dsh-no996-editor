@@ -1,0 +1,1 @@
+import{c as o}from"./client-CJ9IppKD.js";import{a as n}from"./client-CJ9IppKD.js";import"./_commonjsHelpers-CE1G-McA.js";import"./index-BCUHxXpx.js";import"./index-CeSOlDzF.js";const s=o.createRoot,c=o.hydrateRoot,i=o.version;export{s as createRoot,n as default,c as hydrateRoot,i as version};

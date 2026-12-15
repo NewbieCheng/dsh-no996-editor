@@ -1,0 +1,30 @@
+diff --git a/packages/openfilm/studio/ui/src/components/AppMenu.tsx b/packages/openfilm/studio/ui/src/components/AppMenu.tsx
+index 5b5ba65..3e42cb9 100644
+--- a/packages/openfilm/studio/ui/src/components/AppMenu.tsx
++++ b/packages/openfilm/studio/ui/src/components/AppMenu.tsx
+@@ -188,7 +188,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
+     </Tooltip>;
+   };
+ 
+-  const showsAccount = sidebar || account;
++  const showsAccount = !studioHost?.no996 && (sidebar || account);
+   const menuLabel = t(showsAccount ? 'settings.account.group' : 'project.appMenu');
+   const row = (key: string, icon: React.ReactNode, label: string, run: () => void, end?: React.ReactNode) => (
+     <button key={key} type="button" role="menuitem" tabIndex={-1} className={styles.row} data-account-row={key} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); run(); }}>
+@@ -213,14 +213,14 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
+       <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
+         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
+       </button>
+-      <button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
++      {!studioHost?.no996 && <><button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
+         className={styles.row} data-active={community ? '' : undefined}
+         onMouseEnter={() => openCommunity()} onMouseLeave={hideCommunitySoon}
+         onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); openCommunity(true); } }} onClick={(event) => { openCommunity(event.detail === 0); if (event.detail > 0) focusPanel(true); }}>
+         <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight aria-hidden />
+       </button>
+       {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare />)}
+-      {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
++      {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}</>}
+       {showsAccount ? <AccountFoot row={row} /> : null}
+     </div>
+     {side === 'accounts' ? <div ref={flyout} id={`${id}-accounts`} data-accounts-menu role="menu" tabIndex={-1} aria-label={t('appMenu.switchAccount')}

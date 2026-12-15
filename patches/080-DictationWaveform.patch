@@ -1,0 +1,73 @@
+diff --git a/apps/desktop/chat/src/components/DictationWaveform.tsx b/apps/desktop/chat/src/components/DictationWaveform.tsx
+new file mode 100644
+index 0000000..dc43a8d
+--- /dev/null
++++ b/apps/desktop/chat/src/components/DictationWaveform.tsx
+@@ -0,0 +1,67 @@
++/**
++ * Recording / transcribing surface that replaces the prompt editor while local
++ * dictation is active. Bars are decorative (parent-frame capture rarely exposes
++ * live levels); they still communicate “listening” vs “converting”.
++ */
++import React from 'react';
++import { useT } from '@/i18n';
++
++const BAR_COUNT = 28;
++
++export function DictationWaveform({
++  phase,
++  minHeight = 96,
++}: {
++  phase: 'recording' | 'transcribing';
++  minHeight?: number;
++}) {
++  const t = useT();
++  const bars = React.useMemo(
++    () => Array.from({ length: BAR_COUNT }, (_, i) => {
++      const mid = (BAR_COUNT - 1) / 2;
++      const distance = Math.abs(i - mid) / mid;
++      const base = 0.28 + (1 - distance) * 0.55;
++      const jitter = ((i * 17) % 9) / 40;
++      return Math.min(1, base + jitter);
++    }),
++    [],
++  );
++
++  return (
++    <div
++      role="status"
++      aria-live="polite"
++      data-dictation-wave={phase}
++      className="flex flex-col items-center justify-center gap-2.5 px-1"
++      style={{ minHeight }}
++    >
++      <style>{`
++        @keyframes no996-dictation-bar {
++          0% { transform: scaleY(0.35); opacity: 0.55; }
++          100% { transform: scaleY(1); opacity: 1; }
++        }
++      `}</style>
++      <div className="flex h-11 items-end gap-[3px]" aria-hidden>
++        {bars.map((amp, i) => (
++          <span
++            key={i}
++            className="w-[3px] origin-bottom rounded-full bg-[var(--accent)]"
++            style={{
++              height: `${Math.round(amp * 44)}px`,
++              animation: phase === 'recording'
++                ? `no996-dictation-bar ${0.7 + (i % 5) * 0.08}s ease-in-out ${i * 0.04}s infinite alternate`
++                : `no996-dictation-bar 1.4s ease-in-out ${i * 0.05}s infinite alternate`,
++              opacity: phase === 'transcribing' ? 0.55 : 0.9,
++            }}
++          />
++        ))}
++      </div>
++      <p className="text-center text-[12.5px] text-[var(--text-muted)]">
++        {phase === 'recording' ? t('dictation.listening') : t('dictation.recognizing')}
++      </p>
++      {phase === 'recording' ? (
++        <p className="text-center text-[11px] text-[var(--text-faint)]">{t('dictation.listeningHint')}</p>
++      ) : null}
++    </div>
++  );
++}

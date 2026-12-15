@@ -1,0 +1,294 @@
+diff --git a/packages/openfilm/studio/ui/src/components/WorkPreviewPane.tsx b/packages/openfilm/studio/ui/src/components/WorkPreviewPane.tsx
+new file mode 100644
+index 0000000..3876138
+--- /dev/null
++++ b/packages/openfilm/studio/ui/src/components/WorkPreviewPane.tsx
+@@ -0,0 +1,288 @@
++import * as React from 'react';
++import { Eye, Play, RefreshCw, X } from 'lucide-react';
++import { usePart } from '@/studio/parts';
++
++export interface WorkPreviewTarget {
++  projectId: string;
++  batchId: string;
++  workId: string;
++  title: string;
++  revision?: string | number | null;
++}
++
++interface PreviewState {
++  available: boolean;
++  playable: boolean;
++  status: 'waiting' | 'playable' | 'timeline_render' | 'revision_mismatch' | 'unavailable';
++  previewKind: 'exported_video' | 'openfilm_timeline' | null;
++  mediaRef: string | null;
++  revision: string | number | null;
++  workProjectId: string | null;
++  openfilmPreviewTarget: { workProjectId: string; revision: string | number | null; readOnly: boolean; playerUrl?: string | null } | null;
++  historicalDeliverables?: Array<{ deliveryId: string; src: string; revision: string | null; reason?: string }>;
++  reason: string | null;
++}
++
++async function fetchWorkPreview(projectId: string, batchId: string, workId: string, expectedRevision?: string | number | null, signal?: AbortSignal): Promise<PreviewState> {
++  const bridge = (window as unknown as {
++    openfilmDesktop?: {
++      chat?: {
++        previewWork?: (p: string, b: string, w: string, rev?: string | number | null) => Promise<PreviewState>;
++      };
++    };
++  }).openfilmDesktop;
++  if (typeof bridge?.chat?.previewWork === 'function') {
++    const res = await bridge.chat.previewWork(projectId, batchId, workId, expectedRevision);
++    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
++    return res;
++  }
++  const resp = await fetch('/api/no996-openfilm/batch', {
++    method: 'POST',
++    credentials: 'same-origin',
++    signal,
++    headers: { 'content-type': 'application/json', accept: 'application/json' },
++    body: JSON.stringify({
++      action: 'preview',
++      projectId,
++      batchId,
++      workId,
++      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
++    }),
++  });
++  const data = await resp.json().catch(() => null);
++  if (!resp.ok || !data) throw new Error(data?.message || `HTTP ${resp.status}`);
++  return data;
++}
++
++export function WorkPreviewPane({
++  projectId,
++  target,
++  active,
++  onEnterWork,
++  onClose,
++}: {
++  projectId: string;
++  target: WorkPreviewTarget;
++  active: boolean;
++  onEnterWork: (target: WorkPreviewTarget, workProjectId: string | null) => void;
++  onClose: () => void;
++}) {
++  const [loading, setLoading] = React.useState(true);
++  const [error, setError] = React.useState('');
++  const [videoError, setVideoError] = React.useState('');
++  const [preview, setPreview] = React.useState<PreviewState | null>(null);
++  const [historicalSrc, setHistoricalSrc] = React.useState<string | null>(null);
++  const [requestedRevision, setRequestedRevision] = React.useState<string | number | null | undefined>(target.revision);
++  const [refreshTick, setRefreshTick] = React.useState(0);
++  const epochRef = React.useRef(0);
++  const videoRef = React.useRef<HTMLVideoElement | null>(null);
++  const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
++  const VersionPreview = usePart('history.preview') as React.ComponentType<{ projectId: string; commit: string | null }> | undefined;
++
++  React.useEffect(() => {
++    setRequestedRevision(target.revision);
++  }, [target.batchId, target.workId, target.revision]);
++
++  // Stop any playing media and unload isolated player immediately when hidden or unmounted.
++  React.useEffect(() => {
++    if (!active) {
++      if (videoRef.current) videoRef.current.pause();
++      if (iframeRef.current) iframeRef.current.src = 'about:blank';
++    }
++  }, [active]);
++
++  React.useEffect(() => () => {
++    if (videoRef.current) {
++      videoRef.current.pause();
++      videoRef.current.removeAttribute('src');
++      videoRef.current.load();
++    }
++    if (iframeRef.current) {
++      iframeRef.current.src = 'about:blank';
++    }
++  }, []);
++
++  React.useEffect(() => {
++    const epoch = ++epochRef.current;
++    const controller = new AbortController();
++    setLoading(true);
++    setError('');
++    setVideoError('');
++    setHistoricalSrc(null);
++
++    void fetchWorkPreview(projectId, target.batchId, target.workId, requestedRevision, controller.signal)
++      .then((res) => {
++        if (epoch !== epochRef.current || controller.signal.aborted) return;
++        setPreview(res);
++      })
++      .catch((err) => {
++        if (epoch !== epochRef.current || controller.signal.aborted || err?.name === 'AbortError') return;
++        setError(err instanceof Error ? err.message : '预览加载失败');
++        setPreview(null);
++      })
++      .finally(() => {
++        if (epoch === epochRef.current && !controller.signal.aborted) setLoading(false);
++      });
++
++    return () => controller.abort();
++  }, [projectId, target.batchId, target.workId, requestedRevision, refreshTick]);
++
++  if (!active) return null;
++
++  const activeVideoSrc = !videoError ? (historicalSrc || (preview?.playable ? preview.mediaRef : null)) : null;
++  const historicalList = preview?.historicalDeliverables ?? [];
++  const isolatedPlayerUrl = preview?.openfilmPreviewTarget?.playerUrl ?? null;
++
++  const refreshLatest = () => {
++    setRequestedRevision(preview?.revision ?? undefined);
++    setRefreshTick(t => t + 1);
++  };
++
++  return (
++    <section
++      data-no996-work-preview={target.workId}
++      aria-label={`作品只读预览：${target.title}`}
++      className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-app)] text-[var(--text)]"
++      style={{ gridArea: 'main' }}
++    >
++      <header className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-panel)] px-4 py-2 text-[12px]">
++        <div className="flex min-w-0 items-center gap-2">
++          <Eye size={14} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
++          <span className="truncate font-medium">{target.title}</span>
++          {preview?.revision != null ? (
++            <span className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-muted)]">
++              v{String(preview.revision)} · 只读预览
++            </span>
++          ) : (
++            <span className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-muted)]">只读预览</span>
++          )}
++          {historicalSrc ? (
++            <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-muted)]">历史成片</span>
++          ) : null}
++        </div>
++        <div className="flex shrink-0 items-center gap-1.5">
++          <button
++            type="button"
++            data-no996-preview-refresh=""
++            onClick={refreshLatest}
++            className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
++          >
++            <RefreshCw size={12} aria-hidden />刷新
++          </button>
++          <button
++            type="button"
++            data-no996-preview-enter=""
++            onClick={() => onEnterWork(target, preview?.workProjectId ?? null)}
++            className="inline-flex items-center gap-1 rounded border border-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)]"
++          >
++            <Play size={11} aria-hidden />进入作品
++          </button>
++          <button
++            type="button"
++            aria-label="关闭预览"
++            onClick={onClose}
++            className="grid h-6 w-6 place-items-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
++          >
++            <X size={14} aria-hidden />
++          </button>
++        </div>
++      </header>
++
++      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-4">
++        {loading ? (
++          <p className="text-[13px] text-[var(--text-muted)]">正在加载作品预览…</p>
++        ) : error ? (
++          <div role="alert" className="text-center text-[13px] text-[var(--text-muted)]">
++            <p>{error}</p>
++          </div>
++        ) : !preview ? (
++          <p className="text-[13px] text-[var(--text-muted)]">暂无预览信息</p>
++        ) : activeVideoSrc ? (
++          <div className="flex w-full max-w-[960px] flex-col items-center gap-2">
++            <video
++              ref={videoRef}
++              key={activeVideoSrc}
++              src={activeVideoSrc}
++              controls
++              playsInline
++              onError={() => setVideoError('导出视频加载失败或文件已删除')}
++              className="aspect-video w-full rounded-xl border border-[var(--border)] bg-black"
++            />
++            {historicalSrc ? (
++              <div className="flex items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
++                <span>正在查看历史导出版本，非当前时间轴最新修订。</span>
++                <button type="button" onClick={() => { setHistoricalSrc(null); setVideoError(''); }} className="text-[var(--accent)] hover:underline">
++                  返回当前时间轴视图
++                </button>
++              </div>
++            ) : null}
++          </div>
++        ) : (preview.status === 'timeline_render' || (preview.status === 'playable' && Boolean(videoError))) && preview.openfilmPreviewTarget ? (
++          <div className="flex min-h-0 w-full flex-1 flex-col gap-2">
++            {videoError ? (
++              <div role="status" className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11.5px] text-[var(--text-muted)]">
++                {videoError}，已降级为 OpenFilm 只读时间轴预览。
++              </div>
++            ) : null}
++            {VersionPreview ? (
++              <div data-no996-version-preview="" className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)]">
++                <VersionPreview
++                  key={`${preview.openfilmPreviewTarget.workProjectId}:${String(preview.revision ?? '')}`}
++                  projectId={preview.openfilmPreviewTarget.workProjectId}
++                  commit={null}
++                />
++              </div>
++            ) : isolatedPlayerUrl ? (
++              <iframe
++                ref={iframeRef}
++                sandbox="allow-scripts allow-same-origin"
++                title={`OpenFilm 只读预览：${target.title}`}
++                src={isolatedPlayerUrl}
++                className="min-h-0 w-full flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
++              />
++            ) : (
++              <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-6 text-center text-[13px] text-[var(--text-muted)]">
++                <p className="font-medium text-[var(--text)]">当前环境暂未提供隔离只读播放器</p>
++                <p className="mt-1 text-[12px]">为保护子项目与主片写入隔离，已禁止直接加载完整编辑器；请点击右上角「进入作品」。</p>
++              </div>
++            )}
++            {historicalList.length > 0 ? (
++              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11.5px] text-[var(--text-muted)]">
++                <span>当前修订暂无对应导出成片，已降级为 OpenFilm 时间轴只读预览。</span>
++                <button
++                  type="button"
++                  onClick={() => { setVideoError(''); setHistoricalSrc(historicalList[0]!.src); }}
++                  className="text-[var(--accent)] hover:underline"
++                >
++                  查看历史导出成片（{historicalList[0]!.revision ? `v${historicalList[0]!.revision}` : '旧版'}）
++                </button>
++              </div>
++            ) : null}
++          </div>
++        ) : preview.status === 'waiting' ? (
++          <div className="text-center text-[13px] text-[var(--text-muted)]">
++            <p className="font-medium text-[var(--text)]">等待制作</p>
++            <p className="mt-1 text-[12px]">子作品尚未生成草稿，当前主片与聊天不受影响。</p>
++          </div>
++        ) : preview.status === 'revision_mismatch' ? (
++          <div className="text-center text-[13px] text-[var(--text-muted)]">
++            <p className="font-medium text-[var(--text)]">作品已更新（当前版本 v{String(preview.revision ?? '?')}）</p>
++            <button
++              type="button"
++              data-no996-preview-latest=""
++              onClick={refreshLatest}
++              className="mt-2 rounded border border-[var(--border)] px-3 py-1 text-[12px] text-[var(--text)] hover:bg-[var(--bg-hover)]"
++            >
++              查看最新版本
++            </button>
++          </div>
++        ) : (
++          <div className="text-center text-[13px] text-[var(--text-muted)]">
++            <p className="font-medium text-[var(--text)]">暂不可预览</p>
++            <p className="mt-1 text-[12px]">原因：{videoError || preview.reason || 'empty_timeline'}</p>
++          </div>
++        )}
++      </div>
++    </section>
++  );
++}

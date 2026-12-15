@@ -1,0 +1,12 @@
+diff --git a/packages/openfilm/studio/ui/src/components/ModeSwitcher.tsx b/packages/openfilm/studio/ui/src/components/ModeSwitcher.tsx
+index b6f0444..27650bf 100644
+--- a/packages/openfilm/studio/ui/src/components/ModeSwitcher.tsx
++++ b/packages/openfilm/studio/ui/src/components/ModeSwitcher.tsx
+@@ -67,6 +67,7 @@ export function ModeSwitcher({ now, plugins, onPick, onGuide, disabled = false }
+               {/* its mark, 20 px: the icon's box */}
+               <WorkbenchMark plugin={p} size={20} />
+               <span className="min-w-0 flex-1 truncate">{words(p).title}</span>
++              {p.workbench === 'canvas' ? <span className="rounded border border-[var(--border)] px-1 py-0 text-[10px] text-[var(--menu-muted)]">实验功能 · 暂不可用</span> : null}
+               {i < 9 ? <kbd className="of-menu-hint [font-family:inherit] tabular-nums">{workbenchKey(i + 1)}</kbd> : null}
+               {/* the tick on the one shown; its room kept on the others, so the keys line up */}
+               <Check aria-hidden className={on ? undefined : 'invisible'} />

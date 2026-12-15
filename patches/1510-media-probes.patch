@@ -1,0 +1,69 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/media-probes.ts b/packages/openfilm/studio/ui/src/lib/media-probes.ts
+index fd1328a..c7a742f 100644
+--- a/packages/openfilm/studio/ui/src/lib/media-probes.ts
++++ b/packages/openfilm/studio/ui/src/lib/media-probes.ts
+@@ -16,3 +16,64 @@ export function mediaProbeTargets(listing: Listing | null, sources: readonly str
+   }
+   return [...wanted.values()];
+ }
++
++type Target = ReturnType<typeof mediaProbeTargets>[number];
++
++// Feed the shared media queue one background job per lane. Avoid thousands of
++// promises holding stale projects; a slow HTML page never blocks video facts.
++export function projectProbeScan(run: (target: Target, signal: AbortSignal) => Promise<boolean>,
++  report: (failed: number, paused: boolean) => void) {
++  const pending = [new Map<string, Target>(), new Map<string, Target>()] as const;
++  const urgent = [new Map<string, Target>(), new Map<string, Target>()] as const;
++  const current = new Map<string, Target>();
++  const failed = new Map<string, Target>();
++  const running = new Set<number>();
++  const controller = new AbortController();
++  let strikes = 0;
++  const pump = async (lane: 0 | 1) => {
++    if (running.has(lane)) return;
++    running.add(lane);
++    try {
++      while (!controller.signal.aborted) {
++        const next = urgent[lane].values().next().value ?? (lane && strikes >= 2 ? undefined : pending[lane].values().next().value);
++        if (!next) break;
++        urgent[lane].delete(next.path);
++        pending[lane].delete(next.path);
++        if (next !== current.get(next.path)) continue;
++        const ok = await run(next, controller.signal).catch(() => false);
++        if (controller.signal.aborted || next !== current.get(next.path)) continue;
++        if (!ok) failed.set(next.path, next);
++        if (lane) strikes = ok ? 0 : strikes + 1;
++        if (!ok || lane) report(failed.size, strikes >= 2 && pending[1].size > 0);
++      }
++    } finally { running.delete(lane); }
++  };
++  const start = () => { void pump(0); void pump(1); };
++  return {
++    add(targets: Target[], sources: readonly string[]) {
++      const used = new Set(sources.map(src => src.split(/[?#]/)[0]));
++      for (const target of targets) {
++        const lane = target.page ? 1 : 0;
++        const path = target.path;
++        if (current.get(path)?.version !== target.version) {
++          current.set(path, target);
++          failed.delete(path);
++          urgent[lane].delete(path);
++          pending[lane].set(path, target);
++        }
++        if (used.has(path) && pending[lane].has(path)) urgent[lane].set(path, current.get(path)!);
++      }
++      report(failed.size, strikes >= 2 && pending[1].size > 0);
++      start();
++    },
++    retry() {
++      strikes = 0;
++      for (const item of failed.values()) pending[item.page ? 1 : 0].set(item.path, item);
++      failed.clear();
++      report(0, false);
++      start();
++    },
++    current: (item: Target) => current.get(item.path) === item,
++    dispose() { controller.abort(); current.clear(); failed.clear(); for (const q of [...pending, ...urgent]) q.clear(); },
++  };
++}

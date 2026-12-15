@@ -1,0 +1,959 @@
+diff --git a/apps/desktop/chat/src/lib/local-agent-run.ts b/apps/desktop/chat/src/lib/local-agent-run.ts
+index 510ddb8..8c44671 100644
+--- a/apps/desktop/chat/src/lib/local-agent-run.ts
++++ b/apps/desktop/chat/src/lib/local-agent-run.ts
+@@ -32,7 +32,7 @@ import { app } from '../app-bridge';
+ import { translate } from '@/i18n';
+ import { isEmptyBackgroundTurn, opensUnprompted } from '@/lib/unprompted';
+ import { baseName, titleFile } from '@/lib/step-file';
+-import { reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from '@/lib/agent-transcript';
++import { exportAct, reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from '@/lib/agent-transcript';
+ import {
+   desktopBridge,
+   type LocalAgentAnswer,
+@@ -50,7 +50,7 @@ import {
+ const LOCAL_TURN_PREFIX = 'local:';
+ 
+ export function makeLocalAgentTurnId(): string {
+-  return `${LOCAL_TURN_PREFIX}${Math.random().toString(36).slice(2, 12)}`;
++  return `${LOCAL_TURN_PREFIX}${crypto.randomUUID()}`;
+ }
+ 
+ export function isLocalAgentTurnId(id: string): boolean {
+@@ -134,9 +134,102 @@ function searchedFor(title: string, rawInput: Record<string, unknown>): string |
+  */
+ export function ourToolName(title: string | undefined, rawInput: unknown): string | undefined {
+   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as { server?: unknown; tool?: unknown };
+-  if (input.server === 'openfilm' && typeof input.tool === 'string') return `mcp__openfilm__${input.tool}`;
+-  const ours = /^(?:mcp__|mcp\.)?openfilm(?:__|\.|:|\/)(.+)$/i.exec((title ?? '').trim());
+-  return ours ? `mcp__openfilm__${ours[1]!.trim()}` : undefined;
++  const oursServer = input.server === 'openfilm' || input.server === 'no996-openfilm';
++  if (oursServer && typeof input.tool === 'string') return `mcp__openfilm__${input.tool}`;
++  const trimmed = (title ?? '').trim();
++  const ours = /^(?:mcp__|mcp\.)?(?:no996[-_.])?openfilm(?:__|\.|:|\/)(.+)$/i.exec(trimmed);
++  if (ours) return `mcp__openfilm__${ours[1]!.trim()}`;
++  if (/^(?:no996|openfilm)_[A-Za-z0-9_]+$/.test(trimmed)) return `mcp__openfilm__${trimmed}`;
++  return undefined;
++}
++
++/**
++ * Host MCP tools (`no996_*` and legacy `openfilm_*`) are not in upstream's publicActivity catalog, so they
++ * collapse to `act.working`. That act is ephemeral: only the live status line, never a
++ * tool row — so a turn with dozens of Host tools looks like endless thinking with no work. Map them
++ * onto closed acts that stay in the transcript.
++ */
++function formatFrameTime(value: unknown): string | undefined {
++  const n = Number(value);
++  if (!Number.isFinite(n) || n < 0) return undefined;
++  const total = Math.round(n);
++  const mins = Math.floor(total / 60);
++  const secs = total % 60;
++  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
++}
++
++function baseFileName(raw: unknown): string | undefined {
++  if (typeof raw !== 'string') return undefined;
++  const clean = raw.trim().replace(/[\\/]+$/, '');
++  if (!clean) return undefined;
++  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
++  return clipDetail(idx >= 0 ? clean.slice(idx + 1) : clean);
++}
++
++export function hostOpenfilmActivity(mcpName: string, rawArgs?: unknown): LocalActivity {
++  const raw = mcpName.replace(/^mcp__openfilm__/i, '');
++  const short = raw.replace(/^(?:no996|openfilm)_/i, '').toLowerCase();
++  const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Record<string, unknown>;
++  switch (short) {
++    case 'transcribe':
++      return { act: 'audio.transcribe', detail: baseFileName(args.path ?? args.file ?? args.src) };
++    case 'frame': {
++      const t = args.time ?? args.at ?? args.t ?? args.timestamp ?? args.seconds;
++      const detail = t !== undefined ? formatFrameTime(t)
++        : Array.isArray(args.times) ? args.times.slice(0, 3).map(formatFrameTime).filter(Boolean).join(', ') || undefined
++          : args.poster === true ? '封面画面' : undefined;
++      return { act: 'film.frames', detail };
++    }
++    case 'face_analysis':
++    case 'cutout':
++    case 'vision_detect':
++    case 'vision_segment':
++    case 'vision_matting':
++    case 'vision_track':
++      return { act: 'film.frames', detail: baseFileName(args.path ?? args.src ?? args.file) };
++    case 'film': {
++      const mode = typeof args.detail === 'string' ? args.detail.toLowerCase() : '';
++      return { act: 'film.review', detail: mode === 'editable' ? '可编辑性检查' : mode === 'full' ? '完整影片结构' : '影片摘要' };
++    }
++    case 'storyboard': {
++      const action = typeof args.action === 'string' ? args.action.toLowerCase() : '';
++      const writing = ['write', 'update', 'save', 'create', 'set'].includes(action);
++      return { act: writing ? 'scene.write' : 'film.review', detail: clipDetail(typeof args.title === 'string' ? args.title : (writing ? '规划分镜' : '查看分镜')) };
++    }
++    case 'mode':
++      return { act: 'film.review', detail: typeof args.phase === 'string' && args.phase ? clipDetail(`阶段：${args.phase}`) : '工作阶段' };
++    case 'batch':
++      return { act: args.action === 'start' ? 'film.arrange' : 'film.review', detail: args.action === 'start' ? '执行批量任务' : '规划批量任务' };
++    case 'template': {
++      const applying = args.action === 'apply' || Boolean(args.take);
++      return { act: applying ? 'scene.edit' : 'research.read', detail: clipDetail(String(args.templateId ?? args.id ?? args.query ?? '模板')) };
++    }
++    case 'sfx':
++      return { act: 'audio.sfx', detail: typeof args.query === 'string' ? clipDetail(args.query) : typeof args.name === 'string' ? clipDetail(args.name) : undefined };
++    case 'clip':
++    case 'audio':
++    case 'rhythm':
++      return { act: 'film.arrange', detail: typeof args.action === 'string' ? clipDetail(args.action) : baseFileName(args.path ?? args.src) };
++    case 'export':
++      return { act: exportAct(args.action) };
++    case 'cli':
++      return { act: 'film.check', detail: typeof args.command === 'string' ? clipDetail(args.command) : typeof args.action === 'string' ? clipDetail(args.action) : undefined };
++    case 'guide':
++    case 'library':
++    case 'kit':
++    case 'fonts':
++    case 'brand':
++      return { act: 'research.read', detail: typeof args.query === 'string' ? clipDetail(args.query) : typeof args.kind === 'string' ? clipDetail(args.kind) : undefined };
++    case 'assets':
++    case 'get':
++      return { act: 'files.read', detail: typeof args.query === 'string' ? clipDetail(args.query) : baseFileName(args.path) };
++    case 'generate_image':
++      return { act: 'asset.genImage' };
++    case 'draft':
++      return { act: 'scene.write', detail: typeof args.title === 'string' ? clipDetail(args.title) : undefined };
++    default:
++      return { act: 'tool.call' };
++  }
+ }
+ 
+ /**
+@@ -162,7 +255,20 @@ export function localToolActivity(
+      rawInput.arguments (next to server / tool). Recognize that first. */
+   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown> & { server?: unknown; tool?: unknown; arguments?: unknown };
+   const tool = ourToolName(name, rawInput);
+-  if (tool) return publicActivity(tool, input.arguments ?? (input.server === 'openfilm' ? {} : rawInput)) ?? null;
++  if (tool) {
++    const args = input.arguments ?? ((input.server === 'openfilm' || input.server === 'no996-openfilm') ? {} : rawInput);
++    const activity = publicActivity(tool, args);
++    /* Upstream catalog hit (look / check / …): keep that projection. `working` means "unknown tool" —
++       Host openfilm_* always land there, so promote them to a lasting row. */
++    if (activity && activity.act !== 'working') return activity;
++    if (activity === null) return null;
++    return hostOpenfilmActivity(tool, args);
++  }
++  /* Our Host MCP under an unrecognized title still belongs on the film row, not the status line. */
++  if (input.server === 'no996-openfilm' || input.server === 'openfilm') {
++    const tip = typeof input.tool === 'string' ? input.tool : name;
++    return hostOpenfilmActivity(`mcp__openfilm__${tip}`, input.arguments ?? rawInput);
++  }
+   /* Other MCP tools (Codex's own browser, computer use…): not film work, not drawn */
+   if (typeof input.server === 'string' || /^mcp[._]/.test(name)) return null;
+   const files = touchedFiles(extra, input);
+@@ -211,7 +317,7 @@ function toolResultText(content: unknown, rawOutput: unknown): string | undefine
+ }
+ 
+ /** These only look and never change the film, so the picture need not be re-evaluated after them. */
+-const LOOK_ONLY = new Set<AgentAct>(['files.read', 'files.search', 'research.search', 'research.read', 'film.review', 'film.frames', 'film.hear', 'film.check']);
++const LOOK_ONLY = new Set<AgentAct>(['files.read', 'files.search', 'research.search', 'research.read', 'film.review', 'film.frames', 'film.hear', 'film.check', 'film.export', 'film.exportStatus', 'film.exportCancel']);
+ 
+ type AcpUpdate = Extract<LocalAgentEvent, { kind: 'update' }>['update'];
+ 
+@@ -231,15 +337,34 @@ export function acpUpdateToEvent(
+       if (content?.type !== 'text' || !content.text) return null;
+       return { type: 'agent-text', turnNo: ctx.turnNo, partId: `${ctx.turnNo}:${ctx.part}`, text: content.text };
+     }
+-    case 'agent_thought_chunk':
+-      return { type: 'agent-thinking' };
++    /* no996-editor: the bridging agent does report its reasoning, so carry the text through instead of
++     * dropping it — the transcript turns it into a "thought for 6s" block the person can open. */
++    case 'agent_thought_chunk': {
++      const content = update.content as { type?: string; text?: string } | undefined;
++      const text = content?.type === 'text' && content.text ? content.text : undefined;
++      return {
++        type: 'agent-thinking', turnNo: ctx.turnNo, partId: `thought:${ctx.turnNo}`,
++        ...(text ? { text } : {}),
++      };
++    }
+     case 'tool_call': {
+-      const activity = localToolActivity(
+-        update.title as string | undefined,
++      /* Prefer ACP's toolName when the title is an opaque MCP label — bare openfilm_*
++         is enough for ourToolName after the no996-openfilm recognition fix. */
++      const titled = typeof update.title === 'string' ? update.title : undefined;
++      const named = typeof (update as { toolName?: unknown }).toolName === 'string'
++        ? String((update as { toolName?: string }).toolName)
++        : undefined;
++      const known = localToolActivity(
++        named || titled,
+         update.kind as string | undefined,
+         update.rawInput,
+         { locations: (update as { locations?: unknown }).locations, content: (update as { content?: unknown }).content },
+       );
++      // The Host explicitly named the real tool. Preserve the invocation even if
++      // OpenFilm has no film-specific label for it; never display arbitrary input.
++      const activity = known?.act === 'working' && named && /^[\w.:-]{1,80}$/.test(named)
++        ? { ...known, act: 'tool.call' as const }
++        : known;
+       if (!activity) return null;
+       return {
+         type: 'agent-act',
+@@ -247,6 +372,9 @@ export function acpUpdateToEvent(
+         turnNo: ctx.turnNo,
+         act: activity.act,
+         ...(activity.query ? { query: activity.query } : {}),
++        /* no996-editor: the real tool name travels beside the act, so the row can say what ran. The
++           bridging agent knows it; the closed act only says what it meant for the film. */
++        ...(named ? { tool: named.slice(0, 80) } : {}),
+       };
+     }
+     case 'tool_call_update': {
+@@ -270,6 +398,14 @@ export interface LocalTranscriptStore {
+   subscribe(fn: () => void): () => void;
+ }
+ 
++export interface ActivitySummarySnapshot {
++  steps: Array<{ callId: string; title: string; status: string; startedAt: number | null; endedAt: number | null }>;
++  stepCount: number;
++  pendingApprovals: Array<{ approvalId: string; title: string; status: string }>;
++  running: boolean;
++  elapsedMs: number | null;
++}
++
+ export interface LocalRunState {
+   thinking: boolean;
+   /** Goes up by one after each tool call: the film may have changed, so the picture should be re-evaluated. */
+@@ -281,6 +417,7 @@ export interface LocalRunState {
+   error: string | null;
+   /** the service the app's own agent runs on had no balance left for this turn (lib/balance); then `error` is null */
+   balance: Balance | null;
++  activitySummary?: ActivitySummarySnapshot | null;
+ }
+ 
+ type Listener = () => void;
+@@ -297,6 +434,21 @@ export class LocalAgentTurn {
+      snapshots and drops a chunk already present in the text as a repeat, so a lone space in ACP's small
+      deltas could vanish ("the5-second"). Handing over the whole paragraph, it is taken as is. */
+   private partText = new Map<number, string>();
++  private streamedParts = new Map<string, { ids: Set<string>; indexes: Set<number> }>();
++
++  streamDelta(attempt: unknown, index: unknown, thought: boolean, text: string) {
++    const key = `${attempt}:${thought}`;
++    if (this.streamedParts.size > 16) this.streamedParts.clear();
++    const group = this.streamedParts.get(key) ?? { ids: new Set<string>(), indexes: new Set<number>() };
++    if (typeof index === 'number') {
++      if (group.indexes.has(index)) return;
++      group.indexes.add(index);
++    }
++    this.streamedParts.set(key, group);
++    this.apply({ sessionUpdate: thought ? 'agent_thought_chunk' : 'agent_message_chunk', content: { type: 'text', text } } as never);
++    const id = thought ? this.openThought : `text:${this.turnNo}:${this.part}`;
++    if (id) group.ids.add(id);
++  }
+ 
+   constructor(readonly turnId: string, readonly agent: LocalAgentId, readonly turnNo: number, saved: TranscriptItem[] = []) {
+     this.items = saved;
+@@ -331,9 +483,62 @@ export class LocalAgentTurn {
+   /** The model that answered, when its session names none (GitHub Copilot's, from its record): for the footer. */
+   model: string | null = null;
+ 
++  /** Track consumed SSE event sequences & committed messageIds so reconnect replays never double-apply. */
++  private seenSeqs = new Set<number>();
++  private seenMessageIds = new Set<string>();
++
++  /** Mark a transport sequence as seen; returns false if it was already consumed. */
++  consumeSeq(seq: unknown): boolean {
++    if (typeof seq !== 'number' || !Number.isFinite(seq)) return true;
++    if (this.seenSeqs.has(seq)) return false;
++    this.seenSeqs.add(seq);
++    if (this.seenSeqs.size > 4096) {
++      const oldest = this.seenSeqs.values().next().value;
++      if (typeof oldest === 'number') this.seenSeqs.delete(oldest);
++    }
++    return true;
++  }
++
+   apply(update: AcpUpdate): void {
+     this.lastEventAt = Date.now();
+-    const kind = update.sessionUpdate;
++    const kind = update.sessionUpdate as string;
++    const summary = (update as { activitySummary?: ActivitySummarySnapshot }).activitySummary;
++    if (summary && typeof summary === 'object') {
++      this.state = { ...this.state, activitySummary: summary };
++      if (kind === 'activity_summary') {
++        this.emit();
++        return;
++      }
++    }
++    const messageId = typeof (update as { messageId?: unknown }).messageId === 'string'
++      ? (update as { messageId: string }).messageId
++      : '';
++    if (messageId && (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk')) {
++      const dedupeKey = `${kind}:${messageId}`;
++      if (this.seenMessageIds.has(dedupeKey)) {
++        recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'live-stream', reason: 'message-id' });
++        return;
++      }
++      this.seenMessageIds.add(dedupeKey);
++      // A commit is the authoritative snapshot of the streamed block, not a new delta.
++      const thought = kind === 'agent_thought_chunk';
++      const key = `${(update as { attempt?: unknown }).attempt}:${thought}`;
++      const group = this.streamedParts.get(key);
++      const id = group?.ids.values().next().value;
++      const body = (update as { content?: { text?: string } }).content?.text;
++      if (id && body && group?.ids.size === 1 && this.items.some(row => row.id === id)) {
++        this.streamedParts.delete(key);
++        this.patchItem(id, { text: body, pending: false });
++        if (thought && this.openThought === id) this.closeThought();
++        else if (id === `text:${this.turnNo}:${this.part}`) this.partText.set(this.part, body);
++        this.emit();
++        return;
++      }
++      if (this.seenMessageIds.size > 512) {
++        const oldest = this.seenMessageIds.values().next().value;
++        if (typeof oldest === 'string') this.seenMessageIds.delete(oldest);
++      }
++    }
+     if (this.recoveryPrefix && (kind === 'tool_call' || kind === 'tool_call_update') && update.toolCallId != null) {
+       update = { ...update, toolCallId: this.recoveryPrefix + String(update.toolCallId) };
+     }
+@@ -377,7 +582,13 @@ export class LocalAgentTurn {
+     if (kind === 'tool_call_update') this.refineAct(update);
+     if (!event) { if (closed || kind === 'tool_call_update') this.emit(); return; }
+     if (event.type === 'agent-text') {
+-      const full = (this.partText.get(this.part) ?? '') + event.text;
++      const prev = this.partText.get(this.part) ?? '';
++      /* no996-editor: the Host streams word deltas, then commits the full paragraph;
++         take the commit over instead of appending it behind what streamed. */
++      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
++      const full = committed && prev && (event.text.startsWith(prev) || prev.startsWith(event.text) || event.text.trim() === prev.trim())
++        ? (event.text.length >= prev.length ? event.text : prev)
++        : prev + event.text;
+       this.partText.set(this.part, full);
+       event = { ...event, text: full };
+     }
+@@ -426,7 +637,14 @@ export class LocalAgentTurn {
+       this.items = [...this.items, { id: this.openThought, kind: 'thought', text, turnNo: this.turnNo, pending: true, startedAt: Date.now() }];
+     } else if (text) {
+       const prev = this.items.find((item) => item.id === this.openThought);
+-      this.patchItem(this.openThought, { text: (prev?.text ?? '') + text });
++      const prevText = prev?.text ?? '';
++      /* no996-editor: word deltas accumulate here; the committed block carries the
++         whole paragraph, so take it over instead of doubling what streamed. */
++      const committed = typeof (update as { messageId?: unknown }).messageId === 'string';
++      const mergedThought = committed && prevText && (text.startsWith(prevText) || prevText.startsWith(text) || text.trim() === prevText.trim())
++        ? (text.length >= prevText.length ? text : prevText)
++        : prevText + text;
++      this.patchItem(this.openThought, { text: mergedThought });
+     }
+     if (!this.state.thinking) this.state = { ...this.state, thinking: true };
+     this.emit();
+@@ -577,13 +795,402 @@ interface LiveSession {
+ 
+ const sessions = new Map<string, LiveSession>();
+ 
++interface AttachingEntry {
++  cwd: string;
++  epoch: number;
++  promise: Promise<LiveSession | null>;
++}
++
++const attaching = new Map<string, AttachingEntry>();
++const lastAttachedSessionKey = new Map<LocalAgentId, string>();
++let attachEpoch = 0;
++
++/* ── Session health telemetry (bounded, privacy-safe, rate-limited) ── */
++export type ChatDiagEventName =
++  | 'CHAT_SESSION_CLICK'
++  | 'CHAT_SESSION_SWITCH'
++  | 'CHAT_DRAFT_CREATE'
++  | 'CHAT_SESSION_CREATE'
++  | 'CHAT_ATTACH_START'
++  | 'CHAT_ATTACH_REUSE'
++  | 'CHAT_ATTACH_DUPLICATE'
++  | 'CHAT_ATTACH_READY'
++  | 'CHAT_HISTORY_LOAD'
++  | 'CHAT_HISTORY_MERGE'
++  | 'CHAT_DUPLICATE_DROP'
++  | 'CHAT_STALE_RESPONSE'
++  | 'CHAT_INPUT_BLOCKED'
++  | 'CHAT_UI_STALL'
++  | 'CHAT_OVERLAY_BLOCKED'
++  | 'CHAT_STREAM_RECONNECT'
++  | 'CHAT_TURN_SETTLED';
++
++export interface ChatDiagRecord {
++  ts: string;
++  event: ChatDiagEventName;
++  sessionHash?: string;
++  requestHash?: string;
++  durationMs?: number;
++  detail?: Record<string, string | number | boolean | null>;
++}
++
++export interface ChatHealthSnapshot {
++  sessionStatus: 'idle' | 'draft' | 'connecting' | 'connected' | 'error';
++  historyStatus: 'idle' | 'loading' | 'ready' | 'error';
++  activeConnections: number;
++  inflightConnections: number;
++  sseSubscriptions: number;
++  duplicateAttachBlocked: number;
++  duplicateMessagesBlocked: number;
++  staleResponsesDropped: number;
++  inputStatus: 'ready' | 'blocked';
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++  recentEvents: ChatDiagRecord[];
++}
++
++const CHAT_DIAG_RING_LIMIT = 80;
++const chatDiagRing: ChatDiagRecord[] = [];
++const chatDiagRateWindow = new Map<string, { count: number; resetAt: number }>();
++const chatHealthCounters = {
++  duplicateAttachBlocked: 0,
++  duplicateMessagesBlocked: 0,
++  staleResponsesDropped: 0,
++  lastSwitchDurationMs: null as number | null,
++  sessionStatus: 'idle' as ChatHealthSnapshot['sessionStatus'],
++  historyStatus: 'idle' as ChatHealthSnapshot['historyStatus'],
++  inputStatus: 'ready' as ChatHealthSnapshot['inputStatus'],
++  inputBlockReason: '',
++  lastError: '',
++};
++
++/** Fast non-cryptographic short hash for privacy-safe session/request correlation in browser logs. */
++export function shortDiagHash(raw: string | null | undefined): string {
++  if (!raw) return '';
++  let h = 2166136261;
++  for (let i = 0; i < raw.length; i += 1) {
++    h ^= raw.charCodeAt(i);
++    h = Math.imul(h, 16777619);
++  }
++  return (h >>> 0).toString(16).padStart(8, '0').slice(0, 6);
++}
++
++function sanitizeDiagDetail(raw: Record<string, unknown> | undefined): Record<string, string | number | boolean | null> | undefined {
++  if (!raw) return undefined;
++  const out: Record<string, string | number | boolean | null> = {};
++  let count = 0;
++  for (const [k, v] of Object.entries(raw)) {
++    if (count >= 12) break;
++    if (v === undefined) continue;
++    if (v === null || typeof v === 'boolean') { out[k.slice(0, 32)] = v; count += 1; }
++    else if (typeof v === 'number' && Number.isFinite(v)) { out[k.slice(0, 32)] = Math.round(v); count += 1; }
++    else if (typeof v === 'string') {
++      if (/[A-Za-z]:[\\/]|^\/(?:Users|home|var|tmp|opt|etc)\/|@|Bearer\s|sk-/i.test(v)) out[k.slice(0, 32)] = '[redacted]';
++      else out[k.slice(0, 32)] = v.slice(0, 64);
++      count += 1;
++    }
++  }
++  return count > 0 ? out : undefined;
++}
++
++export function updateChatHealthState(patch: Partial<{
++  sessionStatus: ChatHealthSnapshot['sessionStatus'];
++  historyStatus: ChatHealthSnapshot['historyStatus'];
++  inputStatus: ChatHealthSnapshot['inputStatus'];
++  inputBlockReason: string;
++  lastSwitchDurationMs: number | null;
++  lastError: string;
++}>): void {
++  if (patch.sessionStatus !== undefined) chatHealthCounters.sessionStatus = patch.sessionStatus;
++  if (patch.historyStatus !== undefined) chatHealthCounters.historyStatus = patch.historyStatus;
++  if (patch.inputStatus !== undefined) chatHealthCounters.inputStatus = patch.inputStatus;
++  if (patch.inputBlockReason !== undefined) chatHealthCounters.inputBlockReason = patch.inputBlockReason.slice(0, 80);
++  if (patch.lastSwitchDurationMs !== undefined) chatHealthCounters.lastSwitchDurationMs = patch.lastSwitchDurationMs;
++  if (patch.lastError !== undefined) chatHealthCounters.lastError = patch.lastError.slice(0, 120);
++  publishChatHealthToWindow();
++}
++
++export function recordChatDiagEvent(
++  event: ChatDiagEventName,
++  fields?: Record<string, unknown>,
++  opts?: { sessionId?: string; requestId?: string; durationMs?: number },
++): void {
++  const now = Date.now();
++  const bucket = chatDiagRateWindow.get(event);
++  if (!bucket || now >= bucket.resetAt) {
++    chatDiagRateWindow.set(event, { count: 1, resetAt: now + 5000 });
++  } else {
++    bucket.count += 1;
++    if (bucket.count > 25) return;
++  }
++
++  if (event === 'CHAT_ATTACH_DUPLICATE') chatHealthCounters.duplicateAttachBlocked += 1;
++  if (event === 'CHAT_DUPLICATE_DROP') {
++    const n = typeof fields?.duplicateCount === 'number' && fields.duplicateCount > 0 ? Math.round(fields.duplicateCount) : 1;
++    chatHealthCounters.duplicateMessagesBlocked += n;
++  }
++  if (event === 'CHAT_STALE_RESPONSE') chatHealthCounters.staleResponsesDropped += 1;
++  if (event === 'CHAT_SESSION_SWITCH' && typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs)) {
++    chatHealthCounters.lastSwitchDurationMs = Math.max(0, Math.round(opts.durationMs));
++  }
++
++  const record: ChatDiagRecord = {
++    ts: new Date(now).toISOString(),
++    event,
++    ...(opts?.sessionId ? { sessionHash: shortDiagHash(opts.sessionId) } : {}),
++    ...(opts?.requestId ? { requestHash: shortDiagHash(opts.requestId) } : {}),
++    ...(typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs) ? { durationMs: Math.max(0, Math.round(opts.durationMs)) } : {}),
++    ...(fields ? { detail: sanitizeDiagDetail(fields) } : {}),
++  };
++  chatDiagRing.push(record);
++  if (chatDiagRing.length > CHAT_DIAG_RING_LIMIT) chatDiagRing.splice(0, chatDiagRing.length - CHAT_DIAG_RING_LIMIT);
++  publishChatHealthToWindow();
++
++  // Mirror into the page diagnostic buffer so DiagnosticLogsDrawer sees it immediately.
++  try {
++    const win = window as Window & {
++      __no996DiagBuffer?: Array<Record<string, unknown>>;
++      openfilmHost?: { rpc?: (channel: string, payload?: unknown) => Promise<unknown> };
++    };
++    if (Array.isArray(win.__no996DiagBuffer)) {
++      const level = event === 'CHAT_UI_STALL' || event === 'CHAT_OVERLAY_BLOCKED' || event === 'CHAT_ATTACH_DUPLICATE' || event === 'CHAT_DUPLICATE_DROP'
++        ? 'warn' : 'info';
++      win.__no996DiagBuffer.push({
++        id: `chat-${now}-${Math.random().toString(36).slice(2, 7)}`,
++        ts: record.ts,
++        level,
++        layer: 'ui',
++        code: event,
++        durationMs: record.durationMs ?? null,
++        summary: `${event}${record.sessionHash ? ` [${record.sessionHash}]` : ''}`,
++        detail: {
++          ...(record.sessionHash ? { sessionHash: record.sessionHash } : {}),
++          ...(record.requestHash ? { requestHash: record.requestHash } : {}),
++          ...(record.detail ?? {}),
++        },
++      });
++      if (win.__no996DiagBuffer.length > 200) win.__no996DiagBuffer.splice(0, win.__no996DiagBuffer.length - 200);
++    }
++    // Forward key session-health events to Host client:log (fire-and-forget, privacy-safe).
++    void fetch('/__dsh/official-rpc', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        channel: 'client:log',
++        payload: {
++          event,
++          sessionHash: record.sessionHash ?? '',
++          requestHash: record.requestHash ?? '',
++          durationMs: record.durationMs ?? null,
++          detail: record.detail ?? null,
++        },
++      }),
++    }).catch(() => {});
++  } catch { /* diagnostics must never throw */ }
++}
++
++export function getChatHealthSnapshot(): ChatHealthSnapshot {
++  const facadeHealth = (globalThis as { __no996FacadeHealth?: { sseSubscriptions?: number; duplicateAttachBlocked?: number; activeConnections?: number; inflightConnections?: number } }).__no996FacadeHealth;
++  return {
++    sessionStatus: chatHealthCounters.sessionStatus,
++    historyStatus: chatHealthCounters.historyStatus,
++    activeConnections: Math.max(sessions.size, facadeHealth?.activeConnections ?? 0),
++    inflightConnections: Math.max(attaching.size, facadeHealth?.inflightConnections ?? 0),
++    sseSubscriptions: facadeHealth?.sseSubscriptions ?? (unlisten ? 1 : 0),
++    duplicateAttachBlocked: chatHealthCounters.duplicateAttachBlocked + (facadeHealth?.duplicateAttachBlocked ?? 0),
++    duplicateMessagesBlocked: chatHealthCounters.duplicateMessagesBlocked,
++    staleResponsesDropped: chatHealthCounters.staleResponsesDropped,
++    inputStatus: chatHealthCounters.inputStatus,
++    inputBlockReason: chatHealthCounters.inputBlockReason,
++    lastSwitchDurationMs: chatHealthCounters.lastSwitchDurationMs,
++    lastError: chatHealthCounters.lastError,
++    recentEvents: chatDiagRing.slice(-30),
++  };
++}
++
++function publishChatHealthToWindow(): void {
++  try {
++    (globalThis as { __no996ChatHealth?: () => ChatHealthSnapshot }).__no996ChatHealth = getChatHealthSnapshot;
++  } catch { /* ignore */ }
++}
++publishChatHealthToWindow();
++
+ /**
+  * Forget this agent's sessions here (the shell closes its side): the next turn starts a new one, signed
+  * in as whatever account it is on now — not the one a session opened earlier was holding.
+  */
+ export function forgetLocalAgentSessions(agent: LocalAgentId): void {
++  attachEpoch += 1;
+   for (const [k, s] of sessions) if (s.agent === agent) sessions.delete(k);
++  attaching.clear();
++  lastAttachedSessionKey.delete(agent);
++}
++
++interface EnsureAttachedParams {
++  projectId: string;
++  conversation: string;
++  resume?: string | null;
++  agent: LocalAgentId;
++  cwd: string;
++  meta?: Record<string, unknown>;
++  onSessionInfo?: (info: LocalAgentSessionInfo) => void;
++  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
++  source?: 'attach' | 'send' | 'option';
+ }
++
++/**
++ * Unified single-flight attach path shared by session open/switch, prompt send,
++ * recovery, and live option updates. Guarantees at most one in-flight `bridge.start`
++ * per `(projectId, conversation, agent, cwd)` and rejects stale late completions.
++ */
++export async function ensureAttached({
++  projectId,
++  conversation,
++  resume = null,
++  agent,
++  cwd,
++  meta,
++  onSessionInfo,
++  onOptions,
++  source = 'attach',
++}: EnsureAttachedParams): Promise<LiveSession | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge) return null;
++  listen();
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  lastAttachedSessionKey.set(agent, sessionKey);
++
++  const existing = sessions.get(sessionKey);
++  if (existing && existing.cwd === cwd) {
++    recordChatDiagEvent('CHAT_ATTACH_REUSE', { source }, { sessionId: conversation });
++    updateChatHealthState({ sessionStatus: conversation.startsWith('draft-') ? 'draft' : 'connected', lastError: '' });
++    if (onOptions && existing.info.configOptions) onOptions(existing.info.configOptions);
++    tellContext();
++    return existing;
++  }
++
++  const inflight = attaching.get(sessionKey);
++  if (inflight && inflight.cwd === cwd && inflight.epoch === attachEpoch) {
++    recordChatDiagEvent('CHAT_ATTACH_DUPLICATE', { source, coalesced: true }, { sessionId: conversation });
++    const joined = await inflight.promise;
++    if (!joined) return null;
++    if (onOptions && joined.info.configOptions) onOptions(joined.info.configOptions);
++    return joined;
++  }
++
++  const myEpoch = attachEpoch;
++  const startedAt = Date.now();
++  recordChatDiagEvent('CHAT_ATTACH_START', { source, resumed: Boolean(resume) }, { sessionId: conversation });
++  updateChatHealthState({ sessionStatus: 'connecting' });
++
++  let entry: AttachingEntry;
++  const promise = (async (): Promise<LiveSession | null> => {
++    const started = await bridge.start(agent, cwd, resume, meta as LocalAgentTurnMeta | undefined);
++    if (!started.ok) {
++      updateChatHealthState({ sessionStatus: 'error', lastError: started.error || 'attach failed' });
++      throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
++    }
++    if (myEpoch !== attachEpoch) {
++      recordChatDiagEvent('CHAT_STALE_RESPONSE', { source: 'attach', reason: 'epoch-changed' }, { sessionId: conversation });
++      return null;
++    }
++    const session: LiveSession = {
++      key: started.key,
++      agent,
++      cwd,
++      info: started.info,
++      projectId,
++      conversation,
++    };
++    sessions.set(sessionKey, session);
++    const initialUsage = (started.info as LocalAgentSessionInfo & { usage?: { used?: unknown; size?: unknown } }).usage;
++    if (initialUsage && typeof initialUsage.used === 'number' && typeof initialUsage.size === 'number' && initialUsage.size >= 0) {
++      const prevUsage = contextByKey.get(started.key);
++      if (!prevUsage || prevUsage.used !== initialUsage.used || prevUsage.size !== initialUsage.size) {
++        contextByKey.set(started.key, { used: initialUsage.used, size: initialUsage.size });
++      }
++    }
++    const initialMode = (started.info as LocalAgentSessionInfo & { workMode?: unknown }).workMode;
++    if (initialMode && typeof initialMode === 'object') {
++      recordWorkMode(started.key, initialMode as Partial<WorkModeState>);
++    }
++    tellContext();
++    onSessionInfo?.(started.info);
++    updateChatHealthState({ sessionStatus: conversation.startsWith('draft-') ? 'draft' : 'connected', lastError: '' });
++    recordChatDiagEvent('CHAT_ATTACH_READY', { source, resumed: Boolean(started.info.resumed) }, { sessionId: conversation, durationMs: Date.now() - startedAt });
++    return session;
++  })().finally(() => {
++    if (attaching.get(sessionKey) === entry) attaching.delete(sessionKey);
++    publishChatHealthToWindow();
++  });
++
++  entry = { cwd, epoch: myEpoch, promise };
++  attaching.set(sessionKey, entry);
++  publishChatHealthToWindow();
++
++  const session = await promise;
++  if (!session) return null;
++  if (onOptions && session.info.configOptions) onOptions(session.info.configOptions);
++  return session;
++}
++
++/**
++ * no996-editor: bind the page key and read context usage + configOptions when a
++ * conversation is opened or switched — without waiting for the first prompt.
++ */
++export async function attachLocalAgentSession({
++  projectId,
++  conversation,
++  resume = null,
++  agent,
++  cwd,
++  meta,
++  onOptions,
++}: {
++  projectId: string;
++  conversation: string;
++  resume?: string | null;
++  agent: LocalAgentId;
++  cwd: string;
++  meta?: Record<string, unknown>;
++  onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
++}): Promise<LocalAgentSessionInfo | null> {
++  const session = await ensureAttached({ projectId, conversation, resume, agent, cwd, meta, onOptions, source: 'attach' });
++  return session?.info ?? null;
++}
++
++/**
++ * no996-editor: push a model/thinking/permission selection straight to the
++ * currently attached live session so changes apply before a turn is sent.
++ */
++export async function applyLiveSessionOption(
++  agent: LocalAgentId,
++  configId: string,
++  value: unknown,
++  scope: { projectId: string; conversation: string },
++): Promise<LocalAgentSessionInfo['configOptions'] | null> {
++  const bridge = desktopBridge()?.localAgents;
++  if (!bridge?.setOption || !scope?.projectId || !scope.conversation) return null;
++  const preferredKey = `${scope.projectId}:${scope.conversation}:${agent}`;
++  if (preferredKey) {
++    const inflight = attaching.get(preferredKey);
++    if (inflight) await inflight.promise.catch(() => null);
++  }
++  const target = sessions.get(preferredKey);
++  if (!target) return null;
++  const option = target.info.configOptions?.find(o => o.id === configId);
++  if (!option?.options?.some(o => o.value === value)) return null;
++  const res = await bridge.setOption(target.key, configId, value).catch(() => null);
++  const updated = res?.ok ? res.result?.configOptions : undefined;
++  if (Array.isArray(updated) && updated.length) {
++    target.info.configOptions = updated;
++    return updated;
++  }
++  return null;
++}
++
+ /* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
+    the agent's own chat shows it. By session: each conversation has its own. ── */
+ 
+@@ -605,6 +1212,101 @@ export function useAgentContext(projectId: string, conversation: string, agent:
+   );
+ }
+ 
++export type WorkMode = 'auto' | 'chat' | 'design' | 'produce';
++export type WorkPhase = 'chat' | 'design' | 'produce';
++export interface WorkModeState {
++  mode: WorkMode;
++  choice?: WorkMode;
++  effective: WorkPhase;
++  autoExport: boolean;
++  reason: string;
++  revision?: string;
++  updatedAt: number;
++}
++
++const DEFAULT_WORK_MODE: WorkModeState = { mode: 'auto', choice: 'auto', effective: 'chat', autoExport: false, reason: '', updatedAt: 0 };
++const workModeByKey = new Map<string, WorkModeState>();
++const modeListeners = new Set<() => void>();
++const tellMode = () => { for (const listener of modeListeners) listener(); };
++
++function normalizeWorkMode(raw: Partial<WorkModeState> | undefined): WorkModeState {
++  const rawChoice = raw?.choice ?? raw?.mode;
++  const mode: WorkMode = rawChoice === 'chat' || rawChoice === 'design' || rawChoice === 'produce' ? rawChoice : 'auto';
++  const effective: WorkPhase = mode === 'design' || mode === 'produce' ? mode
++    : mode === 'auto' && (raw?.effective === 'design' || raw?.effective === 'produce') ? raw.effective : 'chat';
++  const autoExport = raw?.autoExport === true;
++  const reason = typeof raw?.reason === 'string' ? raw.reason : '';
++  const revision = typeof raw?.revision === 'string' ? raw.revision : undefined;
++  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
++  return { mode, choice: mode, effective, autoExport, reason, ...(revision ? { revision } : {}), updatedAt };
++}
++
++function recordWorkMode(key: string, raw: Partial<WorkModeState> | undefined): void {
++  if (!key || !raw) return;
++  const next = normalizeWorkMode(raw);
++  const prev = workModeByKey.get(key);
++  if (prev
++    && prev.mode === next.mode
++    && prev.effective === next.effective
++    && prev.autoExport === next.autoExport
++    && prev.revision === next.revision
++    && prev.reason === next.reason) {
++    return;
++  }
++  workModeByKey.set(key, next);
++  tellMode();
++}
++
++export function useAgentWorkMode(projectId: string, conversation: string, agent: LocalAgentId): WorkModeState {
++  return React.useSyncExternalStore(
++    (listener) => { modeListeners.add(listener); return () => { modeListeners.delete(listener); }; },
++    () => {
++      const session = sessions.get(`${projectId}:${conversation}:${agent}`);
++      return (session ? workModeByKey.get(session.key) : undefined) ?? DEFAULT_WORK_MODE;
++    },
++    () => DEFAULT_WORK_MODE,
++  );
++}
++
++export async function setAgentWorkMode(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  mode: WorkMode,
++): Promise<WorkModeState | null> {
++  return saveWorkMode(projectId, conversation, agent, { choice: mode });
++}
++
++export async function setAgentAutoExport(
++  projectId: string,
++  conversation: string,
++  agent: LocalAgentId,
++  autoExport: boolean,
++): Promise<WorkModeState | null> {
++  return saveWorkMode(projectId, conversation, agent, { autoExport });
++}
++
++async function saveWorkMode(projectId: string, conversation: string, agent: LocalAgentId, patch: { choice: WorkMode } | { autoExport: boolean }): Promise<WorkModeState | null> {
++  const bridge = desktopBridge()?.localAgents;
++  const sessionKey = `${projectId}:${conversation}:${agent}`;
++  if (!bridge?.setOption || !projectId) return null;
++  if (!sessions.has(sessionKey)) await attaching.get(sessionKey)?.promise.catch(() => null);
++  const target = sessions.get(sessionKey);
++  if (!target) return null;
++  const current = workModeByKey.get(target.key);
++  const operationId = `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
++  const res = await bridge.setOption(target.key, 'work_mode', {
++    ...patch,
++    ...(current?.revision ? { expectedRevision: current.revision } : {}),
++    operationId,
++  }).catch(() => null);
++  const settled = (res?.result as { workMode?: Partial<WorkModeState> } | undefined)?.workMode;
++  if (!res?.ok || !settled || sessions.get(sessionKey)?.key !== target.key) return null;
++  const value = normalizeWorkMode(settled);
++  workModeByKey.set(target.key, value);
++  tellMode();
++  return value;
++}
+ /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
+    command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
+    as a turn of its own in its conversation (`onUnpromptedTurn`, from the page showing the project), which ends with
+@@ -678,6 +1380,22 @@ const turnByKey = new Map<string, LocalAgentTurn>();
+ 
+ /** One event from the shell into its turn (live, or replayed after a reload). */
+ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
++  if (!turn.consumeSeq(event.seq)) {
++    recordChatDiagEvent('CHAT_DUPLICATE_DROP', { source: 'sse-seq', kind: event.kind });
++    return;
++  }
++  /* no996-editor: the bridging Host streams word deltas as kind:'stream' (the 0.4.0
++     shell merged them live; 0.5.2 upstream drops them, so thinking never shows and
++     text arrives in whole paragraphs). Feed deltas through apply(); the commit that
++     follows takes the streamed row over (see think/apply), seals need no action:
++     the next event or the turn end closes the row. */
++  if (event.kind === 'stream') {
++    const s = (event as { stream?: { t?: unknown; kind?: unknown; text?: unknown; attempt?: unknown; index?: unknown } }).stream;
++    if (s?.t === 'delta' && typeof s.text === 'string' && s.text) {
++      turn.streamDelta(s.attempt, s.index, s.kind === 'thought', s.text);
++    }
++    return;
++  }
+   if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
+   else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
+   else if (event.kind === 'permission') {
+@@ -711,9 +1429,19 @@ function listen(): void {
+       }
+       return;
+     }
++    if (event.kind === 'update' && event.update.sessionUpdate === 'mode_update') {
++      recordWorkMode(event.key, event.update as unknown as Partial<WorkModeState>);
++      return;
++    }
+     if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
+       const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
+-      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
++      if (typeof used === 'number' && typeof size === 'number' && size >= 0) {
++        const prev = contextByKey.get(event.key);
++        if (!prev || prev.used !== used || prev.size !== size) {
++          contextByKey.set(event.key, { used, size });
++          tellContext();
++        }
++      }
+       /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
+       const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
+       if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);
+@@ -850,28 +1578,20 @@ export async function runLocalAgentTurn({
+   if (onStarted) startedHooks.set(turn, onStarted);
+ 
+   const sessionKey = `${projectId}:${conversation}:${agent}`;
+-  let session = sessions.get(sessionKey);
+-  if (!session || session.cwd !== cwd) {
+-    const started = await bridge.start(agent, cwd, resume, meta);
+-    if (!started.ok) {
+-      throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
+-    }
+-    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
+-    sessions.set(sessionKey, session);
+-    tellContext();
+-    /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
+-    if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
+-      if (meta?.recovery && !meta.handoff) {
+-        sessions.delete(sessionKey);
+-        await bridge.close(started.key).catch(() => {});
+-        startedHooks.delete(turn);
+-        if (current === turn) current = null;
+-        throw new Error(translate('composer.recoveryUnavailable'));
+-      }
+-      if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
+-      turn.notice('agent.sessionNotResumed');
+-    }
+-    onSessionInfo?.(started.info);
++  const session = await ensureAttached({
++    projectId,
++    conversation,
++    resume,
++    agent,
++    cwd,
++    meta: meta as Record<string, unknown> | undefined,
++    onSessionInfo,
++    onOptions,
++    source: 'send',
++  });
++  if (!session || session.info.sessionId !== conversation) {
++    sessions.delete(sessionKey);
++    throw new Error('会话已切换，本次消息未发送。');
+   }
+   /* a turn the agent was working on by itself ends as the person writes */
+   endUnprompted(session.key);
+@@ -1052,7 +1772,6 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
+   const bridge = desktopBridge()?.localAgents;
+   const turn = turns.get(turnId);
+   if (!turn) return;
+-  turn.interrupt();
+   if (!bridge) return;
+   for (const [key, t] of turnByKey) {
+     if (t !== turn) continue;
+@@ -1138,9 +1857,7 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
+   if (typeof window === 'undefined') return [];
+   return readSaved(projectId)
+     .filter((x) => (!sessionId || x.turn.sessionId === sessionId) && !isEmptyBackgroundTurn(x.turn, x.items) && !undoneTurn(x.turn))
+-    .map((x) => (ACTIVE_STATUSES.has(x.turn.status) && !runningTurns.has(x.turn.id)
+-      ? { ...x, turn: { ...x.turn, status: 'error' as const, error: INTERRUPTED } }
+-      : x));
++    ;
+ }
+ 
+ /**

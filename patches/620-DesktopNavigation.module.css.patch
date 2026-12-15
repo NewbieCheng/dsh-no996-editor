@@ -1,0 +1,16 @@
+diff --git a/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css b/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css
+index f94eee7..3f49417 100644
+--- a/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css
++++ b/packages/openfilm/studio/ui/src/components/DesktopNavigation.module.css
+@@ -104,6 +104,11 @@
+    folder stays a folder. A project is never lit, the conversation shown is */
+ .projectName { flex: 1; display: flex; align-items: center; gap: 10px; align-self: stretch; min-width: 0; padding: 0 8px 0 10px; color: var(--text); text-align: start; }
+ .folder { color: var(--text); }
++.disclosure { flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; }
++.disclosure .triangle { display: none; place-items: center; width: 16px; }
++.projectRow:hover .disclosure .folder, .disclosure:focus-visible .folder { display: none; }
++.projectRow:hover .disclosure .triangle, .disclosure:focus-visible .triangle { display: grid; }
++.disclosure + .projectName { padding-inline-start: 0; }
+ .projectLabel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ 

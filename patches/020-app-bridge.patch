@@ -1,0 +1,169 @@
+diff --git a/apps/desktop/chat/src/app-bridge.ts b/apps/desktop/chat/src/app-bridge.ts
+index 0234ebd..54d05da 100644
+--- a/apps/desktop/chat/src/app-bridge.ts
++++ b/apps/desktop/chat/src/app-bridge.ts
+@@ -85,6 +85,7 @@ interface AppBridge {
+   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean; say?: string }) => void): () => void;
+   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
+   onAsk?(listener: (request: { text: string; refs: Reference[] }) => void): () => void;
++  onCoverDraft?(listener: (request: { projectId: string; requestId: string; text: string; isCurrent: () => boolean }) => Promise<boolean>): () => void;
+   /** "Add a skill" in the examples */
+   onAddSkill?(listener: () => void): () => void;
+   /** name a skill in the message being written (as one picked in the examples) */
+@@ -125,11 +126,11 @@ interface AppBridge {
+   setMenuOpen(open: boolean): void;
+   /** the project's chat record, in its folder: conversations and finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
+   chat: {
++    authorizeCoverDraft?(project: string, conversation: string, requestId: string): Promise<{ ok: true; requestId: string }>;
+     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
+-    saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+-    /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
+-    deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
+-    saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
++    create(project: string, draft: string): Promise<{ id: string }>;
++    history(project: string, conversation: string, beforeSeq?: number): Promise<{ turns: unknown[]; beforeSeq: number | null; cursor: number; running: boolean; pending: unknown[]; queued: number; archived: boolean }>;
++    mutate(project: string, conversation: string, action: string, value?: string | boolean): Promise<unknown>;
+     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
+     log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;
+     reveal(project: string, turnId?: string): Promise<unknown>;
+@@ -149,6 +150,18 @@ interface AppBridge {
+     snapshot(project: string, turnId: string, recover?: boolean, session?: string): Promise<unknown>;
+     changes(project: string, turnId: string, by?: { agent?: string; session?: string }): Promise<{ files: FileChange[]; cut: boolean; undoable?: boolean } | null>;
+     undo?(project: string, turnId: string): Promise<{ ok: true; restored: number; missed: string[]; kept: string[]; shared?: string[]; used?: string[] } | { ok: false; code: 'gone' | 'failed'; error?: string }>;
++    workTree?(project: string, opts?: { cursor?: number; limit?: number; query?: string }): Promise<WorkTreeResult>;
++    setDirector?(project: string, sessionId: string | null): Promise<{ ok: boolean; projectId: string; directorSessionId: string | null }>;
++    previewWork?(project: string, batchId: string, workId: string, expectedRevision?: string | number | null): Promise<WorkPreviewResult>;
++    enterWork?(project: string, batchId: string, workId: string, navigationEpoch?: number, conversation?: string): Promise<{ ok?: boolean; ready?: boolean; reason?: string; projectId: string | null; workId?: string; workProjectId: string | null; conversation: string | null; childId: string | null; navigationEpoch?: number | null }>;
++    collaboration?(project: string, conversation?: string): Promise<TeamCollaborationState>;
++    setTeamEnabled?(project: string, conversation: string | undefined, enabled: boolean, operationId?: string): Promise<{ ok: boolean; enabled: boolean; isDraft?: boolean; draftPreference?: boolean }>;
++    teamBoard?(project: string, conversation?: string): Promise<TeamBoardSnapshot>;
++    teamTaskUpdate?(project: string, conversation: string | undefined, request: Record<string, unknown>): Promise<unknown>;
++    stopBatchWork?(project: string, batchId: string, workId: string, conversation?: string): Promise<{ ok: boolean; stopState?: string | null; code?: string; message?: string; batch?: unknown }>;
++    stopBatch?(project: string, batchId: string, conversation?: string): Promise<{ ok: boolean; results?: unknown[]; batch?: unknown }>;
++    retryBatchWork?(project: string, batchId: string, workId: string, conversation?: string): Promise<{ ok: boolean; attemptId?: string; batch?: unknown }>;
++    reconcileBatch?(project: string, batchId: string, conversation?: string): Promise<{ ok: boolean; batch?: unknown }>;
+   };
+   /** what an agent's command asks before it spends (a video clip), and what it tells the person (a provider with no
+       balance left), worded by Studio: shown above the composer until answered; the command waits for a question */
+@@ -231,4 +244,121 @@ export interface TurnLog {
+   at: TurnLogAt;
+ }
+ 
++export interface WorkTreeSessionItem {
++  sessionId: string;
++  id?: string;
++  conversation?: string;
++  title?: string;
++  running?: boolean;
++  pinned?: boolean;
++  archived?: boolean;
++  child?: boolean;
++}
++
++export interface WorkTreeConversationEntry {
++  kind: 'child' | 'work-discussion';
++  conversationAlias: string;
++  sessionId: string | null;
++  title: string;
++}
++
++export interface WorkTreeWorkItem {
++  workId: string;
++  title: string;
++  state: string;
++  workProjectId: string | null;
++  partFolder: string | null;
++  conversation: string | null;
++  childId: string | null;
++  draftRev?: string | number | null;
++  stopState?: string | null;
++  queueReason?: string | null;
++  checkpoint?: string | null;
++  lastError?: { code: string; message?: string } | null;
++  conversations: WorkTreeConversationEntry[];
++  chatTarget: { kind: 'child'; conversationAlias: string; sessionId: string | null } | null;
++  editTarget: { projectId: string; revision: string | number | null } | null;
++  viewTarget: { batchId: string; workId: string; revision: string | number | null };
++  teamRoot: string | null;
++  readOnly: boolean;
++  reason: string | null;
++}
++
++export interface WorkTreeBatchItem {
++  batchId: string;
++  createdAt: number | null;
++  teamRoot: string | null;
++  sourceConversation: string | null;
++  readOnly: boolean;
++  works: WorkTreeWorkItem[];
++}
++
++export interface TeamCollaborationState {
++  available: boolean;
++  enabled: boolean;
++  isDraft?: boolean;
++  draftPreference?: boolean;
++  isLead?: boolean;
++  followLead?: boolean;
++  canToggle?: boolean;
++  rootSessionId?: string | null;
++  reason?: string;
++  members: Array<{
++    childSessionId: string;
++    parentSessionId: string | null;
++    rootSessionId: string;
++    name: string | null;
++    status: string;
++    resumable: boolean;
++  }>;
++  tasks: Array<{
++    id: string;
++    revision: number;
++    subject: string;
++    status: string;
++    ownerId?: string;
++    ownerName?: string;
++    blockedBy?: string[];
++    ready?: boolean;
++  }>;
++  capacity?: { known: boolean; running: number; limit: number; available: number };
++}
++
++export interface TeamBoardSnapshot {
++  available: boolean;
++  enabled: boolean;
++  tasks: TeamCollaborationState['tasks'];
++  members: TeamCollaborationState['members'];
++  capacity?: { known: boolean; running: number; limit: number; available: number };
++}
++
++export interface WorkTreeResult {
++  project: { projectId: string; title: string };
++  director: WorkTreeSessionItem | null;
++  mainFilm: WorkTreeSessionItem[];
++  batches: WorkTreeBatchItem[];
++  unattributed: WorkTreeBatchItem[];
++  totalBatches: number;
++  nextCursor: number | null;
++}
++
++export interface WorkPreviewResult {
++  projectId: string | null;
++  batchId: string | null;
++  workId: string | null;
++  workProjectId: string | null;
++  revision: string | number | null;
++  liveRevision?: string | null;
++  draftRevision?: string | number | null;
++  workState?: string | null;
++  available: boolean;
++  playable: boolean;
++  status: 'waiting' | 'playable' | 'timeline_render' | 'revision_mismatch' | 'unavailable';
++  previewKind: 'exported_video' | 'openfilm_timeline' | null;
++  mediaRef: string | null;
++  openfilmPreviewTarget: { workProjectId: string; revision: string | number | null; readOnly: boolean; playerUrl?: string | null } | null;
++  historicalDeliverables?: Array<{ deliveryId: string; src: string; output?: string; revision: string | null; isHistorical?: boolean; reason?: string }>;
++  reason: string | null;
++}
++
+ export const app = (window as unknown as { openfilmDesktop: AppBridge }).openfilmDesktop;

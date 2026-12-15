@@ -1,0 +1,99 @@
+diff --git a/apps/desktop/chat/src/i18n/locales/ja.ts b/apps/desktop/chat/src/i18n/locales/ja.ts
+index e6bcf8d..610661e 100644
+--- a/apps/desktop/chat/src/i18n/locales/ja.ts
++++ b/apps/desktop/chat/src/i18n/locales/ja.ts
+@@ -58,6 +58,7 @@ export const ja: Words = {
+     chat: {
+       ask: 'あなたに質問中',
+     },
++    tool: { call: 'ツールを呼び出し中' },
+     command: {
+       run: 'コマンドを実行中',
+     },
+@@ -70,6 +71,9 @@ export const ja: Words = {
+     film: {
+       arrange: 'タイムラインを構成中',
+       check: '映像をチェック中',
++      export: '書き出しをリクエスト中',
++      exportStatus: '書き出しの進捗を確認中',
++      exportCancel: '書き出しのキャンセルをリクエスト中',
+       frames: 'フレームを確認中',
+       hear: '音声を聞き返し中',
+       review: '映像をプレビュー中',
+@@ -104,6 +108,7 @@ export const ja: Words = {
+     chat: {
+       ask: 'あなたに質問しました',
+     },
++    tool: { call: 'ツールを呼び出した' },
+     command: {
+       run: 'コマンドを実行しました',
+     },
+@@ -115,6 +120,9 @@ export const ja: Words = {
+     film: {
+       arrange: 'タイムラインを構成しました',
+       check: '映像をチェックしました',
++      export: '書き出しリクエストを処理しました',
++      exportStatus: '書き出しの進捗を確認しました',
++      exportCancel: '書き出しのキャンセルリクエストを処理しました',
+       frames: 'フレームを確認しました',
+       hear: '音声を聞き返しました',
+       review: '映像をプレビューしました',
+@@ -159,6 +167,7 @@ export const ja: Words = {
+     agentOutdated: 'OpenFilm に必要なバージョンより古いです。Codex を更新してから',
+     agentOwnKey: '自分のキー',
+     agentPermissionDeny: '許可しない',
++    agentPermissionAllowOnce: '今回のみ許可',
+     agentPermissionTitle: '{name} が次の操作を求めています',
+     agentSection: 'エージェント',
+     agentSetUp: '設定',
+@@ -230,6 +239,7 @@ export const ja: Words = {
+     currentTimeUnavailable: '映像の準備ができたら使えます',
+     groupAssets: '素材',
+     groupMoment: 'タイミング',
++    groupWorks: '今回の作品',
+     menu: '参照メニュー',
+   },
+   refCard: {
+@@ -338,12 +348,40 @@ export const ja: Words = {
+     unarchive: 'アーカイブを解除',
+     unpin: 'ピン留めを外す',
+   },
++  workMode: {
++    tooltip: 'AI ワークモードを切り替え',
++    needsProject: 'モードはプロジェクトに紐づきます：Studio でこのプロジェクトを開くか、上部の「編集セッションを再定位」を押してください。',
++    heading: 'ワークモード',
++    shortAuto: '自動',
++    shortDesign: '設計',
++    shortProduce: '制作',
++    short_auto: '自動',
++    short_chat: '会話',
++    short_design: '設計',
++    short_batch: 'バッチ',
++    short_produce: '制作',
++    label_auto: 'スマート自動',
++    label_chat: 'クイック会話',
++    label_design: 'ディレクター設計',
++    label_batch: 'バッチ制作',
++    label_produce: 'フル制作',
++    desc_auto: 'タスクの複雑さに応じて設計・制作フェーズを自動切替',
++    desc_chat: '簡単な質問や微調整のみ（絵コンテ工程は開かない）',
++    desc_design: '素材確認と演出設計カード・絵コンテ作成後に確認して実行',
++    desc_batch: '本数を確認し、各本の違いを決めてから台本を先に作り、確認後に順次制作します',
++    desc_produce: '連続成長モーションと100点検査でプレビューまで仕上げます',
++    shortExport: '書出',
++    autoExportLabel: '完了後に自動書き出し',
++    autoExportDesc: '初期値オフ：プレビューで止め、確認後に手動で書き出せます',
++  },
+   starter: {
+-    subtitle: '作りたい映像を伝えるとエージェントが作ります。素材から始めることもできます。',
++    pickTemplate: "テンプレートを選ぶ",
++    listLabel: 'こう始めてみる',
++    subtitle: 'トーク動画があるなら先に入れる\n原稿だけでも始められる',
+     communityName: 'コミュニティ',
+     communityNote: 'プラグイン・スキル・素材を追加',
+     libraryNote: '素材を読み込み、テンプレートや音楽を探す',
+-    title: '何を作りますか？',
++    title: '口で伝えて、AI が仕上げる',
+   },
+   turnAsk: {
+     collapse: '折りたたむ',

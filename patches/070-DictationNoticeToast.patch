@@ -1,0 +1,88 @@
+diff --git a/apps/desktop/chat/src/components/DictationNoticeToast.tsx b/apps/desktop/chat/src/components/DictationNoticeToast.tsx
+new file mode 100644
+index 0000000..ece4ca0
+--- /dev/null
++++ b/apps/desktop/chat/src/components/DictationNoticeToast.tsx
+@@ -0,0 +1,82 @@
++/**
++ * Corner toast for local-dictation status (missing model, mic errors, …).
++ * Replaces the old in-composer strip that stole height and wrapped badly.
++ */
++import React from 'react';
++import { createPortal } from 'react-dom';
++import { X } from 'lucide-react';
++import { chatLayer } from '@/lib/chat-layer';
++import { useT } from '@/i18n';
++
++export type DictationNotice = {
++  text: string;
++  action?: 'install' | 'settings';
++};
++
++export function DictationNoticeToast({
++  notice,
++  onClose,
++  onInstall,
++  onOpenSettings,
++}: {
++  notice: DictationNotice;
++  onClose: () => void;
++  onInstall?: () => void;
++  onOpenSettings?: () => void;
++}) {
++  const t = useT();
++  const hasActions = Boolean(notice.action);
++
++  React.useEffect(() => {
++    if (hasActions) return undefined;
++    const timer = window.setTimeout(onClose, 4500);
++    return () => window.clearTimeout(timer);
++  }, [hasActions, notice.text, onClose]);
++
++  if (typeof document === 'undefined') return null;
++
++  return createPortal(
++    <div
++      role="status"
++      aria-live="polite"
++      data-dictation-toast=""
++      className="pointer-events-auto fixed bottom-5 right-5 z-[10200] flex w-[min(360px,calc(100vw-2.5rem))] flex-col gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--bg-raised)] px-3.5 py-3 text-[12.5px] shadow-[var(--shadow-lg)]"
++      style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
++    >
++      <div className="flex items-start gap-2">
++        <p className="min-w-0 flex-1 break-words leading-relaxed text-[var(--text)]">{notice.text}</p>
++        <button
++          type="button"
++          onClick={onClose}
++          aria-label={t('project.close')}
++          className="-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
++        >
++          <X size={13} strokeWidth={1.75} />
++        </button>
++      </div>
++      {hasActions ? (
++        <div className="flex flex-wrap items-center gap-2">
++          {notice.action === 'install' && onInstall ? (
++            <button
++              type="button"
++              onClick={onInstall}
++              className="rounded-md px-2 py-1 font-medium text-[var(--accent)] transition hover:bg-[var(--bg-hover)]"
++            >
++              {t('dictation.installNow')}
++            </button>
++          ) : null}
++          {onOpenSettings ? (
++            <button
++              type="button"
++              onClick={onOpenSettings}
++              className="rounded-md px-2 py-1 text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
++            >
++              {t('dictation.openSettings')}
++            </button>
++          ) : null}
++        </div>
++      ) : null}
++    </div>,
++    chatLayer(),
++  );
++}

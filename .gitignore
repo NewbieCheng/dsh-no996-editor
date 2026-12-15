@@ -1,0 +1,37 @@
+node_modules/
+*.log
+.codegraph/
+*.tgz
+# 真机转写验证用的临时 home（含 228 MB 权重），绝不提交
+.asr-home/
+.npm-cache/
+.tmp-frames/
+
+# 上游 checkout 缓存与开发态壳产物（不是发布内容）
+.upstream/
+.dev/
+# 开发期临时产物（Chrome profile、截图、帧、npm 缓存）
+/.analysis/
+/.tmp/
+.tmp-*
+# 发布产物不进 git（用 npm pack 生成到 dist/）
+dist/
+
+# 本机 pnpm 内容寻址缓存（1.5 GB，绝不入库）
+.pnpm-store/
+/tmp-store/
+
+# npm 发布凭据（只放本机，绝不入库）
+.npmrc.gitlab
+.gitlab-npm-token.tmp
+.npmjs-token.tmp
+.npmrc
+
+# 本机影片库（用户数据，不进 git、不进 npm 包）
+/films/
+.npmrc.npmjs
+
+# 本地调试残留（诊断转储、临时探针、旧包），绝不提交
+.diag.txt
+/film/
+.dsh-ops/

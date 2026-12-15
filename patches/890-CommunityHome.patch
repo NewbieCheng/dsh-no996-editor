@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/components/library/CommunityHome.tsx b/packages/openfilm/studio/ui/src/components/library/CommunityHome.tsx
+index 0b65f82..9707554 100644
+--- a/packages/openfilm/studio/ui/src/components/library/CommunityHome.tsx
++++ b/packages/openfilm/studio/ui/src/components/library/CommunityHome.tsx
+@@ -546,7 +546,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
+   const official = byOpenFilm(name);
+   /* the name its owner gave the page, OpenFilm's own too (it is an account its owner edits); else its @name */
+   const shownName = profile?.displayName || makerName(name);
+-  const link = `https://openfilm.dev/@${name}`;
++  const link = `/community/@${name}`;
+   /* what the page says for a moment (a link copied, why following did not happen): the app's toast at the window's
+      foot, never a line in the page that moves what is under it */
+   const toast = useToast();
+@@ -786,7 +786,7 @@ function AboutDialog({ name, shownName, profile, bio, links, works, likes, offic
+   }, [onClose]);
+   const joined = profile ? new Date(profile.since) : null;
+   const facts = [
+-    { key: 'link', icon: Globe, text: `openfilm.dev/@${name}` },
++    { key: 'link', icon: Globe, text: `no996.ai/@${name}` },
+     ...(profile ? [{ key: 'followers', icon: UserRound, text: t(profile.followers === 1 ? 'communityHome.followersOne' : 'communityHome.followersMany').replace('{n}', compact(profile.followers ?? 0, language)) }] : []),
+     { key: 'works', icon: Clapperboard, text: t(works === 1 ? 'communityHome.worksOne' : 'communityHome.worksMany').replace('{n}', compact(works, language)) },
+     { key: 'likes', icon: Heart, text: t('communityHome.likesMany').replace('{n}', compact(likes, language)) },

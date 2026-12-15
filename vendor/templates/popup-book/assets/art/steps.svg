@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 660">
+  <defs><pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="2.3" fill="#70513c" opacity=".45"/></pattern></defs>
+  <path d="m31 155 422 12 9 218-425-8Zm438 12 415-18-4 229-414 7ZM37 394l425 9 7 178-432 21Zm429 9 414-9-6 203-405-16Z" fill="#d3ab75" stroke="#846541" stroke-width="6"/>
+  <path d="m56 180 379 13 4 142-379-5Z" fill="#d1a867"/><circle cx="329" cy="236" r="36" fill="#f3d797"/><path d="m62 333 122-105 79 53 51-24 125 80Z" fill="#3a3931"/>
+  <path d="m488 190 369-17-4 158-366 6Z" fill="#e7c99a"/><path d="m490 335 102-114 84 57 84-49 94 104Z" fill="url(#dots)"/>
+  <path d="m59 420 380 7 3 115-382 23Z" fill="#49736c"/><path d="M66 544h90v-29h48v-29h48v-29h48v58h52v-23h76v51Z" fill="#daba70"/>
+  <path d="m489 426 366-8-3 140-361-9Z" fill="#263a45"/><path d="m496 547 98-103 71 54 67-45 113 85" fill="none" stroke="#e6ae75" stroke-width="6"/>
+  <g font-family="sans-serif" font-size="25" font-weight="700" fill="#43352a"><text x="67" y="370">01 · 剪影</text><text x="495" y="370">02 · 网点</text><text x="67" y="587">03 · 像素</text><text x="495" y="577">04 · 霓虹</text></g>
+</svg>

@@ -1,0 +1,125 @@
+diff --git a/apps/desktop/chat/src/lib/work-navigation.mjs b/apps/desktop/chat/src/lib/work-navigation.mjs
+new file mode 100644
+index 0000000..560d11a
+--- /dev/null
++++ b/apps/desktop/chat/src/lib/work-navigation.mjs
+@@ -0,0 +1,119 @@
++/**
++ * Production navigation coordinator for entering sub-works and returning to the source/director conversation.
++ *
++ * Enforces:
++ * 1. Host verification via `callEnterWork` on every entry (never skips ready/ownership checks).
++ * 2. Monotonically increasing `navigationEpoch` so stale responses (e.g. B returning after C) are dropped.
++ * 3. Failed or stale entries never overwrite return snapshots, current chat, or active previews.
++ * 4. `returnToSource` cancels any pending enter requests before navigating back.
++ */
++export function createWorkNavigationCoordinator({
++  getContext,
++  callEnterWork,
++  dispatchOpenWork,
++  getSnapshot,
++  saveReturnState,
++  clearReturnState,
++  onReturnStateChange,
++  onPreviewClose,
++}) {
++  let navigationEpoch = 0;
++  let disposed = false;
++
++  function cancelPending() {
++    navigationEpoch += 1;
++  }
++
++  function dispose() {
++    disposed = true;
++    navigationEpoch += 1;
++  }
++
++  async function enterWork(work) {
++    if (disposed || !work?.batchId || !work?.workId) {
++      return { ok: false, error: '无效的作品导航目标' };
++    }
++    const ctx = getContext();
++    if (!ctx?.projectId || !ctx?.sessionId) {
++      return { ok: false, error: '当前项目或会话尚未就绪' };
++    }
++    if (typeof callEnterWork !== 'function') {
++      return { ok: false, error: 'Host 导航校验接口不可用' };
++    }
++
++    const myEpoch = ++navigationEpoch;
++    let res;
++    try {
++      res = await callEnterWork({
++        projectId: ctx.projectId,
++        batchId: work.batchId,
++        workId: work.workId,
++        navigationEpoch: myEpoch,
++        ...(typeof work.conversation === 'string' && work.conversation ? { conversation: work.conversation } : {}),
++      });
++    } catch (err) {
++      if (disposed || myEpoch !== navigationEpoch) return { ok: false, stale: true };
++      return { ok: false, error: err instanceof Error ? err.message : '作品就绪校验失败' };
++    }
++
++    if (disposed || myEpoch !== navigationEpoch) {
++      return { ok: false, stale: true };
++    }
++
++    const workProjectId = res?.workProjectId ?? res?.projectId ?? null;
++    const targetConversation = res?.conversation ?? null;
++    if (res?.ready !== true || typeof workProjectId !== 'string' || !workProjectId || typeof targetConversation !== 'string' || !targetConversation) {
++      return { ok: false, error: res?.reason || '作品尚未就绪或子会话不可用' };
++    }
++
++    const returnTarget = {
++      projectId: ctx.projectId,
++      sessionId: ctx.sessionId,
++      isDirector: Boolean(ctx.isDirector),
++      workTitle: work.title || work.workId,
++    };
++    const snapshot = typeof getSnapshot === 'function'
++      ? { ...returnTarget, ...(getSnapshot(work) || {}) }
++      : returnTarget;
++
++    const accepted = dispatchOpenWork({
++      projectId: workProjectId,
++      conversation: targetConversation,
++      returnTarget,
++    });
++    if (disposed || myEpoch !== navigationEpoch) {
++      return { ok: false, stale: true };
++    }
++    if (!accepted) {
++      return { ok: false, error: '无法切换到子作品编辑器' };
++    }
++
++    saveReturnState?.(returnTarget, snapshot);
++    onReturnStateChange?.(returnTarget);
++    onPreviewClose?.();
++    return { ok: true, projectId: workProjectId, conversation: targetConversation, returnTarget };
++  }
++
++  function returnToSource({ target, currentProjectId, selectSameProjectSession, dispatchOpen }) {
++    cancelPending();
++    if (!target?.projectId || !target?.sessionId) return false;
++    clearReturnState?.();
++    onReturnStateChange?.(null);
++    if (target.projectId === currentProjectId) {
++      selectSameProjectSession?.(target.sessionId);
++    } else {
++      dispatchOpen?.({ projectId: target.projectId, conversation: target.sessionId });
++    }
++    return true;
++  }
++
++  return {
++    enterWork,
++    returnToSource,
++    cancelPending,
++    dispose,
++    get epoch() {
++      return navigationEpoch;
++    },
++  };
++}

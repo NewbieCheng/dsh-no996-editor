@@ -1,0 +1,13 @@
+diff --git a/apps/desktop/chat/src/lib/desktop-bridge.ts b/apps/desktop/chat/src/lib/desktop-bridge.ts
+index 7e3e18f..c78e6aa 100644
+--- a/apps/desktop/chat/src/lib/desktop-bridge.ts
++++ b/apps/desktop/chat/src/lib/desktop-bridge.ts
+@@ -115,6 +115,8 @@ export interface LocalAgentTurnMeta {
+   recoveryItems?: number;
+   /** The agent/model transition shown at the start of the resumed portion. */
+   resumedWith?: string;
++  /** No996 skill references sent with this turn, scoped by the Host. */
++  filmSkillIds?: string[];
+   /** the chat row as it was sent (a Turn) */
+   turn: unknown;
+ }

@@ -1,0 +1,22 @@
+diff --git a/packages/shared/src/agent-activity.ts b/packages/shared/src/agent-activity.ts
+index 97f4fff..573223b 100644
+--- a/packages/shared/src/agent-activity.ts
++++ b/packages/shared/src/agent-activity.ts
+@@ -17,6 +17,9 @@ export const AGENT_ACTS = [
+   /* Looking at the film as it is now. */
+   'film.review',
+   'film.check',
++  'film.export',
++  'film.exportStatus',
++  'film.exportCancel',
+   'film.frames',
+   'film.hear',
+   /* Changing the picture; `film.arrange` is film.json, putting pictures and sound on the timeline. */
+@@ -42,6 +45,7 @@ export const AGENT_ACTS = [
+   'files.search',
+   'files.edit',
+   'command.run',
++  'tool.call',
+   /* Asking the person a question (see publicAsk): only the question and its options are shown. */
+   'chat.ask',
+   /* Anything not recognized (rule ① above). */

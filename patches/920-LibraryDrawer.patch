@@ -1,0 +1,106 @@
+diff --git a/packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx b/packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx
+index 4e0e84a..9cd2372 100644
+--- a/packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx
++++ b/packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx
+@@ -30,7 +30,7 @@ import { openPlugins } from '@/lib/plugins-window';
+ import { sideHistory } from '@/lib/side-history';
+ import { askShare } from '@/lib/community-share';
+ import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks, ownPacksKnown } from '@/lib/own-packs';
+-import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
++import { FEATURE_KINDS } from '../feature-kinds';
+ import { ConfirmDialog } from '../ConfirmDialog';
+ import { ContextMenu, type ContextMenuItem } from '../ContextMenu';
+ import { clearResourceDrag, dragPicture, setResourceDragData, type ResourceKind } from '@/lib/resource-drag';
+@@ -47,10 +47,9 @@ import { usePart } from '@/studio/parts';
+ import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackNames } from './arrangement';
+ import { Tooltip } from '../Tooltip';
+ import { RecordPane, type Recorder } from '../RecordPane';
+-import { useLibraryVoices, type SpeakVoice } from '@/lib/library-voices';
++import { type SpeakVoice } from '@/lib/library-voices';
+ import { useOtherProjects } from '@/lib/other-projects';
+ import { MY_VOICES } from '@/lib/private-voices';
+-import { providerName } from '@/lib/providers';
+ import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
+ import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
+ import { GenerationPane } from './GenerationPane';
+@@ -252,8 +251,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
+   const tryOut = React.useRef(actions.tryOut);
+   tryOut.current = actions.tryOut;
+   const player = usePlayer<LibraryItem>(onDownloadFailed);
+-  /* the voices: the services' (each a line), the person's own, the starred; one heard plays over the picture */
+-  const voices = useLibraryVoices();
++  /* the voices: the person's own (recording, then their voices cloned) and the starred (no996-editor: services list hidden) */
+   const favorites = useLibraryFavorites();
+   const voicePlayer = usePlayer<VoiceSample>(onDownloadFailed, (sample) => sample.voice.sample ?? sample.id, true);
+   const recording = recorder?.state === 'recording';
+@@ -508,11 +506,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
+     /* a media file of the Community's: kept as a file of the person's own too (a copy, theirs to change) */
+     const keep = item.kind === 'file' ? saveToEntry(folders, { id: 'save', label: t('saved.add'), many: t('saved.addTo'), icon: <BookmarkPlus size={14} />,
+       pick: (into) => keepInMine(`${BUILT_IN}/${item.id}`, into, nameOf(item.name, lang)) }) : [];
+-    const details = inCommunity ? [{ id: 'details', label: t('assetDrawer.seeDetails'),
+-      onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}`, page: `asset:${item.id}` }) }] : [];
+-    if (!keep.length && !details.length) return;
++    /* no996-editor: the Community details page is not linked from the workbench. */
++    if (!keep.length) return;
+     e.preventDefault();
+-    setMenu({ x: e.clientX, y: e.clientY, items: [...keep, ...details] });
++    setMenu({ x: e.clientX, y: e.clientY, items: [...keep] });
+   };
+   /* a thing of the library copied into one of the person's folders, said once it is there */
+   const keepInMine = (from: string, into: string, name?: string) => {
+@@ -555,8 +552,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
+   const movable = sectioned ? packsShown : inOrder(
+     folders.map((f): Line => ({ key: f.path, kind: 'folder', name: f.name, icon: f.link ? HardDrive : Folder, ...(f.link ? { link: f.link } : {}) })),
+     (line) => line.key, order);
+-  /* the packs of a category, under its namespaces: OpenFilm's own (官方), those got from the Community (社区) */
+-  const communityPacks = packsShown.filter((p) => !p.official);
++  /* the packs of a category, under its namespaces (no996-editor: Community rail hidden) */
+   /* the other projects folded until opened (a person has many) */
+   const [folded, setFolded] = React.useState<Record<string, boolean>>(() => ({ [`media:${OTHER_PROJECTS}`]: true, ...readFolded() }));
+   const fold = (id: string, closed?: boolean) => setFolded((was) => { const next = { ...was, [`${cat}:${id}`]: closed ?? !was[`${cat}:${id}`] }; keepFolded(next); return next; });
+@@ -623,19 +619,17 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
+   const ofLine = (line: Line): RailNode => ({ key: line.key, name: line.name, on: lineOn(line), onPick: () => pickLine(line), line });
+   /* the voice-over's own: the person's (recording, then their voices cloned), the starred, the services */
+   const inMine = cat === 'voice' && (group === MY_VOICES || group === RECORD);
+-  /* a category's namespaces: OpenFilm's own (shown only when it has some), then the Community's (always: the way to
+-     get more); each box shows all it holds, its lines below it one pack each */
++  /* a category's namespaces: the person's own library. The Community rail is not
++     shown in the workbench (no996-editor). */
+   /* nothing is built in (0.5.0): OpenFilm's own are @openfilm's packs among the Community's */
+-  const spaces: RailNode[] = [
+-    { ...railPick(COMMUNITY_ALL), key: 'community', name: t('assetDrawer.railCommunity'), children: communityPacks.map(ofLine) },
+-  ];
++  const spaces: RailNode[] = [];
+   const nodes: RailNode[] = cat === 'voice' ? [
+     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
+     ...(generationCategory ? [generationNode] : []),
+     { key: 'mine', name: t('assetDrawer.railMine'), on: inMine && !q, onPick: () => pickGroup(MY_VOICES) },
+     { key: 'services', name: t('assetDrawer.railServices'), children: [
++      /* no996-editor: the voice services list is hidden; the provider data stays intact. */
+       { ...railPick(''), name: t('assetDrawer.all') },
+-      ...(voices?.providers ?? []).map((s) => ({ ...railPick(s.id), name: providerName(s, lang) })),
+     ] },
+   ] : cat === 'cover' ? [
+     { ...railPick(''), name: t('covers.allLooks') },
+@@ -701,7 +695,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
+     ...(line.group ? [{ id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'alias', id: line.group!.replace(/^(?:art|tpl):/, '') }) }] : []),
+     { id: 'details', label: t('assetDrawer.packDetails'), icon: <Info size={14} />, onSelect: () => { const f = factsOf(line); if (f) setDetails(f); } },
+     /* the Community's packs only: OpenFilm's own are not in the Community (they are its 官方) */
+-    ...(inCommunity && !line.official ? [{ id: 'community', label: t('assetDrawer.seeInCommunity'), icon: <Community size={14} />, onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}` }) }] : []),
++    /* no996-editor: the Community page is not linked from the workbench. */
+     /* a pack of the Community's media: its files kept as a folder of the person's own too */
+     ...(cat === 'media' && !line.official && line.group ? [{ id: 'save', label: t('assetDrawer.saveToMine'), icon: <BookmarkPlus size={14} />,
+       onSelect: () => { const id = line.group!; void savePack(id, lang).then((path) => { refreshSaved(); setNotice(t('saved.added').replace('{n}', '1').replace('{place}', path.split('/').at(-1) ?? '')); },
+@@ -1252,10 +1246,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
+                     : group === STARRED ? <Empty icon="star" text={t('assetDrawer.noFavorites')} />
+                     : group === BOOKMARKED ? <Empty icon="community" text={t('social.savedNone')} />
+                     : getting ? <Empty icon="community" text={t('assetDrawer.communityMoreNone').replace('{kind}', kindName)}
+-                        action={t('assetDrawer.openInCommunity')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
++                        action={studioHost?.no996 ? undefined : t('assetDrawer.openInCommunity')} block onAction={studioHost?.no996 ? undefined : () => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
+                     /* nothing got from the Community yet: the way to get some, its kind's page there */
+                     : group === COMMUNITY_ALL ? <Empty icon="community" text={t('assetDrawer.communityNone').replace('{kind}', kindName)}
+-                        action={t('assetDrawer.getMore')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
++                        action={studioHost?.no996 ? undefined : t('assetDrawer.getMore')} block onAction={studioHost?.no996 ? undefined : () => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
+                     : cat === 'music' ? <Empty icon="music" text={t('assetDrawer.musicSoon')} action={askMusic ? t('assetDrawer.musicMake') : undefined}
+                         onAction={() => askMusic?.({ text: t('assetDrawer.musicAsk'), refs: [] })} />
+                         : null

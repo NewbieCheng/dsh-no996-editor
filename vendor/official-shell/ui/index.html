@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>不加班剪辑台</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20978%201007%22%20role%3D%22img%22%20aria-label%3D%22%E4%B8%8D%E5%8A%A0%E7%8F%AD%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22978%22%20height%3D%221007%22%20rx%3D%22220%22%20fill%3D%22%23051D43%22%2F%3E%3Ccircle%20cx%3D%22480%22%20cy%3D%22480%22%20r%3D%22260%22%20fill%3D%22none%22%20stroke%3D%22%23FFFFFF%22%20stroke-width%3D%2260%22%2F%3E%3Cpath%20d%3D%22M380%20620%20L620%20380%20L680%20440%20L440%20680%20Z%22%20fill%3D%22%23FF6400%22%2F%3E%3C%2Fsvg%3E">
+<script>
+  /* the theme before the first paint, so the wrong one never flashes: dark unless the person chose another */
+  (function () {
+    var t = 'dark';
+    try { t = localStorage.getItem('openfilm.theme') || 'dark'; } catch (e) {}
+    if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+  })();
+</script>
+  <script type="importmap">{"imports":{"openfilm/workbench/cut":"/assets/workbench-cut-CrobnCGZ.js","openfilm/workbench/canvas":"/assets/workbench-canvas-DMgcj3O8.js","openfilm/studio":"/assets/studio-DgEWyYky.js","openfilm/studio/react":"/assets/studio-react-CDcIhjpD.js","openfilm/studio/ui":"/assets/studio-ui-CgeyOaob.js","openfilm/studio/base":"/assets/studio-base-BbwjbUm9.js","@openfilm/film/page":"/assets/library-film-7KN-qXrv.js","openfilm/make":"/assets/make-BNT7nUfV.js","openfilm/color":"/assets/color-CoE06q-0.js","react":"/assets/shared-react-BREFFonj.js","react/jsx-runtime":"/assets/shared-react-jsx-runtime-Cm8iepfP.js","react-dom":"/assets/shared-react-dom-C4d9ykdu.js","react-dom/client":"/assets/shared-react-dom-client-9npAadUa.js"}}</script>
+  <script type="module" crossorigin src="/assets/main-CwOexMpT.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/_commonjsHelpers-CE1G-McA.js">
+  <link rel="modulepreload" crossorigin href="/assets/jsx-runtime-DsgDx4DN.js">
+  <link rel="modulepreload" crossorigin href="/assets/index-BCUHxXpx.js">
+  <link rel="modulepreload" crossorigin href="/assets/index-CeSOlDzF.js">
+  <link rel="modulepreload" crossorigin href="/assets/_openfilm-page-copy_react-dom-DTdl3LLo.js">
+  <link rel="modulepreload" crossorigin href="/assets/_openfilm-page-copy_react-427Y1tjI.js">
+  <link rel="modulepreload" crossorigin href="/assets/base-DbbWJDUv.js">
+  <link rel="modulepreload" crossorigin href="/assets/client-CJ9IppKD.js">
+  <link rel="modulepreload" crossorigin href="/assets/index-BHiQewzI.js">
+  <link rel="modulepreload" crossorigin href="/assets/AudioList-Dwgy9eHe.js">
+  <link rel="modulepreload" crossorigin href="/assets/community-tutorials-Bx6ayjdd.js">
+  <link rel="modulepreload" crossorigin href="/assets/SettingsModal-WEaUBR4g.js">
+  <link rel="modulepreload" crossorigin href="/assets/generation-style-Bo8hmiPD.js">
+  <link rel="modulepreload" crossorigin href="/assets/RecordPane-Dbqqhu2Y.js">
+  <link rel="modulepreload" crossorigin href="/assets/make-BNT7nUfV.js">
+  <link rel="modulepreload" crossorigin href="/assets/top-bar-XNemYHSo.js">
+  <link rel="modulepreload" crossorigin href="/assets/panel-left-open-B00bxx5T.js">
+  <link rel="modulepreload" crossorigin href="/assets/at-sign-UmK723Qm.js">
+  <link rel="stylesheet" crossorigin href="/assets/AudioList-BwA41OBU.css"><link rel="stylesheet" data-no996-baked href="/assets/no996-theme.css">
+  <link rel="stylesheet" crossorigin href="/assets/SettingsModal-BzX_SBzj.css">
+  <link rel="stylesheet" crossorigin href="/assets/top-bar-CXVdgKoX.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-BFp1VC0t.css">
+  <link rel="stylesheet" crossorigin href="/assets/workbench-cut-CVfz_ai8.css">
+  <link rel="modulepreload" crossorigin href="/assets/workbench-cut-CrobnCGZ.js">
+  <link rel="stylesheet" crossorigin href="/assets/workbench-canvas-D_Y2VtPX.css">
+</head>
+<body>
+<div id="root"></div>
+<!-- the chat's column beside Studio (the panel Studio leaves room for), and its layer for what floats. Both are
+     Studio's host panel (its keys leave them alone) and take focus: a click anywhere in the chat, not only in its
+     fields, keeps the keyboard in the chat (Space, Delete, ⌘A there never reach Studio). -->
+<div id="of-chat" class="of-chat" data-studio-host-panel tabindex="-1"></div>
+<div id="of-chat-layer" class="of-chat" data-studio-host-panel tabindex="-1"></div>
+</body>
+</html>

@@ -1,0 +1,18 @@
+diff --git a/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx b/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx
+index 3ffdd92..c5b33bd 100644
+--- a/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx
++++ b/packages/openfilm/studio/ui/src/components/library/PluginsPane.tsx
+@@ -1191,10 +1191,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened,
+             <GroupList items={packRows} />
+           </Shelf>
+         ) : null}
+-        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
+-          : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
++        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={studioHost?.no996 ? undefined : { label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
++          : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={studioHost?.no996 ? undefined : { label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
+           : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : 'assetDrawer.mineNone')}
+-            action={q || state !== 'all' ? undefined : { label: t(sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'),
++            action={studioHost?.no996 || q || state !== 'all' ? undefined : { label: t(sort === 'skills' ? 'assetDrawer.tab_skills' : 'assetDrawer.tab_plugins'),
+               run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
+       </PluginsPage>
+     );

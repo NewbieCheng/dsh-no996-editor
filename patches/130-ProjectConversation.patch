@@ -1,0 +1,294 @@
+diff --git a/apps/desktop/chat/src/components/ProjectConversation.tsx b/apps/desktop/chat/src/components/ProjectConversation.tsx
+index fe82426..3bc55a2 100644
+--- a/apps/desktop/chat/src/components/ProjectConversation.tsx
++++ b/apps/desktop/chat/src/components/ProjectConversation.tsx
+@@ -16,6 +16,7 @@ import {
+   type TranscriptItem,
+ } from '@/lib/agent-transcript';
+ import type { ProjectVersion } from './project-version';
++import type { ActivitySummarySnapshot } from '@/lib/local-agent-run';
+ import { PromptWithPills } from './prompt-editor';
+ import {
+   AttachmentPreview,
+@@ -67,7 +68,6 @@ export const ProjectConversation = React.memo(function ProjectConversation({
+   sessionBreakAt = null,
+   sessionBreakLabel = '',
+   liveActivity,
+-  lastTurnRef,
+ }: {
+   turns: ProjectVersion[];
+   /** The turn running now; its process comes in live, not from disk. */
+@@ -84,8 +84,6 @@ export const ProjectConversation = React.memo(function ProjectConversation({
+    * and the text grows on its own, with no need to narrate it below (see useLiveActivity).
+    */
+   liveActivity: string | null;
+-  /** Measures the last turn's height, which sizes the space below it (see useTailSpacer). */
+-  lastTurnRef?: (node: HTMLDivElement | null) => void;
+ }) {
+   const store = useLiveTranscriptStore(liveTranscript);
+   const keyOf = useStableTurnKeys(turns);
+@@ -104,7 +102,6 @@ export const ProjectConversation = React.memo(function ProjectConversation({
+   const list = React.useMemo(() => turns.map((entry, index) => {
+     const key = keyOf(entry.assetId);
+     const live = liveKey != null && key === liveKey;
+-    const rootRef = index === turns.length - 1 ? lastTurnRef : undefined;
+     return (
+       <React.Fragment key={key}>
+         <ConversationTurn
+@@ -112,7 +109,6 @@ export const ProjectConversation = React.memo(function ProjectConversation({
+           live={live}
+           isLast={index === turns.length - 1}
+           liveActivity={live ? liveActivity : null}
+-          {...(rootRef ? { rootRef } : {})}
+         />
+         {sessionBreakAt === entry.assetId ? (
+           <div className="flex items-center gap-2.5 py-0.5">
+@@ -127,7 +123,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
+     );
+   }), [
+     turns, keyOf, liveKey, liveActive, liveActivity,
+-    sessionBreakAt, sessionBreakLabel, lastTurnRef,
++    sessionBreakAt, sessionBreakLabel,
+     ...(BENCH_REBUILD_LIST ? [liveTranscript] : []),
+   ]);
+ 
+@@ -228,14 +224,12 @@ const ConversationTurn = React.memo(function ConversationTurn({
+   entry,
+   live,
+   liveActivity,
+-  rootRef,
+   isLast,
+ }: {
+   entry: ProjectVersion;
+   live: boolean;
+   isLast: boolean;
+   liveActivity: string | null;
+-  rootRef?: (node: HTMLDivElement | null) => void;
+ }) {
+   const t = useT();
+   const showChanges = useShowChanges();
+@@ -268,19 +262,16 @@ const ConversationTurn = React.memo(function ConversationTurn({
+       primeStoredTranscript(assetIdRef.current, lastLive.current, 'live');
+     }
+   }, []);
+-  const storedItems = stored.items;
++  const storedItems = STORED_TRANSCRIPTS.get(entry.assetId) ?? stored.items;
+   /* Finished (not live, not still running): the changes card and footer go below */
+   const settled = !live && entry.status !== 'active';
+   const running = entry.status === 'active';
+-  /* its file list shown, which holds the last turn's Undo (the footer's otherwise) */
+-  const listed = Boolean(settled && showChanges && entry.fileChanges?.length);
+-  /* the last turn's Undo, at the head of its file list (App: asked on the composer first); an earlier turn has none
+-     (River, 2026-12-04: only the latest message has an Undo button) */
+-  const undo = React.useContext(TurnUndoContext);
+-  // Leave the latest reply in place when it finishes. Older turns open with their process folded.
+-  const watched = React.useRef(live);
++  // The saved-transcript fallback still needs to distinguish turns watched live.
++  // This is independent of whether the activity disclosure is open.
++  const watched = React.useRef(live || running);
+   if (live || running) watched.current = true;
+-  const collapsed = settled && (!isLast || !watched.current);
++  /* an earlier turn's changes undone from its file list (App: asked on the composer first) */
++  const revert = React.useContext(TurnRevertContext);
+   const items = React.useMemo(
+     () => (live ? liveTranscript : preferTranscript(lastLive.current ?? [], storedItems ?? [])),
+     // lastLive only changes while live, and live is in the deps.
+@@ -289,22 +280,15 @@ const ConversationTurn = React.memo(function ConversationTurn({
+   /* Converts two hundred-odd objects once. Without the memo it reruns on every render with new identities, which
+      defeats the memo of the whole list below (see toTraceLogItems). */
+   const rows = React.useMemo(() => (items.length ? toTraceLogItems(items) : null), [items]);
+-  /* Two users need this node: one measures its distance from the viewport (whether to fetch the process), the
+-     other the last turn's height (the space below). One callback rather than a wrapper div, which would change
+-     the flex gaps. */
+   /* the thumbnails of the files brought in, by their pills (null for a message from before they were pills) */
+   const pillPictures = React.useMemo(
+     () => attachmentPillPictures(entry.promptDisplay, entry.attachments),
+     [entry.promptDisplay, entry.attachments],
+   );
+-  const attach = React.useCallback((node: HTMLDivElement | null) => {
+-    shell.current = node;
+-    rootRef?.(node);
+-  }, [rootRef]);
+ 
+   return (
+     <div
+-      ref={attach}
++      ref={shell}
+       className="group/turn flex min-w-0 flex-col gap-2"
+       /**
+        * Turns scrolled out of view skip layout.
+@@ -323,7 +307,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
+        * The nodes stay in the DOM (not a virtual list): find-in-page, screen readers and copy-paste all still
+        * work, the three things a virtual list loses and then works hard to restore.
+        */
+-      style={(rootRef || live || near) ? undefined : ({
++      style={(isLast || live || near) ? undefined : ({
+         contentVisibility: 'auto',
+         containIntrinsicSize: `auto ${guessHeight(items)}px`,
+       } as React.CSSProperties)}
+@@ -366,7 +350,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
+       {/* The agent's side is a block of its own: hovering it (not the whole turn) shows the line below */}
+       <div className="group/reply flex min-w-0 flex-col gap-2 empty:hidden">
+       {/* What the agent did. Fully open while running; for turns you didn't watch, the process folds to one line and the answer stands out. */}
+-      <TurnBody rows={rows} collapsed={collapsed} {...(entry.durationMs ? { durationMs: entry.durationMs } : {})}
++      {running && entry.createdAt && <TurnTimer started={entry.createdAt} />}
++      <TurnBody rows={rows} activitySummary={(entry as { activitySummary?: ActivitySummarySnapshot | null }).activitySummary ?? null} {...(entry.durationMs ? { durationMs: entry.durationMs } : {})}
+         status={running ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'} /> : null} />
+       {/* Only for older turns you didn't watch (after a reload, scrolling back). The turn you watched has its
+           process in hand, even with no rows (stopped right after sending), and never says "loading": that line
+@@ -392,12 +377,12 @@ const ConversationTurn = React.memo(function ConversationTurn({
+ 
+       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
+           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
+-      {listed ? (
+-        <FileChangesList changes={entry.fileChanges!} undone={entry.changesUndone === true}
+-          onUndo={isLast && !running && entry.undoable && undo ? () => undo(entry) : undefined} />
++      {settled && showChanges && entry.fileChanges?.length ? (
++        <FileChangesList changes={entry.fileChanges} undone={entry.changesUndone === true}
++          onUndo={!isLast && !running && entry.undoable && revert ? () => revert(entry) : undefined} />
+       ) : null}
+ 
+-      <TurnFooter entry={entry} items={items} running={running} last={isLast} listed={listed} />
++      <TurnFooter entry={entry} items={items} running={running} last={isLast} />
+       </div>
+     </div>
+   );
+@@ -510,24 +495,33 @@ function TurnAttachments({ items }: { items: TurnAttachment[] }) {
+ /**
+  * The agent's side of a turn.
+  *
+- * The latest turn stays open as you watch it. In the history, everything before the last piece of work
+- * (actions, narration, thinking, plans) becomes one line,
+- * "Worked 3m 40s · 14 steps", opened on click; its final paragraphs are the answer and stay out as text.
+- * Unfolded, a two-minute turn is thirty or forty rows with the conclusion at the bottom, and scrolling back
+- * means reading each turn top to bottom to find what it said.
++ * Activity stays folded by default, live and in history. The final prose and
++ * the live/approval status remain outside the disclosure.
+  */
++function TurnTimer({ started }: { started: string }) {
++  const [now, setNow] = React.useState(Date.now);
++  React.useEffect(() => {
++    const timer = window.setInterval(() => setNow(Date.now()), 1000);
++    return () => window.clearInterval(timer);
++  }, []);
++  const ms = now - Date.parse(started);
++  if (!(ms >= 0 && ms < 10800000)) return null;
++  return <div className="text-xs tabular-nums text-[var(--text-muted)]" role="timer">处理中 · {formatWorkDuration(ms)}</div>;
++}
++
+ function TurnBody({
+   rows,
+-  collapsed,
+   durationMs,
++  activitySummary,
+   status,
+ }: {
+   rows: AgentActivityItem[] | null;
+-  collapsed: boolean;
+   durationMs?: number;
++  activitySummary?: ActivitySummarySnapshot | null;
+   status: React.ReactNode;
+ }) {
+-  const split = React.useMemo(() => (rows && collapsed ? answerStart(rows) : -1), [rows, collapsed]);
++  const t = useT();
++  const split = React.useMemo(() => (rows ? answerStart(rows) : -1), [rows]);
+   const work = React.useMemo(() => (rows && split >= 0 ? rows.slice(0, split) : null), [rows, split]);
+   const answer = React.useMemo(() => (rows && split >= 0 ? rows.slice(split) : null), [rows, split]);
+   // Loading/error feedback is separate and never hides an existing reply.
+@@ -539,6 +533,7 @@ function TurnBody({
+     // Status and tool rows share this block so one can take the same space as the other.
+     return (
+       <div className="min-w-0 w-full empty:hidden">
++        {durationMs && !status ? <div className="mb-1 text-xs tabular-nums text-[var(--text-muted)]">{t('turnFrame.worked').replace('{t}', formatWorkDuration(durationMs))}</div> : null}
+         <AgentActivityList items={rows} keyPrefix="turn" />
+         {status}
+       </div>
+@@ -546,8 +541,9 @@ function TurnBody({
+   }
+   return (
+     <div className="min-w-0 w-full">
+-      <WorkSummary items={work} {...(durationMs ? { durationMs } : {})} />
++      <WorkSummary items={work} activitySummary={activitySummary} {...(durationMs ? { durationMs } : {})} />
+       {answer.length ? <AgentActivityList items={answer} keyPrefix="answer" /> : null}
++      {status}
+     </div>
+   );
+ }
+@@ -557,16 +553,23 @@ function TurnBody({
+  *
+  * Opening changes the height: as in ActGroup, the clicked row is pinned so the column isn't pulled to the bottom.
+  */
+-function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durationMs?: number }) {
++function WorkSummary({ items, durationMs, activitySummary }: { items: AgentActivityItem[]; durationMs?: number; activitySummary?: ActivitySummarySnapshot | null }) {
+   const t = useT();
+   const thread = React.useContext(StickToBottomContext);
+   const rootRef = React.useRef<HTMLDivElement>(null);
+   const anchorTop = React.useRef<number | null>(null);
+   const [open, setOpen] = React.useState(false);
+-  const steps = countedSteps(items);
++  const steps = activitySummary && typeof activitySummary.stepCount === 'number' && activitySummary.stepCount > 0
++    ? activitySummary.stepCount
++    : countedSteps(items);
++  // Tool intervals omit model latency and can be zero on text-only turns.
++  const effectiveDurationMs = durationMs;
++  const plan = items.findLast(item => item.kind === 'plan')?.plan;
++  const progress = plan?.length ? t('turnFrame.plan').replace('{done}', String(plan.filter(task => task.status === 'completed').length)).replace('{total}', String(plan.length)) : null;
+   const label = [
+-    durationMs ? t('turnFrame.worked').replace('{t}', formatWorkDuration(durationMs)) : null,
++    effectiveDurationMs ? t('turnFrame.worked').replace('{t}', formatWorkDuration(effectiveDurationMs)) : null,
+     steps === 1 ? t('turnFrame.oneStep') : steps > 1 ? t('turnFrame.steps').replace('{n}', String(steps)) : null,
++    progress,
+   ].filter(Boolean).join(' · ') || t('turnFrame.thoughtShort');
+ 
+   const toggle = () => {
+@@ -600,7 +603,7 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
+       </button>
+       {open ? (
+         <div className="mt-1 border-l border-[var(--border)] pl-3">
+-          <AgentActivityList items={items} keyPrefix="work" />
++          <AgentActivityList items={items} keyPrefix="work" expanded />
+         </div>
+       ) : null}
+     </div>
+@@ -645,7 +648,7 @@ function CopyButton({ text }: { text: string }) {
+  * It appears on hover over the reply and keeps its space (h-6), independently of the status above it.
+  * The time is how long ago; how long it worked is in the "Worked …" line.
+  */
+-function TurnFooter({ entry, items, running = false, last = false, listed = false }: { entry: ProjectVersion; items: TranscriptItem[] | null; running?: boolean; last?: boolean; listed?: boolean }) {
++function TurnFooter({ entry, items, running = false, last = false }: { entry: ProjectVersion; items: TranscriptItem[] | null; running?: boolean; last?: boolean }) {
+   const t = useT();
+   const locale = useUiLocale();
+   const now = useMinuteTick();
+@@ -688,7 +691,7 @@ function TurnFooter({ entry, items, running = false, last = false, listed = fals
+       {entry.outcome === 'balance' && entry.balance?.url ? (
+         <a href={entry.balance.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--text)]">{t('balance.manage')}</a>
+       ) : null}
+-      {last && !running && entry.undoable && !listed ? <UndoButton entry={entry} /> : null}
++      {last && !running && entry.undoable ? <UndoButton entry={entry} /> : null}
+     </div>
+   );
+ }
+@@ -699,7 +702,13 @@ function TurnFooter({ entry, items, running = false, last = false, listed = fals
+  */
+ export const TurnUndoContext = React.createContext<((entry: ProjectVersion) => void) | null>(null);
+ 
+-/** At the footer's end, when the turn's file list is not shown: undo this turn, once confirmed on the composer. */
++/**
++ * The conversation's way to undo what an earlier turn changed in the files, the turn kept (App: asked on the composer,
++ * then taken back by Studio, what changed since kept); none while one runs.
++ */
++export const TurnRevertContext = React.createContext<((entry: ProjectVersion) => void) | null>(null);
++
++/** At the footer's end: undo this turn, once confirmed on the composer. */
+ function UndoButton({ entry }: { entry: ProjectVersion }) {
+   const t = useT();
+   const undo = React.useContext(TurnUndoContext);
+@@ -758,7 +767,7 @@ export function primeStoredTranscript(
+   items: TranscriptItem[],
+   source: 'ssr' | 'live' = 'ssr',
+ ): void {
+-  STORED_TRANSCRIPTS.set(assetId, preferTranscript(STORED_TRANSCRIPTS.get(assetId) ?? [], items));
++  STORED_TRANSCRIPTS.set(assetId, source === 'ssr' ? items : preferTranscript(STORED_TRANSCRIPTS.get(assetId) ?? [], items));
+   if (source === 'live') FETCHED_TRANSCRIPTS.delete(assetId);
+   else FETCHED_TRANSCRIPTS.add(assetId);
+ }

@@ -1,0 +1,39 @@
+diff --git a/apps/desktop/chat/src/components/AgentPermissionCard.tsx b/apps/desktop/chat/src/components/AgentPermissionCard.tsx
+index 6b8d6da..010a5fd 100644
+--- a/apps/desktop/chat/src/components/AgentPermissionCard.tsx
++++ b/apps/desktop/chat/src/components/AgentPermissionCard.tsx
+@@ -22,6 +22,9 @@ export function AgentPermissionCard({
+ }) {
+   const t = useT();
+   const [collapsed, setCollapsed] = React.useState(false);
++  // The Host expects the explicit rejection id, including when closing the card.
++  const deny = permission.options.find(option => option.kind === 'reject_once');
++  const reject = () => onAnswer(deny?.optionId ?? null);
+   return (
+     <ComposerCard
+       role="alertdialog"
+@@ -30,20 +33,20 @@ export function AgentPermissionCard({
+       body={permission.title ? (
+         <span className="whitespace-pre-wrap break-words font-mono text-[11.5px]">{permission.title}</span>
+       ) : undefined}
+-      onClose={() => onAnswer(null)}
++      onClose={reject}
+       collapse={{ collapsed, onToggle: () => setCollapsed((v) => !v), label: t(collapsed ? 'turnAsk.expand' : 'turnAsk.collapse') }}
+     >
+       <CardActions className="flex-wrap">
+-        <CardButton weight="quiet" onClick={() => onAnswer(null)}>
++        <CardButton weight="quiet" onClick={reject}>
+           {t('composer.agentPermissionDeny')}
+         </CardButton>
+-        {permission.options.map((option, index) => (
++        {permission.options.filter(option => option !== deny).map((option, index) => (
+           <CardButton
+             key={option.optionId}
+             weight={index === 0 && option.kind.startsWith('allow') ? 'primary' : 'secondary'}
+             onClick={() => onAnswer(option.optionId)}
+           >
+-            {option.name}
++            {option.kind === 'allow_once' && option.name === 'Allow once' ? t('composer.agentPermissionAllowOnce') : option.name}
+           </CardButton>
+         ))}
+       </CardActions>

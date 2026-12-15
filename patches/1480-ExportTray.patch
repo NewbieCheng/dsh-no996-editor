@@ -1,0 +1,70 @@
+diff --git a/plugins/cut/src/components/export/ExportTray.tsx b/plugins/cut/src/components/export/ExportTray.tsx
+index 1c833d5..9fec51a 100644
+--- a/plugins/cut/src/components/export/ExportTray.tsx
++++ b/plugins/cut/src/components/export/ExportTray.tsx
+@@ -38,7 +38,30 @@ export interface ExportTrayHandle {
+  */
+ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; follows?: readonly string[] }>(function ExportTray({ projectId, onError, follows }, ref) {
+   const t = useT();
+-  const fileAction = (run: Promise<void>) => { void run.catch(() => onError?.(t('plugin.cut.exportTray.fileGone'))); };
++  const [missing, setMissing] = React.useState<Set<string>>(new Set());
++  const fileAction = async (job: ExportJob, reveal: boolean) => {
++    const owner = job.project || projectId;
++    let gone = false;
++    try {
++      if (reveal && '__no996ShowError' in window) {
++        const response = await fetch('/__dsh/export-folder', {
++          method: 'POST', headers: { 'content-type': 'application/json' },
++          body: JSON.stringify({ projectId: owner, exportId: job.id }),
++        });
++        if (!response.ok) throw new Error(`HTTP ${response.status}`);
++        gone = (await response.json()).missing === true;
++      } else if (reveal) await revealExport(owner, job.id);
++      else await openExport(owner, job.id);
++    } catch (error) {
++      if ((error as { status?: number } | null)?.status === 404) gone = true;
++      else { onError?.('EXPORT_ACTION_FAILED'); return; }
++    }
++    setMissing(previous => {
++      const next = new Set(previous);
++      if (gone) next.add(job.id); else next.delete(job.id);
++      return next;
++    });
++  };
+   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
+   const [open, setOpen] = React.useState(false);
+   const id = React.useId();
+@@ -91,6 +114,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
+   /* when the project opens: exports still running from before are still shown; then every change as it happens */
+   React.useEffect(() => {
+     setJobs([]);
++    setMissing(new Set());
+     setOpen(false);
+     setDismissed(closedOf(projectId));
+     setCancelAsked(new Set());
+@@ -211,7 +235,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
+                   <span className="flex shrink-0 items-center gap-0.5">
+                     <button
+                       type="button"
+-                      onClick={() => fileAction(openExport(job.project || projectId, job.id))}
++                      onClick={() => void fileAction(job, false)}
+                       title={t('plugin.cut.exportTray.open')}
+                       aria-label={t('plugin.cut.exportTray.open')}
+                       className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+@@ -220,7 +244,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
+                     </button>
+                     <button
+                       type="button"
+-                      onClick={() => fileAction(revealExport(job.project || projectId, job.id))}
++                      onClick={() => void fileAction(job, true)}
+                       title={t('exportTray.reveal')}
+                       aria-label={t('exportTray.reveal')}
+                       className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+@@ -231,6 +255,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
+                 ) : null}
+               </div>
+               <JobLine job={job} cancelling={cancelling(job)} t={t} />
++              {missing.has(job.id) && <p role="alert" className="mt-1 break-words text-[12px] text-[var(--warn)]">{t('plugin.cut.exportTray.fileGone')}<br />{job.outputs[0]}</p>}
+             </li>
+           ))}
+         </ul>

@@ -1,0 +1,17 @@
+diff --git a/packages/openfilm/studio/ui/src/components/library/MyWorks.tsx b/packages/openfilm/studio/ui/src/components/library/MyWorks.tsx
+index 8eca5f2..8b90d11 100644
+--- a/packages/openfilm/studio/ui/src/components/library/MyWorks.tsx
++++ b/packages/openfilm/studio/ui/src/components/library/MyWorks.tsx
+@@ -325,9 +325,9 @@ function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; titl
+   const listed = work.versions.find((v) => v.state === 'approved')?.id ?? (work.state === 'reviewing' || work.state === 'uploading' ? work.latest : null);
+   /* its page on openfilm.dev: by the entry the Community lists it under (a pack shared as its things: its pack's) */
+   const entry = listedAs ?? work.entry;
+-  const link = entry?.startsWith('pack:') ? `https://openfilm.dev/packs/${entry.slice(5)}`
+-    : work.kind === 'tutorial' ? `https://openfilm.dev/tutorials/${owner}/${name}`
+-      : work.kind === 'film' ? `https://openfilm.dev/films/${owner}/${name}` : `https://openfilm.dev/@${owner}`;
++  const link = entry?.startsWith('pack:') ? `/community/packs/${entry.slice(5)}`
++    : work.kind === 'tutorial' ? `/community/tutorials/${owner}/${name}`
++      : work.kind === 'film' ? `/community/films/${owner}/${name}` : `/community/@${owner}`;
+   return { can, start, listed, link };
+ }
+ 

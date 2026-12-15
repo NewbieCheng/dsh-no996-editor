@@ -1,0 +1,22 @@
+diff --git a/packages/openfilm/studio/ui/src/lib/social-links.ts b/packages/openfilm/studio/ui/src/lib/social-links.ts
+index c06e0b5..fd91a59 100644
+--- a/packages/openfilm/studio/ui/src/lib/social-links.ts
++++ b/packages/openfilm/studio/ui/src/lib/social-links.ts
+@@ -5,7 +5,7 @@
+  * YouTube, TikTok, Instagram, Reel, LinkedIn, Pinterest, Reddit). A link of no platform here is a website.
+  *
+  * WeChat and WeChat Channels (视频号) have no page to link to, only an id people add or search: kept as an OpenFilm
+- * address (`https://openfilm.dev/wechat/<id>`, the Community keeps https links only), shown as the id and copied when
++ * address (`/wechat/<id>`, the Community keeps https links only), shown as the id and copied when
+  * pressed (`contact`). A reel is a showreel anywhere: a Vimeo page, or any address chosen as the Reel (kept with
+  * `#reel` after it, so it is told from a website).
+  */
+@@ -32,7 +32,7 @@ export interface SocialPlatform {
+ }
+ 
+ /** where a contact's id is kept (see above) */
+-const CONTACT = 'https://openfilm.dev/';
++const CONTACT = '/';
+ const P = (p: SocialPlatform) => p;
+ export const CHINA: readonly SocialPlatform[] = [
+   P({ id: 'wechat', name: { zh: '微信', en: 'WeChat' }, mark: { logo: 'wechat' }, host: /$^/, page: (n) => `${CONTACT}wechat/${n}`, contact: true , input: { prefix: '', name: /^[A-Za-z][A-Za-z0-9_-]{5,19}$/, from: () => null }}),

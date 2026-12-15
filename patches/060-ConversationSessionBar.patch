@@ -1,0 +1,448 @@
+diff --git a/apps/desktop/chat/src/components/ConversationSessionBar.tsx b/apps/desktop/chat/src/components/ConversationSessionBar.tsx
+index 3ac4be6..ed9aa86 100644
+--- a/apps/desktop/chat/src/components/ConversationSessionBar.tsx
++++ b/apps/desktop/chat/src/components/ConversationSessionBar.tsx
+@@ -1,23 +1,24 @@
+ 'use client';
+ 
+ import React from 'react';
+-import { Archive, ArchiveRestore, History, ChevronRight, GitFork, Inbox, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
++import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, Crown, Eye, GitFork, History, Inbox, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Play, Plus, Search, Trash2 } from 'lucide-react';
+ import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@openfilm/shared';
+ import { Popover, keepFocus } from './Popover';
+ import { Tooltip } from './Tooltip';
+ import { useT } from '@/i18n';
+ import type { ProjectSessionItem } from '@/lib/project-sessions';
+-import type { ChatPlacement } from '@/app-bridge';
++import { app, type ChatPlacement, type WorkTreeBatchItem, type WorkTreeResult, type WorkTreeWorkItem } from '@/app-bridge';
+ import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
+ import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
+ import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
+ import menu from 'openfilm/studio-ui/components/WorkspaceMenu.module.css';
+ 
+-/** What a conversation's menus do: rename, pin, archive. */
++/** What a conversation's menus do: rename, pin, archive, delete for good. */
+ interface SessionActions {
+   onRenameSession?: (id: string, title: string) => void;
+   onPinSession?: (id: string, pinned: boolean) => void;
+   onArchiveSession?: (id: string, archived: boolean) => void;
++  onDeleteSession?: (id: string) => void;
+ }
+ 
+ /** A title being renamed, in place: Enter or leaving keeps it, Esc lets it go (`onDone(null)`). */
+@@ -75,10 +76,15 @@ export const NewChatIcon = Plus;
+  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
+  * menu places its own panels only).
+  */
+-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
++export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, isDirector = false, isChildWork = false, workLabel, returnLabel = '返回总导演', onReturnToDirector, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
+   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
+   /** archived: its menu puts it back */
+   archived?: boolean;
++  isDirector?: boolean;
++  isChildWork?: boolean;
++  workLabel?: string;
++  returnLabel?: string;
++  onReturnToDirector?: () => void;
+   onRename: (id: string, next: string) => void;
+   onPin?: (id: string, pinned: boolean) => void;
+   /** marked unread (the sidebar shows its dot until it is opened again), or read */
+@@ -144,7 +150,15 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+       disabled: running, title: running ? t('projectMenu.deleteBusy') : undefined }] : []),
+   ];
+   return (
+-    <div data-conversation-bar data-studio-host-panel className="flex min-w-0 flex-1 items-center gap-2">
++    <div data-conversation-bar data-studio-host-panel className="flex min-w-0 flex-1 items-center gap-1.5">
++      {onReturnToDirector ? (
++        <Tooltip label={returnLabel} side="bottom">
++          <button type="button" data-no996-return-director="" onClick={onReturnToDirector}
++            className="flex h-[26px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
++            <ArrowLeft size={13} aria-hidden /><span className="hidden sm:inline">{returnLabel}</span>
++          </button>
++        </Tooltip>
++      ) : null}
+       <div data-conversation-title={sessionId} className="relative inline-flex min-w-0 max-w-full">
+         <button ref={button} type="button" aria-keyshortcuts="Enter F2" title={t('projectMenu.rename')}
+           aria-hidden={editing || undefined} tabIndex={editing ? -1 : undefined}
+@@ -156,6 +170,18 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+           }}
+           className={`flex h-[26px] min-w-0 max-w-full items-center rounded-md px-2 text-[var(--text)] outline-none hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] ${editing ? 'invisible' : ''}`}>
+           <span className={TITLE_TEXT}>{title || placeholder}</span>
++          {isDirector && (
++            <span data-no996-director-badge="" title="当前项目总导演会话"
++              className="ml-1.5 inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-raised)] px-1.5 text-[10px] leading-[15px] text-[var(--text-muted)]">
++              <Crown size={10} aria-hidden />总导演
++            </span>
++          )}
++          {isChildWork && (
++            <span data-no996-batch-badge="" title="当前为子作品执行会话"
++              className="ml-1.5 shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg-raised)] px-1.5 text-[10px] leading-[15px] text-[var(--text-muted)]">
++              {workLabel || '子作品'}
++            </span>
++          )}
+         </button>
+         {editing && <TitleInput initial={title} placeholder={placeholder}
+           onDone={(next, restoreFocus) => {
+@@ -166,10 +192,10 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+           className={`${TITLE_TEXT} absolute inset-0 box-border h-[26px] w-full min-w-[160px] bg-transparent px-2 text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />}
+       </div>
+       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+-        {onNew ? <Tooltip label={t('projectMenu.newSession')} side="bottom">
+-          <button type="button" data-conversation-new aria-label={t('projectMenu.newSession')} onClick={onNew}
+-            className="grid h-[26px] w-[26px] place-items-center rounded-md text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
+-            <NewChatIcon size={16} aria-hidden />
++        {onNew ? <Tooltip label={isChildWork ? '新建本片讨论' : t('projectMenu.newSession')} side="bottom">
++          <button type="button" data-conversation-new aria-label={isChildWork ? '新建本片讨论' : t('projectMenu.newSession')} onClick={onNew}
++            className="flex h-[26px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
++            <NewChatIcon size={15} aria-hidden /><span>{isChildWork ? '新建本片讨论' : t('projectMenu.newSession')}</span>
+           </button>
+         </Tooltip> : null}
+         <Popover bare align="end" open={more.open} onOpenChange={more.setOpen} trigger={
+@@ -213,15 +239,21 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
+ }
+ 
+ export function ConversationManager({
++  projectId,
+   sessions, currentSessionId, running, dismissSidebar,
+-  onSelectSession, onNewSession, onRenameSession, onPinSession, onArchiveSession,
++  onSelectSession, onNewSession, onRenameSession, onPinSession, onArchiveSession, onDeleteSession,
++  onPreviewWork, onEnterWork, onDirectorChanged,
+ }: SessionActions & {
++  projectId?: string;
+   sessions: ProjectSessionItem[];
+   currentSessionId: string;
+   running: ReadonlySet<string>;
+   dismissSidebar: () => void;
+   onSelectSession: (sessionId: string) => void;
+   onNewSession: () => boolean;
++  onPreviewWork?: (work: { batchId: string; workId: string; title: string; revision?: string | number | null }) => void;
++  onEnterWork?: (work: { batchId: string; workId: string; title: string; conversation?: string | null; workProjectId?: string | null; sessionId?: string | null }) => Promise<boolean | void> | boolean | void;
++  onDirectorChanged?: (directorSessionId: string | null) => void;
+ }) {
+   const t = useT();
+   const popup = useClickOpen();
+@@ -252,11 +284,23 @@ export function ConversationManager({
+             event.preventDefault(); event.stopPropagation(); popup.dismiss(); trigger.current?.focus();
+           }
+         }}>
+-        <SessionHistory sessions={sessions} currentSessionId={currentSessionId} running={running}
+-          onSelectSession={session => { dismissSidebar(); onSelectSession(session); }}
+-          onRenameSession={onRenameSession} onPinSession={onPinSession} onArchiveSession={onArchiveSession}>
++        <SessionHistory
++          projectId={projectId}
++          menuOpen={popup.open}
++          sessions={sessions}
++          currentSessionId={currentSessionId}
++          running={running}
++          onSelectSession={session => { popup.dismiss(); dismissSidebar(); onSelectSession(session); }}
++          onPreviewWork={work => { popup.dismiss(); onPreviewWork?.(work); }}
++          onEnterWork={async work => {
++            const ok = await onEnterWork?.(work);
++            if (ok !== false) { popup.dismiss(); dismissSidebar(); }
++            return ok;
++          }}
++          onDirectorChanged={onDirectorChanged}
++          onRenameSession={onRenameSession} onPinSession={onPinSession} onArchiveSession={onArchiveSession} onDeleteSession={onDeleteSession}>
+           <button type="button" className={menu.newButton}
+-            onClick={() => { if (onNewSession()) dismissSidebar(); else setAlreadyNew(true); }}>
++            onClick={() => { if (onNewSession()) { popup.dismiss(); dismissSidebar(); } else setAlreadyNew(true); }}>
+             <NewChatIcon size={13} strokeWidth={2} aria-hidden /><span>{t('projectMenu.newSession')}</span>
+           </button>
+           {alreadyNew ? <div role="status" className={menu.notice}>{t('project.alreadyNew')}</div> : null}
+@@ -268,11 +312,12 @@ export function ConversationManager({
+ 
+ const ROW_BTN = menu.iconButton;
+ 
+-function SessionRow({ item, label, active, running, onSelect, onRenameSession, onPinSession, onArchiveSession }: SessionActions & {
++function SessionRow({ item, label, active, running, onSelect, onRenameSession, onPinSession, onArchiveSession, onDeleteSession }: SessionActions & {
+   item: ProjectSessionItem; label: string; active: boolean; running: boolean; onSelect: () => void;
+ }) {
+   const t = useT();
+   const [renaming, setRenaming] = React.useState(false);
++  const [confirming, setConfirming] = React.useState(false);
+   const icon = item.pinned ? <Pin size={13} className={menu.rowIcon} /> : <MessageCircle size={13} className={menu.rowIcon} />;
+   return (
+     <div className={`group ${menu.row} ${active ? menu.active : ''} ${renaming ? menu.editing : ''}`}>
+@@ -313,6 +358,17 @@ function SessionRow({ item, label, active, running, onSelect, onRenameSession, o
+               </button>
+             </Tooltip>
+           ) : null}
++          {onDeleteSession ? (
++            <Tooltip label={t(confirming ? 'projectMenu.deleteConfirm' : 'projectMenu.delete')} side="bottom">
++              <button type="button" data-session-delete={item.id}
++                aria-label={t(confirming ? 'projectMenu.deleteConfirm' : 'projectMenu.delete')}
++                onMouseDown={keepFocus} disabled={running}
++                onClick={() => { if (!confirming) { setConfirming(true); return; } setConfirming(false); onDeleteSession(item.id); }}
++                className={`${ROW_BTN} ${confirming ? 'text-[var(--danger,#ef4444)]' : ''}`}>
++                <Trash2 size={13} />
++              </button>
++            </Tooltip>
++          ) : null}
+         </div>
+       )}
+     </div>
+@@ -324,23 +380,82 @@ function SessionRow({ item, label, active, running, onSelect, onRenameSession, o
+  * the latest; those archived folded at the foot (opened by the search too).
+  */
+ function SessionHistory({
++  projectId,
++  menuOpen = false,
+   sessions,
+   currentSessionId,
+   running,
+   onSelectSession,
++  onPreviewWork,
++  onEnterWork,
++  onDirectorChanged,
+   children,
+   ...actions
+ }: SessionActions & {
++  projectId?: string;
++  menuOpen?: boolean;
+   sessions: ProjectSessionItem[];
+   currentSessionId: string;
+   running: ReadonlySet<string>;
+   onSelectSession: (sessionId: string) => void;
++  onPreviewWork?: (work: { batchId: string; workId: string; title: string; revision?: string | number | null }) => void;
++  onEnterWork?: (work: { batchId: string; workId: string; title: string; conversation?: string | null; workProjectId?: string | null; sessionId?: string | null }) => Promise<boolean | void> | boolean | void;
++  onDirectorChanged?: (directorSessionId: string | null) => void;
+   children?: React.ReactNode;
+ }) {
+   const t = useT();
+   const [query, setQuery] = React.useState('');
+   /* folded, unless the conversation shown is one of them */
+   const [archivedOpen, setArchivedOpen] = React.useState(() => Boolean(sessions.find((s) => s.id === currentSessionId)?.archived));
++  const [workTree, setWorkTree] = React.useState<WorkTreeResult | null>(null);
++  const [treeLoading, setTreeLoading] = React.useState(false);
++  const [treeError, setTreeError] = React.useState('');
++  const [collapsedBatches, setCollapsedBatches] = React.useState<Record<string, boolean>>({});
++  const [unattributedOpen, setUnattributedOpen] = React.useState(false);
++  const fetchEpoch = React.useRef(0);
++
++  const loadTree = React.useCallback(async (cursor = 0, append = false) => {
++    const fn = app?.chat?.workTree;
++    if (!projectId || typeof fn !== 'function') return;
++    const epoch = ++fetchEpoch.current;
++    setTreeLoading(true);
++    setTreeError('');
++    try {
++      const next = await fn(projectId, { cursor, limit: 50, query });
++      if (epoch !== fetchEpoch.current) return;
++      if (!append || !workTree) {
++        setWorkTree(next);
++      } else {
++        setWorkTree({
++          ...next,
++          batches: [...workTree.batches, ...next.batches],
++          unattributed: [...workTree.unattributed, ...next.unattributed],
++        });
++      }
++    } catch {
++      if (epoch === fetchEpoch.current) setTreeError('工作树暂不可用');
++    } finally {
++      if (epoch === fetchEpoch.current) setTreeLoading(false);
++    }
++  }, [projectId, query, workTree]);
++
++  React.useEffect(() => {
++    if (!menuOpen || !projectId || typeof app?.chat?.workTree !== 'function') return;
++    void loadTree(0, false);
++  }, [menuOpen, projectId, query]);
++
++  const handleSetDirector = async (sessionId: string | null) => {
++    if (!projectId || typeof app?.chat?.setDirector !== 'function') return;
++    setTreeError('');
++    try {
++      const res = await app.chat.setDirector(projectId, sessionId);
++      onDirectorChanged?.(res.directorSessionId ?? null);
++      await loadTree(0, false);
++    } catch (err) {
++      setTreeError(err instanceof Error ? err.message : '设置总导演失败');
++    }
++  };
++
+   const untitled = t('project.untitledSession');
+   const labelOf = (item: ProjectSessionItem) => item.title.trim() || untitled;
+   const needle = query.trim().toLowerCase();
+@@ -352,9 +467,83 @@ function SessionHistory({
+   const archived = listed.filter((item) => item.archived);
+   const showArchived = archivedOpen || Boolean(needle);
+ 
+-  const row = (item: ProjectSessionItem) => (
+-    <SessionRow key={item.id} item={item} label={labelOf(item)} active={item.id === currentSessionId}
+-      running={running.has(item.id)} onSelect={() => onSelectSession(item.id)} {...actions} />
++  const row = (item: ProjectSessionItem, extraAction?: React.ReactNode) => (
++    <div key={item.id} className="flex items-center gap-1">
++      <div className="min-w-0 flex-1">
++        <SessionRow item={item} label={labelOf(item)} active={item.id === currentSessionId}
++          running={running.has(item.id)} onSelect={() => onSelectSession(item.id)} {...actions} />
++      </div>
++      {extraAction}
++    </div>
++  );
++
++  const sessionMap = React.useMemo(() => new Map(sessions.map(s => [s.id, s])), [sessions]);
++  const toItem = (s: { sessionId?: string; id?: string; title?: string; pinned?: boolean; archived?: boolean }): ProjectSessionItem => {
++    const sid = s.sessionId || s.id || '';
++    return sessionMap.get(sid) ?? {
++      id: sid,
++      title: s.title || sid,
++      pinned: Boolean(s.pinned),
++      archived: Boolean(s.archived),
++      turns: 1,
++      createdAt: '',
++      updatedAt: '',
++    };
++  };
++
++  const renderWorkCard = (batch: WorkTreeBatchItem, work: WorkTreeWorkItem) => (
++    <div key={work.workId} data-no996-tree-work={work.workId} className="ml-2 mt-1 rounded border border-[var(--border)]/60 px-2 py-1">
++      <div className="flex items-center justify-between gap-1.5">
++        <span className="min-w-0 truncate text-[12px] font-medium text-[var(--text)]">{work.title}</span>
++        <div className="flex shrink-0 items-center gap-1">
++          {onPreviewWork ? (
++            <button type="button" data-no996-tree-preview={work.workId}
++              onClick={() => onPreviewWork({ batchId: batch.batchId, workId: work.workId, title: work.title, revision: work.viewTarget?.revision ?? null })}
++              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
++              <Eye size={11} aria-hidden />预览
++            </button>
++          ) : null}
++          {!work.readOnly && work.workProjectId && onEnterWork ? (
++            <button type="button" data-no996-tree-enter={work.workId}
++              onClick={() => void Promise.resolve(onEnterWork({ batchId: batch.batchId, workId: work.workId, title: work.title, conversation: work.conversation, workProjectId: work.workProjectId })).catch(err => setTreeError(err instanceof Error ? err.message : '进入作品失败'))}
++              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] text-[var(--accent)] hover:bg-[var(--bg-hover)]">
++              <Play size={10} aria-hidden />进入
++            </button>
++          ) : (
++            <span className="text-[10px] text-[var(--text-faint)]" title={work.reason || undefined}>只读</span>
++          )}
++        </div>
++      </div>
++      {work.conversations.length > 0 ? (
++        <div className="mt-1 space-y-0.5 border-l border-[var(--border)] pl-2">
++          {work.conversations.map((conv) => {
++            const targetId = conv.conversationAlias || conv.sessionId || '';
++            const active = targetId === currentSessionId || conv.sessionId === currentSessionId;
++            const disabled = work.readOnly || !work.workProjectId || !onEnterWork;
++            return (
++              <button key={`${conv.kind}:${targetId}`} type="button"
++                disabled={disabled}
++                title={disabled ? (work.reason || '只读作品不可进入') : undefined}
++                onClick={() => {
++                  if (disabled) return;
++                  void Promise.resolve(onEnterWork({
++                    batchId: batch.batchId,
++                    workId: work.workId,
++                    title: work.title,
++                    conversation: targetId,
++                    workProjectId: work.workProjectId,
++                    sessionId: conv.sessionId,
++                  })).catch(err => setTreeError(err instanceof Error ? err.message : '进入子作品对话失败'));
++                }}
++                className={`flex w-full items-center justify-between rounded px-1.5 py-0.5 text-left text-[11px] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 ${active ? 'bg-[var(--bg-hover)] font-medium text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
++                <span className="min-w-0 truncate">{conv.title}</span>
++                <span className="shrink-0 text-[10px] text-[var(--text-faint)]">{conv.kind === 'child' ? '执行者' : '讨论'}</span>
++              </button>
++            );
++          })}
++        </div>
++      ) : null}
++    </div>
+   );
+ 
+   return (
+@@ -371,9 +560,83 @@ function SessionHistory({
+           />
+         </label>
+       </div>
++      {treeError ? <div role="alert" className="px-2.5 py-1 text-[11px] text-[var(--danger,#ef4444)]">{treeError}</div> : null}
+       <div className={menu.history}>
+-        {live.map(row)}
+-        {!listed.length ? <div className={menu.empty}><MessageCircle size={20} strokeWidth={1.5} /><span>{t(needle ? 'project.sessionHistoryEmpty' : 'project.sessionHistoryNoChats')}</span></div> : null}
++        {workTree ? (
++          <div data-no996-work-tree="" className="space-y-2 pb-1">
++            <div>
++              <div className="px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-faint)]">总导演</div>
++              {workTree.director ? (
++                row(toItem(workTree.director), (
++                  <button type="button" data-no996-clear-director="" title="解除总导演"
++                    onClick={() => void handleSetDirector(null)}
++                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
++                    解除
++                  </button>
++                ))
++              ) : (
++                <div className="px-2 py-1 text-[11px] text-[var(--text-faint)]">未指定总导演（在主片对话点击“设为总导演”）</div>
++              )}
++            </div>
++
++            {workTree.mainFilm.length > 0 ? (
++              <div>
++                <div className="px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-faint)]">主片</div>
++                {workTree.mainFilm.map((s) => {
++                  const sid = s.sessionId || s.id || '';
++                  return row(toItem(s), (
++                    <button type="button" data-no996-set-director={sid} title="设为总导演"
++                      onClick={() => void handleSetDirector(sid)}
++                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
++                      <Crown size={11} aria-hidden />
++                    </button>
++                  ));
++                })}
++              </div>
++            ) : null}
++
++            {workTree.batches.map((batch) => {
++              const collapsed = Boolean(collapsedBatches[batch.batchId]);
++              return (
++                <div key={batch.batchId} data-no996-tree-batch={batch.batchId}>
++                  <button type="button" aria-expanded={!collapsed}
++                    onClick={() => setCollapsedBatches(prev => ({ ...prev, [batch.batchId]: !collapsed }))}
++                    className="flex w-full items-center gap-1 px-2 py-0.5 text-left text-[10.5px] font-medium text-[var(--text-faint)] hover:text-[var(--text)]">
++                    {collapsed ? <ChevronRight size={12} aria-hidden /> : <ChevronDown size={12} aria-hidden />}
++                    <span className="truncate">批次 {batch.batchId}</span>
++                    <span className="ml-auto text-[10px]">{batch.works.length}</span>
++                  </button>
++                  {!collapsed ? batch.works.map(w => renderWorkCard(batch, w)) : null}
++                </div>
++              );
++            })}
++
++            {workTree.unattributed.length > 0 ? (
++              <div>
++                <button type="button" aria-expanded={unattributedOpen}
++                  onClick={() => setUnattributedOpen(o => !o)}
++                  className="flex w-full items-center gap-1 px-2 py-0.5 text-left text-[10.5px] font-medium text-[var(--text-faint)] hover:text-[var(--text)]">
++                  {unattributedOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
++                  <span>历史未归组</span>
++                  <span className="ml-auto text-[10px]">{workTree.unattributed.length}</span>
++                </button>
++                {unattributedOpen ? workTree.unattributed.map(b => b.works.map(w => renderWorkCard(b, w))) : null}
++              </div>
++            ) : null}
++
++            {workTree.nextCursor !== null ? (
++              <button type="button" disabled={treeLoading} onClick={() => void loadTree(workTree.nextCursor ?? 0, true)}
++                className="w-full rounded px-2 py-1 text-center text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
++                {treeLoading ? '加载中…' : '加载更多'}
++              </button>
++            ) : null}
++          </div>
++        ) : (
++          <>
++            {live.map(item => row(item))}
++            {!listed.length ? <div className={menu.empty}><MessageCircle size={20} strokeWidth={1.5} /><span>{t(needle ? 'project.sessionHistoryEmpty' : 'project.sessionHistoryNoChats')}</span></div> : null}
++          </>
++        )}
+         {archived.length ? (
+           <>
+             <button type="button" aria-expanded={showArchived} onClick={() => setArchivedOpen((open) => !open)}
+@@ -381,7 +644,7 @@ function SessionHistory({
+               <ChevronRight size={13} className={`shrink-0 transition ${showArchived ? 'rotate-90' : ''}`} />
+               <span className={menu.rowName}>{t('projectMenu.archived')}</span><span className="of-menu-hint">{archived.length}</span>
+             </button>
+-            {showArchived ? archived.map(row) : null}
++            {showArchived ? archived.map(item => row(item)) : null}
+           </>
+         ) : null}
+       </div>

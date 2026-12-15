@@ -1,0 +1,48 @@
+diff --git a/apps/desktop/shell/vite.config.ts b/apps/desktop/shell/vite.config.ts
+index 33e69d9..baec153 100644
+--- a/apps/desktop/shell/vite.config.ts
++++ b/apps/desktop/shell/vite.config.ts
+@@ -2,8 +2,7 @@ import { defineConfig, normalizePath, type Plugin } from 'vite';
+ import react from '@vitejs/plugin-react';
+ import tailwind from '@tailwindcss/vite';
+ import type { Plugin as PostcssPlugin } from 'postcss';
+-import { createRequire } from 'node:module';
+-import { dirname, join } from 'node:path';
++import { join } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ /* the workbenches of OpenFilm's own plugins, built with the editor as Studio's own page builds them */
+ import { workbenchImportMap, workbenchInputs } from '../../../packages/openfilm/studio/ui/workbenches.ts';
+@@ -12,7 +11,7 @@ import { workbenchImportMap, workbenchInputs } from '../../../packages/openfilm/
+  * The app's window: one page, Studio's editor and the chat beside it, built into shell/dist and served by the app's
+  * Studio as its editor (studio-process.mjs `editorDir`). Studio's sources are the open-source ones as they are.
+  */
+-const STUDIO = join(dirname(createRequire(import.meta.url).resolve('openfilm/package.json')), 'studio/ui/src/');
++const STUDIO = normalizePath(fileURLToPath(new URL('../../../packages/openfilm/studio/ui/src/', import.meta.url)));
+ /* with forward slashes, as Vite names files on Windows too */
+ const CHAT = normalizePath(fileURLToPath(new URL('../chat/src/', import.meta.url)));
+ 
+@@ -21,6 +20,15 @@ function twoTrees(): Plugin {
+   return {
+     name: 'openfilm-two-trees',
+     enforce: 'pre',
++    generateBundle() {
++      const files = [...this.getModuleIds()].map(id => normalizePath(id));
++      for (const file of files) {
++        if (file.includes('/studio/ui/src/') && !file.includes(STUDIO)) this.error(`Unexpected Studio source: ${file}`);
++      }
++      for (const required of ['components/ProjectsLibrary.tsx', 'lib/hover-open.ts']) {
++        if (!files.includes(STUDIO + required)) this.error(`Missing local Studio input: ${required}`);
++      }
++    },
+     resolveId(source, importer, options) {
+       if (!source.startsWith('@/') || !importer) return null;
+       const base = normalizePath(importer).startsWith(CHAT) ? CHAT : STUDIO;
+@@ -62,7 +70,7 @@ export default defineConfig({
+   plugins: [twoTrees(), react(), tailwind(), workbenchImportMap()],
+   css: { postcss: { plugins: [scopeChat] } },
+   /* one React for both trees (each would find its own package's otherwise) */
+-  resolve: { dedupe: ['react', 'react-dom', 'lucide-react'] },
++  resolve: { alias: { 'openfilm/studio-ui': STUDIO.slice(0, -1) }, dedupe: ['react', 'react-dom', 'lucide-react'] },
+   build: {
+     outDir: 'dist', emptyOutDir: true, target: 'es2022', sourcemap: false,
+     /* a workbench's entry keeps what it exports (its element): it is imported by name, from outside the build */

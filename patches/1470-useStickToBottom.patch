@@ -1,0 +1,182 @@
+diff --git a/apps/desktop/chat/src/components/useStickToBottom.ts b/apps/desktop/chat/src/components/useStickToBottom.ts
+index 3168065..3ddf8b9 100644
+--- a/apps/desktop/chat/src/components/useStickToBottom.ts
++++ b/apps/desktop/chat/src/components/useStickToBottom.ts
+@@ -31,7 +31,7 @@ export type StickToBottom = {
+    * subscription would try once on the first frame, miss, and never follow.
+    */
+   viewportRef: (node: HTMLDivElement | null) => void;
+-  /** The viewport box itself, for other hooks (the tail spacer) to measure. */
++  /** The viewport box itself, for keeping a clicked summary in place. */
+   viewport: HTMLDivElement | null;
+   /** Goes on the box that wraps all messages (a callback ref, so a swapped content box is picked up). */
+   contentRef: (node: HTMLDivElement | null) => void;
+@@ -41,17 +41,9 @@ export type StickToBottom = {
+    * Pins to the bottom again and resumes following. Called on send and on "Back to latest".
+    *
+    * `smooth` glides instead of jumping, since a jump looks like a page reload. The glide
+-   * re-measures the bottom every frame, because the new bubble and the spacer grow meanwhile.
++   * re-measures the bottom every frame as the new reply grows.
+    */
+   scrollToBottom: (opts?: { smooth?: boolean }) => void;
+-  /**
+-   * If following, pins again at the current height now. Does not change following.
+-   *
+-   * For content that grows or shrinks at the bottom while the viewport stays the same,
+-   * such as the padding under the asset drawer. Waiting for the observer would be one
+-   * frame late, which shows as a flash when the drawer closes.
+-   */
+-  pinIfFollowing: () => void;
+   /**
+    * Skips pinning on the next height change and stops following, unless the view is
+    * still at the bottom once the change settles.
+@@ -64,87 +56,7 @@ export type StickToBottom = {
+ 
+ export const StickToBottomContext = React.createContext<StickToBottom | null>(null);
+ 
+-/**
+- * Give the live reply room to grow without moving the prompt. Once it fills the
+- * viewport, keep the tallest layout so shorter status and tool rows don't pull it back.
+- *
+- * Keep this space through settlement. The next turn releases it, and a width change
+- * remeasures it because text wraps differently. Opening a composer notice only changes height.
+- */
+-export function useTailSpacer(
+-  viewport: HTMLDivElement | null,
+-  pinIfFollowing: () => void,
+-  active = false,
+-): { lastTurnRef: (node: HTMLDivElement | null) => void } {
+-  const lastTurn = React.useRef<HTMLDivElement | null>(null);
+-  const observer = React.useRef<ResizeObserver | null>(null);
+-  const activeRef = React.useRef(active);
+-  activeRef.current = active;
+-  const watched = React.useRef(false);
+-  const tallest = React.useRef(0);
+-  const viewportWidth = React.useRef(0);
+-
+-  const measure = React.useCallback(() => {
+-    const node = lastTurn.current;
+-    if (!viewport || !node) return;
+-    if (activeRef.current) watched.current = true;
+-    if (!watched.current || !viewport.clientWidth || !viewport.clientHeight) return;
+-
+-    if (viewportWidth.current !== viewport.clientWidth) {
+-      viewportWidth.current = viewport.clientWidth;
+-      tallest.current = 0;
+-      node.style.minHeight = '';
+-    }
+-    if (activeRef.current) {
+-      const height = node.getBoundingClientRect().height;
+-      const previousMinimum = Number.parseFloat(node.style.minHeight) || 0;
+-      if (height > previousMinimum) tallest.current = Math.max(tallest.current, height);
+-    }
+-    const { paddingTop, paddingBottom } = getComputedStyle(viewport);
+-    /* The box's real height, rounded down, not `clientHeight`: that is a whole pixel, and on a zoomed page the box
+-       is not. Rounded up, the turn was a fraction taller than its room and a short conversation had a scrollbar. */
+-    const height = viewport.getBoundingClientRect().height;
+-    const available = Math.floor(height - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom));
+-    const next = `${Math.max(tallest.current, available)}px`;
+-    if (node.style.minHeight !== next) {
+-      node.style.minHeight = next;
+-      pinIfFollowing();
+-    }
+-  }, [viewport, pinIfFollowing]);
+-
+-  React.useLayoutEffect(() => { measure(); }, [active, measure]);
+-
+-  React.useLayoutEffect(() => {
+-    if (!viewport) return undefined;
+-    const ro = new ResizeObserver(() => measure());
+-    observer.current = ro;
+-    ro.observe(viewport);
+-    if (lastTurn.current) ro.observe(lastTurn.current);
+-    measure();
+-    return () => {
+-      observer.current = null;
+-      ro.disconnect();
+-    };
+-  }, [measure, viewport]);
+-
+-  /* A callback ref: each new turn becomes the last one, so the previous turn's min-height
+-     is cleared and the observer moves to the new box. */
+-  const lastTurnRef = React.useCallback((node: HTMLDivElement | null) => {
+-    const previous = lastTurn.current;
+-    if (previous && previous !== node) {
+-      observer.current?.unobserve(previous);
+-      previous.style.minHeight = '';
+-      watched.current = false;
+-      tallest.current = 0;
+-    }
+-    lastTurn.current = node;
+-    if (node) observer.current?.observe(node);
+-    measure();
+-  }, [measure]);
+-
+-  return { lastTurnRef };
+-}
+-
++// Follow actual content height, including contractions when streaming tool rows collapse.
+ export function useStickToBottom(): StickToBottom {
+   /* The node is kept twice: the ref for synchronous reads in callbacks, the state so the
+      subscription below re-attaches when the viewport finally mounts. */
+@@ -196,24 +108,18 @@ export function useStickToBottom(): StickToBottom {
+     glide.current = requestAnimationFrame(step);
+   }, [pin, stopGlide]);
+ 
+-  const pinIfFollowing = React.useCallback(() => {
+-    if (following.current) pin();
+-  }, [pin]);
+-
+   const skipPin = React.useRef(false);
+   const skipGen = React.useRef(0);
+   const skipNextPin = React.useCallback(() => {
+     skipPin.current = true;
+     following.current = false;
+     const gen = ++skipGen.current;
+-    /* The content grows on the click frame and the spacer shrinks on the next, so both
+-       observations are skipped. On repeated clicks only the last one counts. */
++    /* Allow the disclosure and its scroll correction to settle before following again. */
+     requestAnimationFrame(() => {
+       requestAnimationFrame(() => {
+         if (skipGen.current !== gen) return;
+         skipPin.current = false;
+-        /* Still at the very bottom: nothing went below the view (the running turn's
+-           min-height took the change), so keep following and hide "Jump to latest". */
++        /* If still at the very bottom, keep following and hide "Jump to latest". */
+         const el = viewportNode.current;
+         if (el && el.scrollHeight - el.scrollTop - el.clientHeight <= 2) {
+           following.current = true;
+@@ -283,11 +189,16 @@ export function useStickToBottom(): StickToBottom {
+       if (skipPin.current) {
+         /* Only update `atBottom`; do not resume following or clear the flag. This height
+            change came from a click, not from content growing; sync() would resume
+-           following while still at the bottom, and the spacer frame would pin again. */
++           following while still at the bottom, and the next resize would pin again. */
+         const near = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
+         setAtBottom((was) => (was === near ? was : near));
+         return;
+       }
++      // A collapsed transcript can now fit entirely, without emitting a scroll event.
++      if (!following.current && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1) {
++        following.current = true;
++        setAtBottom(true);
++      }
+       if (following.current) pin();
+       /* Not following (a row was expanded): show "Jump to latest" once new content goes below the view */
+       else if (el.scrollHeight - el.scrollTop - el.clientHeight > NEAR_BOTTOM_PX) setAtBottom(false);
+@@ -314,7 +225,6 @@ export function useStickToBottom(): StickToBottom {
+       contentRef,
+       atBottom,
+       scrollToBottom,
+-      pinIfFollowing,
+       skipNextPin,
+     }),
+     [
+@@ -323,7 +233,6 @@ export function useStickToBottom(): StickToBottom {
+       contentRef,
+       atBottom,
+       scrollToBottom,
+-      pinIfFollowing,
+       skipNextPin,
+     ],
+   );

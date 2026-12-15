@@ -1,0 +1,19 @@
+{
+  "kit": "popupbook",
+  "wallTitle": "立体翻页书",
+  "wallBackdrop": "#202a27",
+  "sectionTitle": "立体翻页书 · 五页转场卡",
+  "sharedScripts": ["_kit/popupbook/book.js"],
+  "audioTracks": [
+    { "id": "paper-foley", "title": "纸艺拟音", "clips": [
+      { "src": "assets/audio/paper-pull.wav", "at": 0.75, "duration": 0.4, "volume": 0.78 },
+      { "src": "assets/audio/paper-pull.wav", "at": 6.75, "duration": 0.4, "volume": 0.78 },
+      { "src": "assets/audio/paper-pull.wav", "at": 12.75, "duration": 0.4, "volume": 0.78 },
+      { "src": "assets/audio/paper-pull.wav", "at": 18.75, "duration": 0.4, "volume": 0.78 },
+      { "src": "assets/audio/paper-pull.wav", "at": 24.75, "duration": 0.4, "volume": 0.78 }
+    ] },
+    { "id": "music-box", "title": "八音盒配乐", "clips": [
+      { "src": "assets/audio/music-box.mp3", "at": 0, "duration": 30, "volume": 0.45 }
+    ] }
+  ]
+}
