@@ -5,7 +5,7 @@ export const inject = ['systemPrompt', 'tools'];
 /**
  * Permanent core rules (kept compact & free of unavailable production tool names)
  * + conditional craft section omitted on verified simple Q&A first steps.
- */
+*/
 export function apply(ctx) {
   ctx.systemPrompt.section({
     name: 'openfilm-video-editing',

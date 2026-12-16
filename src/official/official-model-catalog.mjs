@@ -18,7 +18,10 @@ export function officialModelOptions(catalog) {
       const value = modelValue(group.id, model.id);
       if (choices.has(value)) continue;
       choices.set(value, Object.freeze({ provider: group.id, model: model.id }));
-      options.push({ value, name: `${group.name} / ${model.name}` });
+      // The composer's current-model label is the option name. Show the model's
+      // own last name only; the provider/group is an internal routing parent and
+      // must not leak into what the person reads in the chat box.
+      options.push({ value, name: model.name });
       if (options.length >= 1024) break;
     }
     if (options.length >= 1024) break;

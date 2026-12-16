@@ -17,7 +17,7 @@ const safeIsoDate = value => {
 export const addressOf = row => row.child ? { kind: 'subagent', parentSessionId: row.parentSessionId, childSessionId: row.sessionId, mode: row.mode } : { kind: 'session', sessionId: row.sessionId };
 
 // The registry proves ownership only. It is never evidence that a session still exists.
-export function createSessionGateway({ controller, bindings, archive, verify, create, changed }) {
+export function createSessionGateway({ controller, bindings, archive, verify, create, changed, discardSession, detachSession }) {
   let reading;
   function summaries() {
     if (!reading) reading = controller.list({}, signal()).then(value => {
@@ -116,7 +116,7 @@ export function createSessionGateway({ controller, bindings, archive, verify, cr
       if (creating.size > 256) creating.delete(creating.keys().next().value);
       return creating.get(token);
     }
-    const row = await resolve(projectId, id, action !== 'restore');
+    const row = await resolve(projectId, id, action !== 'restore' && action !== 'delete');
     if (!row.available || row.child) fail('UNAVAILABLE');
     const { sessionId } = row;
     if (action === 'archive') {
@@ -126,6 +126,36 @@ export function createSessionGateway({ controller, bindings, archive, verify, cr
     } else if (action === 'restore') await archive.unarchive(sessionId);
     else if (action === 'pin' && typeof value === 'boolean') await archive.pin(sessionId, value);
     else if (action === 'rename' && typeof value === 'string' && value.trim() && value.length <= 200) await controller.rename({ sessionId, title: value.trim() });
+    else if (action === 'fork') {
+      let created;
+      try {
+        created = await controller.fork({ sessionId });
+      } catch (error) {
+        const raw = String(error?.rpcError?.code || error?.code || 'FORK_FAILED');
+        throw Object.assign(new Error(error?.message || 'Fork failed'), { code: `OFFICIAL_CHAT_${raw.replace(/[^A-Za-z0-9]+/g, '_').toUpperCase()}` });
+      }
+      const childId = created?.sessionId;
+      if (typeof childId !== 'string' || !valid(childId)) fail('UNAVAILABLE');
+      // A fork is a new ordinary DSH Session. Record it as this project's own
+      // conversation so the sidebar projection and Studio history find it.
+      bindings.setSession(projectId, childId, { sessionId: childId, ...(row.cwd ? { cwd: row.cwd } : {}) });
+      changed(projectId, 'forked');
+      return { id: childId, ok: true };
+    } else if (action === 'delete') {
+      if (typeof discardSession !== 'function') fail('UNAVAILABLE');
+      const state = await controller.state({ sessionId }, signal());
+      if (state.running || state.queue?.length || state.pendingInput?.length) fail('BUSY');
+      const removed = await discardSession(sessionId, { projectId });
+      try { if (archive.state(sessionId) === 'archived') await archive.unarchive(sessionId); } catch { /* the id leaves the archive set best effort */ }
+      try { if (archive.isPinned?.(sessionId)) await archive.pin(sessionId, false); } catch { /* pin is cosmetic here */ }
+      bindings.removeSession(projectId, id);
+      // The native workspace keeps an in-memory member list; detach the deleted
+      // id so archive-all does not count or re-archive a conversation that is
+      // already in the recycle bin.
+      try { await detachSession?.(projectId, sessionId); } catch { /* next snapshot reconciles the remaining members */ }
+      changed(projectId, 'deleted');
+      return { id, ok: true, ...(removed ?? {}) };
+    }
     else fail('INPUT');
     changed(projectId, action);
     return { id, ok: true };

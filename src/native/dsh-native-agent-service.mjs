@@ -89,6 +89,7 @@ export function createDshNativeAgentService({
   approvals,
   creationReferences,
   templateReference,
+  projectContext,
   beforeSend,
   defaultSelection = () => undefined,
   agentPreset = DEFAULT_PRESET,
@@ -239,7 +240,7 @@ export function createDshNativeAgentService({
         const bound = sessionById(id);
         if (!bound) return '';
         const mode = promptPrefixForWorkMode(readWorkMode(bound.projectState.projectId, bound.session));
-        return [mode, bound.session.inflight?.templateContext, bound.session.inflight?.skillContext].filter(Boolean).join('\n\n');
+        return [mode, bound.session.inflight?.templateContext, bound.session.inflight?.skillContext, bound.session.inflight?.assetContext].filter(Boolean).join('\n\n');
       },
     });
     workModeContexts.set(agent, dispose);
@@ -1401,6 +1402,14 @@ export function createDshNativeAgentService({
       let templateContext = '';
       try { templateContext = await templateReference?.(projectState.projectPath, projectId) ?? ''; }
       catch { void log?.('template-reference-unavailable', { projectId }); }
+      // A small, bounded index of this project's materials. It rides the same
+      // per-turn dynamic context as the template and skill references: not the
+      // user's message, not another project, and never persisted in history.
+      let assetContext = '';
+      if (typeof projectContext === 'function') {
+        try { assetContext = String(await projectContext({ projectId, projectPath: projectState.projectPath }) ?? '').slice(0, 4000); }
+        catch { void log?.('project-context-unavailable', { projectId }); }
+      }
       // Creation/resume notifications are opportunistic (not all scopes expose them
       // to the Host listener). Ensure registration for ordinary prompts as well.
       let live = ctx.agents?.get?.(session.sessionId);
@@ -1457,7 +1466,7 @@ export function createDshNativeAgentService({
       prepareAutoWorkMode(projectId, session, promptText);
       session.key = pageKey;
       const requestId = rpcIdOf(turnId);
-      const pending = { turnId, requestId, cancelled: false, skillContext, templateContext, key: pageKey, meta: turnMeta(meta, session, projectId, turnId), startedAt: Date.now() };
+      const pending = { turnId, requestId, cancelled: false, skillContext, templateContext, assetContext, key: pageKey, meta: turnMeta(meta, session, projectId, turnId), startedAt: Date.now() };
       session.inflight = pending;
       session.receipts ??= new Map();
       session.receipts.set(turnId, null);

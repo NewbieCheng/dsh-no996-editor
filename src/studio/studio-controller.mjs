@@ -4,6 +4,7 @@ import { filmSkillCatalog, skillListing } from '../native/film-skill-selection.m
 import { createElevationProbe } from '../host/elevation.mjs';
 import { OPENFILM_VERSION, createStudioRuntime } from './studio-runtime.mjs';
 import { LIVE_CHANNELS, createRuntimePreview, createRuntimePreviewTool } from './runtime-preview.mjs';
+import { createEditingWorkerRuntime } from '../editing-runtime/worker-runtime.mjs';
 import { createCharacterTheaterProject, createTimelineDemoProject } from '../film/runtime-timeline.mjs';
 import { createSpokenCreation, spokenCreationResult } from './spoken-creation.mjs';
 import { BRAND_RPC_CHANNELS, createBrandRpc } from './brand-rpc.mjs';
@@ -116,6 +117,9 @@ import { createNo996StudioBridge } from '../media/no996-studio-bridge.mjs';
 import { createNo996VoiceSettings } from '../voice/no996-voice-settings.mjs';
 import { installNo996Provider, preferNo996Defaults } from '../voice/install-no996-provider.mjs';
 import { createArchiveWatcher } from '../project/workspace-archive.mjs';
+import { createEditingAssetIndex } from '../editing-runtime/editing-assets.mjs';
+import { createEditingWorkspaceCatalog } from '../editing-runtime/editing-workspaces.mjs';
+import { createSessionTrash } from '../editing-runtime/session-trash.mjs';
 import { createPluginLog } from '../host/plugin-log.mjs';
 import { createBridgeTrace } from '../host/bridge-trace.mjs';
 import { createChatTrace } from '../host/chat-trace.mjs';
@@ -178,6 +182,8 @@ export function createStudioController(ctx, createProxy, {
   searchProvider = undefined,
   draftTool = undefined,
   registerWalletDirtyListener = undefined,
+  editingWorkerBridge = null,
+  editingWorkerUpstream = null,
 } = {}) {
   const log = createPluginLog();
   // Created before anything that reads it: reading a `const` declared further down
@@ -196,6 +202,12 @@ export function createStudioController(ctx, createProxy, {
   const openedAt = Date.now();
   if (!ctx?.connection || !ctx?.webServer || typeof createProxy !== 'function') throw new TypeError('Connection, webServer and proxy are required');
   if (typeof officialShell !== 'boolean') throw new TypeError('officialShell must be a boolean');
+  if (editingWorkerBridge !== null && (typeof editingWorkerBridge?.rpc !== 'function' || typeof editingWorkerBridge?.events !== 'function')) {
+    throw new TypeError('editingWorkerBridge must provide rpc and events');
+  }
+  if (editingWorkerUpstream !== null && (typeof editingWorkerUpstream?.start !== 'function' || typeof editingWorkerUpstream?.close !== 'function' || typeof editingWorkerUpstream?.setPublicOrigins !== 'function')) {
+    throw new TypeError('editingWorkerUpstream must provide start, close and setPublicOrigins');
+  }
   const webOrigin = ctx.webServer.getOrigin();
   const origin = new URL(webOrigin);
   if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || !origin.port || ctx.connection.allowsRemoteAuthorities) {
@@ -507,6 +519,12 @@ export function createStudioController(ctx, createProxy, {
     logger: log,
   });
   const projectParentDir = async (proxy) => {
+    // A recent external project is not the user's chosen library. Resolve the
+    // current setting for every creation, including changes after migration.
+    if (process.env.NO996_EDITING_WORKER === '1') {
+      const { libraryRoot } = await import('openfilm/kernel/locations');
+      return libraryRoot();
+    }
     const projects = await proxy.listProjects();
     if (projects.length) return dirname(projects[0].path);
     // Studio's own library location. It used to be `~/OpenFilm`, which on a
@@ -536,8 +554,46 @@ export function createStudioController(ctx, createProxy, {
   // handlers can tell the two paths apart without reading a const before its
   // initialization (the bone this repo has broken twice).
   let nativeAgentService = null;
+  // Worker-owned editing navigation: every film project is a native DSH
+  // Workspace in this profile. Desktop A never constructs these services.
+  let editingWorkspaces = null;
+  let editingAssets = null;
   const officialRpc = async (channel, payload, { proxy, traceId } = {}) => {
     if (disposed) throw new Error('Studio disposed');
+    // Opt-in editing worker pool: the original Studio page keeps speaking this
+    // same fixed-channel protocol. When a worker bridge is supplied every
+    // channel goes to that independent runtime; there is no local fallback.
+    if (editingWorkerBridge) return editingWorkerBridge.rpc(channel, payload, { proxy, traceId });
+    if (channel === 'editing:workspaces') {
+      if (!editingWorkspaces) throw Object.assign(new Error('Editing workspaces are unavailable'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' });
+      return editingWorkspaces.snapshot();
+    }
+    if (channel === 'editing:project-prefs') {
+      if (!editingWorkspaces) throw Object.assign(new Error('Editing workspaces are unavailable'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' });
+      return editingWorkspaces.updateProjectPrefs(payload?.projectId, payload ?? {});
+    }
+    if (channel === 'editing:session-prefs') {
+      if (!editingWorkspaces) throw Object.assign(new Error('Editing workspaces are unavailable'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' });
+      return editingWorkspaces.updateSessionPrefs(payload?.projectId, payload?.sessionId, payload?.patch ?? {});
+    }
+    if (channel === 'editing:archive-all') {
+      if (!editingWorkspaces) throw Object.assign(new Error('Editing workspaces are unavailable'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' });
+      try { return await editingWorkspaces.archiveAll(payload?.projectId); }
+      catch (error) {
+        const raw = String(error?.rpcError?.code || error?.code || '');
+        if (/sessions-active|session-active|BUSY/.test(raw)) throw Object.assign(new Error('A conversation is busy'), { code: 'PROJECT_BUSY' });
+        if (raw === 'BAD_PROJECT' || raw === 'UNKNOWN_PROJECT') throw Object.assign(new Error('Unknown project'), { code: raw });
+        throw Object.assign(new Error(error?.message || 'Archive all failed'), { code: raw || 'ARCHIVE_FAILED' });
+      }
+    }
+    if (channel === 'editing:delete-project') {
+      if (!editingWorkspaces) throw Object.assign(new Error('Editing workspaces are unavailable'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' });
+      const projectId = typeof payload?.projectId === 'string' ? payload.projectId : '';
+      if (!/^[A-Za-z0-9_-]{6,40}$/.test(projectId)) throw Object.assign(new Error('Invalid project'), { code: 'BAD_PROJECT' });
+      const result = await deleteEditingProject(projectId, { permanent: payload?.permanent === true });
+      await editingWorkspaces.removeProjectRegistration(projectId).catch(() => {});
+      return result;
+    }
     if (channel === 'skills:list') {
       if (!agentService) throw new Error('Agent bridge unavailable');
       const project = await verifyOfficialProject(payload?.projectId);
@@ -1240,15 +1296,36 @@ export function createStudioController(ctx, createProxy, {
       },
       collaboration: {
         getState: async (projectId, conversation) => {
-          const { liveAgent, rootSessionId, isChild } = await resolveSessionLiveAgent(projectId, conversation);
-          return teamPort.getState({
-            projectId,
-            conversation,
-            liveAgent,
-            rootSessionId,
-            isChild,
-            draftKey: conversation ? `${projectId}:${conversation}` : '',
-          });
+          try {
+            const { liveAgent, rootSessionId, isChild } = await resolveSessionLiveAgent(projectId, conversation);
+            return await teamPort.getState({
+              projectId,
+              conversation,
+              liveAgent,
+              rootSessionId,
+              isChild,
+              draftKey: conversation ? `${projectId}:${conversation}` : '',
+            });
+          } catch (error) {
+            // The Studio shell may still be polling the conversation the person
+            // just archived or deleted from the sidebar. Archived/deleted chats
+            // are unavailable by design; answer with a quiet disabled state
+            // instead of a 503 that floods both diagnostic logs and retries.
+            if (error?.code !== 'OFFICIAL_CHAT_UNAVAILABLE') throw error;
+            return {
+              available: false,
+              enabled: false,
+              isDraft: false,
+              isLead: false,
+              followLead: false,
+              canToggle: false,
+              rootSessionId: null,
+              reason: '会话已归档或不可用',
+              members: [],
+              tasks: [],
+              capacity: { known: false, running: 0, limit: 0, available: 0 },
+            };
+          }
         },
         setEnabled: async (projectId, conversation, enabled, operationId) => {
           const { liveAgent, isChild } = await resolveSessionLiveAgent(projectId, conversation, { write: true });
@@ -1261,8 +1338,13 @@ export function createStudioController(ctx, createProxy, {
           });
         },
         getBoard: async (projectId, conversation) => {
-          const { liveAgent, rootSessionId } = await resolveSessionLiveAgent(projectId, conversation);
-          return teamPort.getBoard({ liveAgent, rootSessionId });
+          try {
+            const { liveAgent, rootSessionId } = await resolveSessionLiveAgent(projectId, conversation);
+            return await teamPort.getBoard({ liveAgent, rootSessionId });
+          } catch (error) {
+            if (error?.code !== 'OFFICIAL_CHAT_UNAVAILABLE') throw error;
+            return { available: false, enabled: false, tasks: [], members: [], capacity: { known: false, running: 0, limit: 0, available: 0 } };
+          }
         },
         updateTask: async (projectId, conversation, request) => {
           const { liveAgent, isChild } = await resolveSessionLiveAgent(projectId, conversation, { write: true });
@@ -1336,12 +1418,35 @@ export function createStudioController(ctx, createProxy, {
     try { eventHub.publish(projectId, { key: 'dsh-native', kind: 'conversation_archived', reason }, { replay: false }); }
     catch { /* The session is already committed. */ }
   };
+  let detachDeletedSession = async () => {};
   const gateway = createSessionGateway({ controller: ctx.sessionController, bindings: nativeSessions, archive,
-    verify: verifyChatTarget, create: (id, draft) => nativeAgentService.createSession(id, draft), changed: notifyChat });
+    verify: verifyChatTarget, create: (id, draft) => nativeAgentService.createSession(id, draft), changed: notifyChat,
+    discardSession: createSessionTrash({ dshHome: process.env.DSH_HOME || join(homedir(), '.dsh') }),
+    detachSession: (projectId, sessionId) => detachDeletedSession(projectId, sessionId) });
   const sessionPermissions = createSessionPermissions({ ctx, gateway, verify: verifyChatTarget });
   // Pin and display name of a project in the editing area; cosmetic and local to
   // this list (never the project's real name or the DSH Session title).
   const editingPrefs = createEditingPrefs({ file: join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'no996-openfilm', 'editing-prefs.json') });
+  if (process.env.NO996_EDITING_WORKER === '1' && !editingWorkerBridge) {
+    editingAssets = createEditingAssetIndex({ storageDir: join(dshFilmDir, 'editing-assets') });
+    editingWorkspaces = createEditingWorkspaceCatalog({
+      getRegistry: () => ctx.get?.('workspaceRegistry') ?? ctx.workspaceRegistry,
+      gateway,
+      archive,
+      prefs: editingPrefs,
+      listStudioProjects: async () => {
+        const proxy = await lastProxy;
+        if (!proxy || typeof proxy.listProjects !== 'function') throw Object.assign(new Error('Studio project registry is not ready'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' });
+        return proxy.listProjects();
+      },
+      listNativeSessions: async () => {
+        const listed = await ctx.sessionController.list({}, AbortSignal.timeout(5000));
+        return Array.isArray(listed?.items) ? listed.items : [];
+      },
+      log: (event, fields) => void log.warn?.(event, fields),
+    });
+    detachDeletedSession = (projectId, sessionId) => editingWorkspaces.detachSession(projectId, sessionId);
+  }
   // The only irreversible folder action: guarded move to `<projects root>/../.no996-trash`
   // (or an explicit permanent delete). Kept injectable for tests.
   const projectTrash = createProjectTrash();
@@ -1501,6 +1606,9 @@ export function createStudioController(ctx, createProxy, {
     prepareProject: prepareProjectInstructions,
     approvals,
     creationReferences: creationLibrary.forProject,
+    projectContext: editingAssets
+      ? ({ projectId, projectPath }) => editingAssets.contextFor(projectId, projectPath)
+      : undefined,
     templateReference: async (path, projectId) => (await runtimePreview.read(projectId).catch(() => null))
       ? '当前项目是内置实时舞台。编辑标题、速度或字幕时，先用 no996_runtime_edit 的 read 获取修订，再用相应操作提交。不要编辑空白 film.html，不要调用普通剪辑导出。只有工具确认保存才说已保存；不要声称浏览器已呈现。'
       : projectTemplateContext(path, async () => (await listTemplates(templatesRoot)).map(item => item.id)),
@@ -1690,8 +1798,8 @@ export function createStudioController(ctx, createProxy, {
         confirm: ({ turn: { projectId, key, agentId }, ask, callId, signal }) => approvals.request({
           projectId, key, agentId, toolName: 'no996_export', callId, signal,
           displayTitle: exportConfirmationTitle(ask),
-        }),
-      });
+      }),
+    });
     })(),
     createCliTool({ isProjectAgent, projectOf: projectOfAgent }),
   ];
@@ -1907,27 +2015,49 @@ export function createStudioController(ctx, createProxy, {
     }
     return resolveOfficialShell();
   };
-  const runtime = createStudioRuntime({ askAgent, ...(officialShell ? { resolveEditorDir: resolveShellForRuntime } : {}), attach: async studio => {
-    upstream = studio;
+  // Experimental editing runtime: replace only the embedded Studio process and
+  // its state. Tool registrations, routes, project verification and the browser
+  // proxy stay in place and speak through the worker tunnel. A's own Studio is
+  // never spawned here; an absent worker surfaces as retryable unavailable.
+  const activateUpstream = activeUpstream => {
+    upstream = activeUpstream;
     if (browserPortal && !disposed) {
-      void browserPortal.setUpstream(studio).catch(() => {});
+      void browserPortal.setUpstream(activeUpstream).catch(() => {});
     }
-    return async () => {
-      upstream = undefined;
-      partProjects.clear();
-      if (browserPortal) {
-        await browserPortal.setUpstream(null).catch(() => {});
-      }
-      const pending = [...proxies.values()];
-      proxies.clear();
-      lastProxy = undefined;
-      const settled = await Promise.allSettled(pending);
-      await Promise.all(settled.filter(item => item.status === 'fulfilled').map(item => item.value.close()));
-    };
-  } });
+  };
+  const deactivateUpstream = async () => {
+    upstream = undefined;
+    partProjects.clear();
+    if (browserPortal) {
+      await browserPortal.setUpstream(null).catch(() => {});
+    }
+    const pending = [...proxies.values()];
+    proxies.clear();
+    lastProxy = undefined;
+    const settled = await Promise.allSettled(pending);
+    await Promise.all(settled.filter(item => item.status === 'fulfilled').map(item => item.value.close()));
+  };
+  const runtime = editingWorkerUpstream
+    ? createEditingWorkerRuntime({
+      upstream: editingWorkerUpstream,
+      isDisposed: () => disposed,
+      onReady: async () => activateUpstream(editingWorkerUpstream),
+      onClose: deactivateUpstream,
+    })
+    : createStudioRuntime({ askAgent, ...(officialShell ? { resolveEditorDir: resolveShellForRuntime } : {}), attach: async studio => {
+      activateUpstream(studio);
+      return deactivateUpstream;
+    } });
   ensureStudioForPortal = () => runtime.ensureStarted();
   const attachOfficialEvents = ({ projectId, res, req }) => {
     if (disposed) { res.destroy(); return; }
+    if (editingWorkerBridge) {
+      void Promise.resolve(editingWorkerBridge.events({ projectId, res, req })).catch(() => {
+        if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+        if (!res.writableEnded) res.end('Editing worker event stream unavailable');
+      });
+      return;
+    }
     // A reconnecting page names the last sequence it applied; the hub replays only
     // what came after it, so the turn resumes instead of restarting or losing its middle.
     let afterSeq;
@@ -1977,11 +2107,14 @@ export function createStudioController(ctx, createProxy, {
           return { version: 1, providers: [{ id: 'no996', name: '不加班', models: [{ id: 'workbench-tts', name: '不加班配音' }] }], voices: [] };
         }
       },
-      ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open, revealExport: projectFiles.revealExport } : {}),
+      ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingWorkerBridge ? undefined : editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open, revealExport: projectFiles.revealExport } : {}),
     })).then(async next => {
       if (!next || typeof next.bootstrap !== 'function' || typeof next.close !== 'function' || typeof next.editorOrigin !== 'string' || disposed) {
         await next?.close?.();
         throw new Error('Studio proxy is unavailable');
+      }
+      if (editingWorkerUpstream) {
+        editingWorkerUpstream.setPublicOrigins({ editorOrigin: next.editorOrigin, filmOrigin: next.filmOrigin, webOrigin: browserOrigin });
       }
       if (proxies.get(browserOrigin) === pending) lastProxy = pending;
       return next;
@@ -2157,6 +2290,8 @@ export function createStudioController(ctx, createProxy, {
     deleteEditingProject,
     resolveDeleteTarget,
     log,
+    isolatedEditing: Boolean(editingWorkerBridge),
+    workerRpc: editingWorkerBridge ? (channel, payload) => editingWorkerBridge.rpc(channel, payload) : null,
   });
   diagLogs = createDiagLogsController({
     ctx,
@@ -2221,7 +2356,7 @@ export function createStudioController(ctx, createProxy, {
             return { version: 1, providers: [{ id: 'no996', name: '不加班', models: [{ id: 'workbench-tts', name: '不加班配音' }] }], voices: [] };
           }
         },
-        ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open, revealExport: projectFiles.revealExport } : {}),
+        ...(officialShell ? { officialRpc, authorizeOfficialProject, projectTitles: editingWorkerBridge ? undefined : editingPrefs, attachOfficialEvents, readProjectFile: projectFiles.read, openProjectFile: projectFiles.open, revealExport: projectFiles.revealExport } : {}),
         /* P0′：壳页面就在代理源上，插件自己那一组 /api/no996-openfilm/* 也在这里应答，
            同源、无转发；没有 handler 的路径原样落到内核。 */
         pluginApi: () => (batchRoutes?.handler ? { [batchRoutes.path]: batchRoutes.handler } : {}),

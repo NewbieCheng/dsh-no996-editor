@@ -22,9 +22,9 @@ function editorLikeOrigins({ editor, viewers }) {
 // front door (dev portal on :47821). They must be treated like `editor` for
 // CORS on /s/ modules; otherwise the page Origin is the public door while
 // element URLs point at this surface and dynamic import fails with 403.
-export function createPluginSurfaceProxy(target, origins, onFailure) {
+export function createPluginSurfaceProxy(destination, origins, onFailure) {
   const server = createServer((req, res) => {
-    const { editor, surface, upstreamEditor, viewers } = origins();
+    const { editor, surface, upstreamEditor: defaultEditor, viewers } = origins();
     const origin = req.headers.origin;
     const editors = editorLikeOrigins({ editor, viewers });
     if (!surface || req.headers.host !== new URL(surface).host || (origin && !editors.has(origin) && origin !== surface)) return fail(res);
@@ -33,6 +33,11 @@ export function createPluginSurfaceProxy(target, origins, onFailure) {
     if (!match || path.includes('\\') || !['GET', 'HEAD', 'OPTIONS', 'PUT'].includes(req.method)) return fail(res);
     if (!['GET', 'HEAD'].includes(req.method) && (!origin || match[1] !== 'f')) return fail(res);
     const fromEditor = Boolean(origin) && editors.has(origin);
+    // A grant belongs to one worker generation. Never start a replacement
+    // worker for an old grant or send its request to the editor API port.
+    const route = typeof destination === 'function' ? destination() : { target: destination, upstreamEditor: defaultEditor };
+    if (!route?.target || !route.upstreamEditor) return fail(res, 503);
+    const { target, upstreamEditor } = route;
     const headers = { host: target.host, 'accept-encoding': 'identity' };
     for (const name of requestHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
     if (origin) headers.origin = fromEditor ? upstreamEditor : target.origin;
@@ -43,6 +48,7 @@ export function createPluginSurfaceProxy(target, origins, onFailure) {
       headers['access-control-request-method'] = requestedMethod;
       if (req.headers['access-control-request-headers']) headers['access-control-request-headers'] = req.headers['access-control-request-headers'];
     }
+    if (route.beginActivity) res.once('close', route.beginActivity());
     const remote = request({ hostname: '127.0.0.1', port: target.port, method: req.method, path, headers }, up => {
       const status = up.statusCode || 502;
       if ((status >= 300 && status < 400 && status !== 304) || (up.headers['content-encoding'] && up.headers['content-encoding'] !== 'identity')) {

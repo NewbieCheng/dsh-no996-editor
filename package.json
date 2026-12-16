@@ -1,6 +1,6 @@
 {
   "name": "@newbiecheng/dsh-no996-editor",
-  "version": "0.31.0",
+  "version": "0.32.2",
   "description": "不加班剪辑 · No996 Editor：在 DSH 里用对话做分镜、剪视频、加字幕和动效，随时预览并导出成片。",
   "type": "module",
   "license": "GPL-3.0-or-later",

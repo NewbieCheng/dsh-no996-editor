@@ -239,6 +239,7 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
   const editorUpstream = upstreamOrigin(upstream?.origin, '127.0.0.1');
   const filmUpstream = upstreamOrigin(upstream?.filmOrigin, 'localhost');
   const pluginUpstream = upstream?.pluginOrigin ? upstreamOrigin(upstream.pluginOrigin, 'localhost') : null;
+  const workerSurface = upstream?.pluginSurface;
   const key = upstream?.key;
   // The pinned release generates a 24-byte hexadecimal key when not advertised.
   if (typeof key !== 'string' || !/^[a-f0-9]{48}$/.test(key)) throw new TypeError('Invalid Studio key');
@@ -248,7 +249,8 @@ export async function startStudioProxy({ upstream, authenticateBrowser, webOrigi
   let pluginOrigin;
   const rewriteOrigins = value => {
     const text = value.replaceAll(filmUpstream.origin, filmOrigin);
-    return pluginUpstream ? text.replaceAll(pluginUpstream.origin, pluginOrigin) : text;
+    const surface = pluginUpstream ?? workerSurface?.()?.target;
+    return surface ? text.replaceAll(surface.origin, pluginOrigin) : text;
   };
   let officialRequests = 0;
   let motionUploadInFlight = false;
@@ -1062,6 +1064,10 @@ globalThis.openfilmHost={version:1,name:'DSH',ask:function(request){
           && !(RECIPE_RPC_CHANNELS.includes(value.channel) && !['template:recipe-preview', 'template:recipe-slots', 'template:recipe-save'].includes(value.channel))
           && value.channel !== 'environment:check' && value.channel !== 'environment:fallback-prompt'
           && value.channel !== 'client:log'
+          // Worker-owned editing navigation. These fixed channels need no
+          // existing project: the worker validates the project id inside its
+          // own native-Workspace catalog (and the list channel carries none).
+          && value.channel !== 'editing:workspaces' && value.channel !== 'editing:project-prefs' && value.channel !== 'editing:delete-project'
           && value.channel !== 'diag:list' && value.channel !== 'diag:export' && value.channel !== 'diag:clear' && value.channel !== 'diag:prefs'
           // Evidence about a drag this page is handling: no project, no data.
           && value.channel !== 'probe:drag'
@@ -1495,7 +1501,7 @@ async function serveBrand(req, res) {
     }
     if (!officialEvents(req, res) && !reconciledStorage(req, res) && !voiceProviders(req, res) && !officialUpload(req, res) && !clientDiag(req, res) && !shellVersion(req, res) && !projectFile(req, res) && !openFile(req, res) && !officialBridge(req, res) && !desktopBridge(req, res)) forward(req, res, false);
   });
-  const plugin = pluginUpstream && createPluginSurfaceProxy(pluginUpstream, () => ({
+  const plugin = (pluginUpstream || workerSurface) && createPluginSurfaceProxy(pluginUpstream || workerSurface, () => ({
     editor: editorOrigin, surface: closed ? null : pluginOrigin, upstreamEditor: editorUpstream.origin, viewers,
   }), (method, lane, status) => {
     say.warn('plugin-surface-http', { method, lane, status });
@@ -1680,7 +1686,7 @@ async function serveBrand(req, res) {
           mode: officialShell ? 'official' : 'dsh', webOrigin,
         };
       }
-      return { editorOrigin, mode: officialShell ? 'official' : 'dsh', webOrigin };
+      return { editorOrigin, ...(pluginOrigin ? { pluginOrigin } : {}), mode: officialShell ? 'official' : 'dsh', webOrigin };
     },
     /** Renewal for a frame that is already open; never opens a second session. */
     renewalData() {

@@ -3400,7 +3400,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
   var MODAL = "data-no996-modal";
   var STYLE = "data-no996-editing-style";
   var MODE_KEY = "no996.openfilm.sidebarMode";
-  var VIEW_KEY2 = "no996.openfilm.editingView";
+  var VIEW_KEY2 = "no996.openfilm.editingViewV2";
   var LABELS2 = /* @__PURE__ */ new Set(["\u5DE5\u4F5C\u533A", "\u4F1A\u8BDD"]);
   var PANEL_LABELS = /* @__PURE__ */ new Set(["\u89C6\u9891\u521B\u4F5C\u53F0", "\u89C6\u9891\u521B\u4F5C", "Video Workbench", "Video studio"]);
   var EDITING_LABEL = "\u526A\u8F91\u533A";
@@ -3415,6 +3415,9 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
     search: '<circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/>',
     more: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
     pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    folderOpen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
     pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
     archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
     restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v6h6"/>',
@@ -3531,6 +3534,37 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         throw error;
       }
       return response.json().catch(() => ({}));
+    };
+    const copyText = async (value, what) => {
+      const input = typeof value === "string" ? value : "";
+      if (!input) {
+        toast(`\u6CA1\u6709\u53EF\u590D\u5236\u7684${what}\u3002`);
+        return false;
+      }
+      let ok = false;
+      try {
+        if (doc.defaultView?.navigator?.clipboard?.writeText) {
+          await doc.defaultView.navigator.clipboard.writeText(input);
+          ok = true;
+        }
+      } catch {
+      }
+      if (!ok) {
+        try {
+          const area = doc.createElement("textarea");
+          area.value = input;
+          area.setAttribute("readonly", "");
+          area.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+          doc.body.append(area);
+          area.select?.();
+          ok = doc.execCommand?.("copy") === true;
+          area.remove();
+        } catch {
+          ok = false;
+        }
+      }
+      toast(ok ? `\u5DF2\u590D\u5236${what}\u3002` : `\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u590D\u5236\uFF1A${input}`);
+      return ok;
     };
     const pageLog = (event, detail) => {
       try {
@@ -3665,6 +3699,13 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       areaBus.command(action, projectId);
       if (openStudio) openStudio();
       else findPanelEntry(doc)?.click();
+      if (action === "new-project" || action === "new-chat") {
+        for (const ms of [1200, 3e3, 6e3]) {
+          doc.defaultView?.setTimeout?.(() => {
+            if (mounted && !disposed) refresh();
+          }, ms)?.unref?.();
+        }
+      }
     };
     const chromeButton = (title, iconName, action) => {
       const button = doc.createElement("button");
@@ -3762,6 +3803,12 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const pin = icon("pin", 12);
       pin.style.cssText += ";opacity:.78;margin-right:2px;vertical-align:-1px;color:var(--dsw-alias-label-tertiary, currentColor)";
       return pin;
+    };
+    const starBadge = () => {
+      const star = icon("star", 12);
+      star.style.cssText += ";margin-right:2px;vertical-align:-1px;color:var(--dsw-alias-state-warning-primary, #f0a020);";
+      star.querySelector("svg")?.setAttribute("fill", "currentColor");
+      return star;
     };
     const rowAction = (parent, label, onClick, actionIcon = "more") => {
       const button = doc.createElement("button");
@@ -3867,16 +3914,25 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         }
         const shown = query ? sessions : expanded.has(project.projectId) ? sessions : sessions.slice(0, 5);
         for (const session of shown) {
+          const archived = session.archived === true;
           const child = doc.createElement("div");
           child.style.cssText = "display:flex;align-items:center;gap:2px;border-radius:6px;margin-left:26px;";
           const open = doc.createElement("button");
           open.type = "button";
-          open.style.cssText = "display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;min-height:32px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--dsw-alias-label-primary, inherit);text-align:left;cursor:pointer;font:inherit;font-size:14px;";
+          open.style.cssText = "display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;min-height:32px;padding:5px 8px;border:0;border-radius:8px;background:none;color:" + (archived ? "var(--dsw-alias-label-tertiary, #8a8a8a)" : "var(--dsw-alias-label-primary, inherit)") + ";text-align:left;cursor:pointer;font:inherit;font-size:14px;" + (archived ? "opacity:.55;" : "") + (session.unread && !archived ? "font-weight:600;" : "");
+          if (archived) open.setAttribute("data-archived", "true");
+          if (session.unread && !archived) open.setAttribute("data-unread", "true");
           open.title = sessionDisplayTitle(session);
           const title = doc.createElement("span");
           if (session.pinned) title.append(pinBadge());
-          if (session.archived) title.append("\u5DF2\u5F52\u6863 \xB7 ");
-          else if (session.unavailable) title.append("\u5F85\u786E\u8BA4 \xB7 ");
+          if (session.favorite) title.append(starBadge());
+          if (session.unread && !archived) {
+            const unreadDot = icon("dot", 8);
+            unreadDot.setAttribute("data-no996-unread", "");
+            unreadDot.style.cssText += ";margin-right:4px;vertical-align:1px;color:var(--dsw-alias-state-business-primary, #4b7bec);";
+            title.append(unreadDot);
+          }
+          if (!archived && session.unavailable) title.append("\u5F85\u786E\u8BA4 \xB7 ");
           appendHighlight(title, sessionDisplayTitle(session), query);
           title.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
           const statusSlot = doc.createElement("span");
@@ -3915,6 +3971,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             if (session.unavailable) {
               toast("\u4F1A\u8BDD\u72B6\u6001\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0\u6216\u5728 DSH \u4E2D\u67E5\u770B\u3002");
               return;
+            }
+            if (session.unread) {
+              session.unread = false;
+              void postJson("/api/no996-openfilm/editing-prefs", { projectId: project.projectId, sessionId: session.sessionId, unread: false }).catch(() => {
+              });
             }
             openProject(project, session.sessionId);
           });
@@ -3958,13 +4019,15 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           cleanup();
           return;
         }
+        const unavailable = error?.code === "EDITING_WORKSPACE_UNAVAILABLE";
+        const failureText = unavailable ? "\u526A\u8F91\u5DE5\u4F5C\u533A\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" : "\u8BFB\u53D6\u5931\u8D25\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
         if (sidebarDataReady && projects.length > 0) {
-          toast("\u5237\u65B0\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u5DF2\u52A0\u8F7D\u9879\u76EE\u3002");
+          toast(unavailable ? "\u526A\u8F91\u5DE5\u4F5C\u533A\u6682\u4E0D\u53EF\u7528\uFF0C\u5DF2\u4FDD\u7559\u4E0A\u6B21\u5217\u8868\u3002" : "\u5237\u65B0\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u5DF2\u52A0\u8F7D\u9879\u76EE\u3002");
           if (loading === container) loading = null;
           return;
         }
         if (quiet) {
-          if (lastKey !== null) toast("\u5237\u65B0\u5931\u8D25\uFF0C\u5217\u8868\u4FDD\u6301\u539F\u6837\u3002");
+          if (lastKey !== null) toast(unavailable ? "\u526A\u8F91\u5DE5\u4F5C\u533A\u6682\u4E0D\u53EF\u7528\uFF0C\u5217\u8868\u4FDD\u6301\u539F\u6837\u3002" : "\u5237\u65B0\u5931\u8D25\uFF0C\u5217\u8868\u4FDD\u6301\u539F\u6837\u3002");
           lastKey = null;
           if (loading === container) loading = null;
           return;
@@ -3972,7 +4035,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
         const failed = doc.createElement("div");
         failed.style.cssText = "padding:8px 10px;font-size:12px;color:var(--dsw-alias-state-error-primary, #e07b5a);display:flex;align-items:center;gap:8px;";
         const message = doc.createElement("span");
-        message.textContent = "\u8BFB\u53D6\u5931\u8D25\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
+        message.textContent = failureText;
         const retry = doc.createElement("button");
         retry.type = "button";
         retry.textContent = "\u91CD\u8BD5";
@@ -4159,56 +4222,92 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       } catch {
       }
     };
+    const archiveAllProject = async (project) => {
+      try {
+        const result = await postJson("/api/no996-openfilm/editing-archive-all", { projectId: project.projectId });
+        refresh();
+        const count = Number.isFinite(result?.archived) ? result.archived : 0;
+        toast(count > 0 ? `\u5DF2\u5F52\u6863 ${count} \u4E2A\u5BF9\u8BDD\uFF0C\u53EF\u5728\u201C\u663E\u793A\u5DF2\u5F52\u6863\u201D\u4E2D\u67E5\u770B\u6216\u6062\u590D\u3002` : "\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u9700\u8981\u5F52\u6863\u7684\u5BF9\u8BDD\u3002");
+      } catch (error) {
+        const message = String(error?.message ?? "");
+        toast(message.includes("PROJECT_BUSY") ? "\u6709\u5BF9\u8BDD\u6B63\u5728\u8FD0\u884C\u6216\u7B49\u5F85\u8F93\u5165\uFF0C\u8BF7\u5148\u505C\u6B62\u540E\u518D\u5F52\u6863\u5168\u90E8\u3002" : message.includes("EDITING_WORKSPACE_UNAVAILABLE") ? "\u526A\u8F91\u5DE5\u4F5C\u533A\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" : "\u5F52\u6863\u5168\u90E8\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+      }
+    };
+    const forkConversation = async (project, session) => {
+      if (session.archived) {
+        toast("\u5DF2\u5F52\u6863\u7684\u5BF9\u8BDD\u4E0D\u80FD\u5206\u53C9\uFF0C\u8BF7\u5148\u6062\u590D\u3002");
+        return;
+      }
+      try {
+        const result = await postJson("/api/no996-openfilm/editing-session-action", { projectId: project.projectId, sessionId: session.sessionId, action: "fork" });
+        if (typeof result?.id !== "string") throw new Error("FORK_FAILED");
+        toast("\u5DF2\u5206\u53C9\u4E3A\u65B0\u5BF9\u8BDD\u3002");
+        refresh();
+        openProject(project, result.id);
+      } catch (error) {
+        const message = String(error?.message ?? "");
+        toast(message.includes("FORK_UNAVAILABLE") ? "\u8FD9\u4E2A\u5BF9\u8BDD\u8FD8\u6CA1\u6709\u53EF\u7528\u7684\u56DE\u590D\uFF0C\u6682\u65F6\u4E0D\u80FD\u5206\u53C9\u3002" : message.includes("SESSION_BUSY") ? "\u5BF9\u8BDD\u6B63\u5728\u8FD0\u884C\u6216\u7B49\u5F85\u8F93\u5165\uFF0C\u6682\u65F6\u4E0D\u80FD\u5206\u53C9\u3002" : message.includes("EDITING_WORKSPACE_UNAVAILABLE") ? "\u526A\u8F91\u5DE5\u4F5C\u533A\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" : "\u5206\u53C9\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+      }
+    };
     const openRowMenu = (anchor, project, session) => {
       closeMenus();
       const menu = openMenuAt(anchor, ROW_MENU);
       menu.setAttribute("role", "menu");
       const base = { projectId: project.projectId, ...session ? { sessionId: session.sessionId } : {} };
       if (!session) {
-        menuButton(menu, "\u89C6\u56FE\u9009\u9879\u2026", () => {
-          openViewMenu(anchor);
-        }, { icon: "sliders" });
-        menuButton(menu, "\u5237\u65B0\u5217\u8868", () => {
-          refresh();
-        }, { icon: "refresh" });
-        menuButton(menu, "\u5728\u89C6\u9891\u521B\u4F5C\u91CC\u6253\u5F00", () => {
-          openProject(project);
-        }, { icon: "external" });
-        menuButton(menu, "\u6253\u5F00\u9879\u76EE\u76EE\u5F55", () => launchStudio("reveal", project.projectId), { icon: "folder" });
-        menuButton(menu, "\u67E5\u770B\u5DF2\u5F52\u6863\u5BF9\u8BDD", () => {
-          view = { ...view, archived: true };
-          collapsed.delete(project.projectId);
-          expanded.add(project.projectId);
-          saveView();
-          refresh();
-        }, { icon: "archive" });
-        menuButton(menu, "\u4ECE\u5BFC\u822A\u5217\u8868\u79FB\u9664\uFF08\u4FDD\u7559\u9879\u76EE\uFF09", () => launchStudio("unlist", project.projectId));
+        menuButton(menu, "\u91CD\u547D\u540D\u2026", () => openRename(project, null), { icon: "pencil" });
+        menuButton(menu, "\u5728\u6587\u4EF6\u5939\u4E2D\u663E\u793A", () => launchStudio("reveal", project.projectId), { icon: "folderOpen" });
+        menuButton(menu, "\u6253\u5F00\u76EE\u5F55", () => launchStudio("reveal", project.projectId), { icon: "folder" });
+        menuButton(menu, "\u590D\u5236\u76EE\u5F55", () => void copyText(project.path, "\u76EE\u5F55\u8DEF\u5F84"), { icon: "copy" });
         menuSeparator(menu);
+        menuButton(menu, "\u5F52\u6863\u6240\u6709\u5BF9\u8BDD", () => void archiveAllProject(project), { icon: "archive" });
+        menuSeparator(menu);
+        menuButton(menu, "\u4ECE\u5BFC\u822A\u5217\u8868\u79FB\u9664\uFF08\u4FDD\u7559\u9879\u76EE\uFF09", () => launchStudio("unlist", project.projectId), { icon: "eye" });
+        menuButton(menu, "\u5220\u9664\u9879\u76EE\u2026", () => openDeleteProject(project), { icon: "trash", danger: true });
+        return;
       }
-      const pinned = session ? session.pinned === true : project.pinned === true;
-      menuButton(menu, pinned ? "\u53D6\u6D88\u7F6E\u9876" : "\u7F6E\u9876", async () => {
+      const pinned = session.pinned === true;
+      const favorite = session.favorite === true;
+      const unread = session.unread === true;
+      menuButton(menu, favorite ? "\u53D6\u6D88\u6536\u85CF" : "\u6536\u85CF", async () => {
+        try {
+          await postJson("/api/no996-openfilm/editing-prefs", { ...base, favorite: !favorite });
+          refresh();
+        } catch {
+          toast("\u6536\u85CF\u72B6\u6001\u672A\u66F4\u65B0\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+        }
+      }, { icon: "star" });
+      menuButton(menu, pinned ? "\u53D6\u6D88\u7F6E\u9876" : "\u7F6E\u9876\u4F1A\u8BDD", async () => {
         try {
           await postJson("/api/no996-openfilm/editing-prefs", { ...base, pinned: !pinned });
           refresh();
         } catch {
-          toast("\u7F6E\u9876\u72B6\u6001\u672A\u66F4\u65B0\uFF0C\u8BF7\u68C0\u67E5\u4F1A\u8BDD\u540E\u91CD\u8BD5\u3002");
+          toast("\u7F6E\u9876\u72B6\u6001\u672A\u66F4\u65B0\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
         }
       }, { icon: "pin" });
       menuButton(menu, "\u91CD\u547D\u540D\u2026", () => openRename(project, session), { icon: "pencil" });
-      if (session) {
-        const archived = session.archived === true;
-        menuButton(menu, archived ? "\u6062\u590D\u5BF9\u8BDD" : "\u5F52\u6863\u5BF9\u8BDD", async () => {
-          try {
-            await postJson("/api/no996-openfilm/editing-archive", { ...base, archived: !archived });
-            refresh();
-          } catch (error) {
-            toast(/BUSY/.test(error.message) ? "\u4EFB\u52A1\u8FD0\u884C\u6216\u7B49\u5F85\u8F93\u5165\u4E2D\uFF0C\u8BF7\u5148\u505C\u6B62\u4EFB\u52A1\u518D\u5F52\u6863\u3002" : "\u672A\u80FD\u66F4\u65B0\u5F52\u6863\u72B6\u6001\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
-          }
-        }, { icon: archived ? "restore" : "archive" });
-      } else {
-        menuSeparator(menu);
-        menuButton(menu, "\u5220\u9664\u9879\u76EE\u2026", () => openDeleteProject(project), { icon: "trash", danger: true });
-      }
+      menuButton(menu, unread ? "\u6807\u4E3A\u5DF2\u8BFB" : "\u6807\u4E3A\u672A\u8BFB", async () => {
+        try {
+          await postJson("/api/no996-openfilm/editing-prefs", { ...base, unread: !unread });
+          refresh();
+        } catch {
+          toast("\u672A\u8BFB\u72B6\u6001\u672A\u66F4\u65B0\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+        }
+      }, { icon: "dot" });
+      menuButton(menu, "\u5206\u53C9\u4F1A\u8BDD", () => void forkConversation(project, session), { icon: "copy" });
+      menuButton(menu, "\u590D\u5236\u4F1A\u8BDD ID", () => void copyText(session.sessionId, "\u4F1A\u8BDD ID"), { icon: "copy" });
+      menuSeparator(menu);
+      const archived = session.archived === true;
+      menuButton(menu, archived ? "\u6062\u590D\u5BF9\u8BDD" : "\u5F52\u6863\u5BF9\u8BDD", async () => {
+        try {
+          await postJson("/api/no996-openfilm/editing-archive", { ...base, archived: !archived });
+          refresh();
+          if (!archived) toast("\u5DF2\u5F52\u6863\u5E76\u6536\u8FDB\u201C\u663E\u793A\u5DF2\u5F52\u6863\u201D\uFF0C\u9700\u8981\u65F6\u53EF\u4ECE\u90A3\u91CC\u6062\u590D\u3002");
+        } catch (error) {
+          toast(/BUSY/.test(error.message) ? "\u4EFB\u52A1\u8FD0\u884C\u6216\u7B49\u5F85\u8F93\u5165\u4E2D\uFF0C\u8BF7\u5148\u505C\u6B62\u4EFB\u52A1\u518D\u5F52\u6863\u3002" : "\u672A\u80FD\u66F4\u65B0\u5F52\u6863\u72B6\u6001\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
+        }
+      }, { icon: archived ? "restore" : "archive" });
+      menuButton(menu, "\u5220\u9664\u5BF9\u8BDD\u2026", () => openDeleteSession(project, session), { icon: "trash", danger: true });
     };
     const openModal = (title, body, actions) => {
       const overlay = doc.createElement("div");
@@ -4319,6 +4418,37 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       doc.body.append(node);
       doc.defaultView?.setTimeout?.(() => node.remove(), 8e3);
     };
+    const openDeleteSession = (project, session) => {
+      closeMenus();
+      const title = sessionDisplayTitle(session);
+      const body = doc.createElement("div");
+      body.textContent = "\u4F1A\u5220\u9664\u8FD9\u4E2A\u5BF9\u8BDD\u7684\u804A\u5929\u8BB0\u5F55\uFF1B\u9879\u76EE\u6587\u4EF6\u3001\u7D20\u6750\u548C\u5176\u4ED6\u5BF9\u8BDD\u4E0D\u53D7\u5F71\u54CD\u3002\u5220\u9664\u540E\u53EF\u5728\u56DE\u6536\u7AD9\u4E2D\u627E\u56DE\u3002";
+      body.style.cssText = "white-space:pre-wrap;word-break:break-all;";
+      const { overlay } = openModal(`\u5220\u9664\u5BF9\u8BDD\u300C${title}\u300D\uFF1F`, body, [
+        ["\u53D6\u6D88", () => overlay.remove(), null],
+        ["\u5220\u9664\u5BF9\u8BDD", async (button) => {
+          if (button.disabled) return;
+          const original = button.textContent;
+          button.disabled = true;
+          button.textContent = "\u6B63\u5728\u5220\u9664\u2026";
+          try {
+            await postJson("/api/no996-openfilm/editing-session-action", {
+              projectId: project.projectId,
+              sessionId: session.sessionId,
+              action: "delete"
+            });
+            overlay.remove();
+            refresh();
+            toast(`\u5DF2\u5220\u9664\u5BF9\u8BDD\u300C${title}\u300D\uFF0C\u804A\u5929\u8BB0\u5F55\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\u3002`);
+          } catch (failure) {
+            button.disabled = false;
+            button.textContent = original;
+            const message = String(failure?.message ?? "");
+            toast(message.includes("SESSION_BUSY") ? "\u8FD9\u4E2A\u5BF9\u8BDD\u6B63\u5728\u8FD0\u884C\u6216\u7B49\u5F85\u8F93\u5165\uFF0C\u8BF7\u5148\u505C\u6B62\u540E\u518D\u5220\u9664\u3002" : message.includes("SESSION_ARCHIVED") ? "\u8FD9\u4E2A\u5BF9\u8BDD\u5DF2\u5F52\u6863\uFF0C\u8BF7\u5148\u6062\u590D\u540E\u518D\u5220\u9664\u3002" : "\u5220\u9664\u5BF9\u8BDD\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+          }
+        }, "danger"]
+      ]);
+    };
     const openDeleteProject = (project) => {
       closeMenus();
       const title = projectDisplayTitle(project);
@@ -4327,42 +4457,18 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
       const details = doc.createElement("div");
       const lines = [];
       if (typeof project.path === "string" && project.path) lines.push(`\u4F4D\u7F6E\uFF1A${project.path}`);
-      lines.push(count ? `\u5C06\u5220\u9664 ${count} \u4E2A\u5BF9\u8BDD\u548C\u804A\u5929\u8BB0\u5F55\uFF1B\u9879\u76EE\u91CC\u7684 film\u3001\u7D20\u6750\u3001.film/.openfilm \u4F1A\u4E00\u8D77\u5904\u7406\u3002` : "\u5C06\u5220\u9664\u8FD9\u4E2A\u9879\u76EE\u7684\u6587\u4EF6\u5939\u3001film\u3001\u7D20\u6750\u548C\u5176\u4E2D\u7684\u5BF9\u8BDD\u8BB0\u5F55\u3002");
+      lines.push(count ? `\u4F1A\u628A\u8FD9\u4E2A\u9879\u76EE\u79FB\u51FA\u5217\u8868\uFF0C${count} \u4E2A\u5BF9\u8BDD\u4E5F\u4E0D\u518D\u5F52\u5230\u8FD9\u91CC\u3002` : "\u4F1A\u628A\u8FD9\u4E2A\u9879\u76EE\u79FB\u51FA\u5217\u8868\u3002");
+      lines.push("\u9879\u76EE\u6587\u4EF6\u5939\uFF08film\u3001\u7D20\u6750\u7B49\uFF09\u4F1A\u4E00\u8D77\u79FB\u5165\u56DE\u6536\u7AD9\uFF0C\u53EF\u624B\u52A8\u627E\u56DE\uFF1B\u4E0D\u4F1A\u5F7B\u5E95\u5220\u9664\u6587\u4EF6\u3002");
       details.textContent = lines.join("\n");
       details.style.cssText = "white-space:pre-wrap;word-break:break-all;";
       body.append(details);
-      const choice = doc.createElement("div");
-      choice.style.cssText = "display:flex;flex-direction:column;gap:6px;margin:10px 0 4px;";
-      const name = `n996-delete-${Math.random().toString(36).slice(2)}`;
-      const option = (value, label, checked) => {
-        const line = doc.createElement("label");
-        line.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer;";
-        const input = doc.createElement("input");
-        input.type = "radio";
-        input.name = name;
-        input.value = value;
-        input.checked = checked;
-        input.style.cssText = "margin:0;";
-        const textNode = doc.createElement("span");
-        textNode.textContent = label;
-        line.append(input, textNode);
-        choice.append(line);
-        return input;
-      };
-      option("trash", "\u79FB\u5165\u56DE\u6536\u7AD9\uFF08\u53EF\u624B\u52A8\u627E\u56DE\uFF09", true);
-      const permanent = option("permanent", "\u5F7B\u5E95\u5220\u9664\uFF0C\u4E0D\u53EF\u6062\u590D", false);
-      body.append(choice);
       const note = doc.createElement("div");
       note.hidden = true;
       note.style.cssText = "color:var(--dsw-alias-state-error-primary, #e5484d);margin-top:8px;";
-      if (openProjectId() === project.projectId) {
-        note.hidden = false;
-        note.textContent = "\u8FD9\u4E2A\u9879\u76EE\u6B63\u5728\u89C6\u9891\u521B\u4F5C\u91CC\u6253\u5F00\uFF0C\u8BF7\u5148\u5207\u5230\u522B\u7684\u9879\u76EE\u518D\u5220\u9664\u3002";
-      }
       body.append(note);
-      const { overlay, buttons } = openModal(`\u5220\u9664\u9879\u76EE\u300C${title}\u300D\uFF1F`, body, [
+      const { overlay } = openModal(`\u5220\u9664\u9879\u76EE\u300C${title}\u300D\uFF1F`, body, [
         ["\u53D6\u6D88", () => overlay.remove(), null],
-        ["\u5220\u9664\u9879\u76EE", async (button) => {
+        ["\u5220\u9664", async (button) => {
           if (button.disabled) return;
           const original = button.textContent;
           button.disabled = true;
@@ -4371,7 +4477,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           try {
             const result = await postJson("/api/no996-openfilm/editing-delete-project", {
               projectId: project.projectId,
-              permanent: permanent.checked
+              permanent: false
             });
             overlay.remove();
             try {
@@ -4379,7 +4485,7 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
             } catch {
             }
             refresh();
-            toast(result?.trashPath ? `\u5DF2\u5220\u9664\u9879\u76EE\u300C${title}\u300D\uFF0C\u6587\u4EF6\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\uFF1A${result.trashPath}` : `\u5DF2\u5F7B\u5E95\u5220\u9664\u9879\u76EE\u300C${title}\u300D\u3002`);
+            toast(result?.trashPath ? `\u5DF2\u5220\u9664\u9879\u76EE\u300C${title}\u300D\uFF0C\u6587\u4EF6\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\uFF1A${result.trashPath}` : `\u5DF2\u5220\u9664\u9879\u76EE\u300C${title}\u300D\u3002`);
           } catch (failure) {
             button.disabled = false;
             button.textContent = original;
@@ -4389,11 +4495,6 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
           }
         }, "danger"]
       ]);
-      if (openProjectId() === project.projectId) {
-        const primary = buttons[1];
-        primary.disabled = true;
-        primary.style.opacity = ".5";
-      }
     };
     const syncSearch = () => {
       if (!mounted) return;
@@ -6396,7 +6497,11 @@ textarea[data-no996-settings="input"] { resize: vertical; min-height: 120px; lin
                         error.code = "ROUTE_MISSING";
                         throw error;
                       }
-                      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                      if (!response.ok) {
+                        const error = new Error(response.status === 503 ? "\u526A\u8F91\u5DE5\u4F5C\u533A\u6682\u4E0D\u53EF\u7528" : `HTTP ${response.status}`);
+                        error.code = response.status === 503 ? "EDITING_WORKSPACE_UNAVAILABLE" : "EDITING_SESSIONS_REQUEST_FAILED";
+                        throw error;
+                      }
                       return await response.json();
                     } finally {
                       clearTimeout(timer);

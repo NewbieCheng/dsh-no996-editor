@@ -51,15 +51,37 @@ test('floating surfaces follow the host theme instead of hardcoding dark mode', 
   assert.ok(source.includes('var(--dsw-alias-state-error-primary, #e07b5a)'));
 });
 
-test('the folder menu separates reversible archive from project deletion', () => {
-  assert.ok(source.includes("menuButton(menu, '查看已归档对话'"));
-  assert.ok(source.includes("menuButton(menu, '删除项目…'"));
-  assert.ok(source.includes("menuButton(menu, '刷新列表'"));
-  assert.ok(source.includes("menuButton(menu, archived ? '恢复对话' : '归档对话'"));
-  assert.equal(source.includes('删除对话…'), false);
+test('project and conversation menus follow native workspace management', () => {
+  for (const item of ['重命名…', '在文件夹中显示', '打开目录', '复制目录', '归档所有对话', '从导航列表移除（保留项目）', '删除项目…']) {
+    assert.ok(source.includes(`'${item}'`), `project menu missing ${item}`);
+  }
+  for (const item of ['收藏', '置顶会话', '重命名…', '标为未读', '分叉会话', '复制会话 ID', '归档对话', '恢复对话', '删除对话…']) {
+    assert.ok(source.includes(`'${item}'`) || source.includes(`? '${item}' :`), `conversation menu missing ${item}`);
+  }
   assert.ok(source.includes('/api/no996-openfilm/editing-delete-project'));
-  assert.ok(source.includes('移入回收站（可手动找回）'));
-  assert.ok(source.includes('彻底删除，不可恢复'));
+  assert.ok(source.includes('/api/no996-openfilm/editing-session-action'));
+  assert.ok(source.includes('/api/no996-openfilm/editing-archive-all'));
+  assert.ok(source.includes('会把这个项目移出列表'));
+  assert.ok(source.includes('移入回收站，可手动找回'));
+  assert.equal(source.includes('彻底删除，不可恢复'), false, 'project deletion has one recoverable confirm action');
+  assert.equal(source.includes('永久删除'), false, 'the modal no longer offers an extra destructive option');
+});
+
+test('archived conversations are hidden by default and grey without a text prefix when revealed', () => {
+  assert.ok(source.includes("const VIEW_KEY = 'no996.openfilm.editingViewV2'"));
+  assert.equal(source.includes("if (session.archived) title.append('已归档 · ')"), false);
+  assert.ok(source.includes("if (archived) open.setAttribute('data-archived', 'true')"));
+  assert.ok(source.includes("archived ? 'opacity:.55;' : ''"));
+  assert.ok(source.includes('已归档并收进“显示已归档”'));
+});
+
+test('conversation preferences and native actions are wired to isolated editing routes', () => {
+  assert.ok(source.includes('favorite: !favorite'));
+  assert.ok(source.includes('unread: !unread'));
+  assert.ok(source.includes('action: \'fork\''));
+  assert.ok(source.includes('action: \'delete\''));
+  assert.ok(source.includes("'editing:session-prefs'") === false, 'the sidebar speaks HTTP routes, the worker speaks RPC');
+  assert.ok(source.includes('/api/no996-openfilm/editing-prefs'));
 });
 
 test('row glyphs are SVG icons, not text characters', () => {

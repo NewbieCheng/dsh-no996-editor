@@ -92,3 +92,17 @@ test('the store persists to its file and survives a reload', () => {
   const second = createEditingPrefs({ file });
   assert.deepEqual(second.get('proj_ABC123'), { pinned: true, title: '素材' });
 });
+
+test('conversation favorite and unread markers persist and clear independently of its title', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'editing-prefs-markers-'));
+  const file = join(dir, 'editing-prefs.json');
+  const first = createEditingPrefs({ file });
+  first.setSession('project1', 'session-abc-123', { favorite: true });
+  first.setSession('project1', 'session-abc-123', { unread: true });
+  assert.deepEqual(first.getSession('project1', 'session-abc-123'), { pinned: false, favorite: true, unread: true });
+  const reloaded = createEditingPrefs({ file });
+  assert.deepEqual(reloaded.getSession('project1', 'session-abc-123'), { pinned: false, favorite: true, unread: true });
+  reloaded.setSession('project1', 'session-abc-123', { favorite: false, unread: false });
+  assert.equal(reloaded.getSession('project1', 'session-abc-123'), undefined, 'clearing both markers removes the empty preference record');
+  assert.equal(createEditingPrefs({ file }).getSession('project1', 'session-abc-123'), undefined, 'cleared markers leave no stale session preference');
+});

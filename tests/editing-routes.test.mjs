@@ -152,7 +152,7 @@ test('every editing route refuses a foreign peer or the wrong method', async () 
   const routes = mount({
     ctx: { connection: { admit: () => ({ peer: { id: 'someone-else' } }), browserPeer: BROWSER } },
   });
-  assert.equal(routes.length, 7);
+  assert.equal(routes.length, 9);
   for (const route of routes) {
     const res = fakeRes();
     await route.handler({ method: route.path.endsWith('/editing-sessions') ? 'GET' : 'POST', headers: {}, url: route.path }, res);
@@ -267,4 +267,116 @@ test('archive and restore target only the named native binding', async () => {
     assert.deepEqual(JSON.parse(res.body), { ok: true, archived });
   }
   assert.deepEqual(calls, [['projectA', 'native-1', 'archive'], ['projectA', 'native-1', 'restore']]);
+});
+
+test('isolated editing lists only the worker projection and never reads desktop projects or sessions', async () => {
+  const calls = [];
+  const workerRpc = async (channel, payload) => {
+    calls.push([channel, payload]);
+    if (channel === 'editing:workspaces') {
+      return { native: true, projects: [{
+        projectId: 'abcdef123456', workspaceId: 'workspace-1', name: 'demo', path: '/films/demo', pinned: false, archived: false,
+        sessions: [{ sessionId: 'session-worker-1', title: '新会话', updatedAt: '2026-12-16T10:00:00.000Z', pinned: false, archived: false, running: false, unavailable: false }],
+      }] };
+    }
+    if (channel === 'chat:mutate') return { ok: true };
+    if (channel === 'editing:project-prefs') return { ok: true, persisted: true, pref: { title: '改名后', pinned: true } };
+    if (channel === 'editing:session-prefs') return { ok: true, persisted: true, pref: payload.patch };
+    if (channel === 'editing:archive-all') return { ok: true, archived: 3, archivedIds: ['a', 'b', 'c'] };
+    if (channel === 'editing:delete-project') return { projectId: payload.projectId, permanent: false, trashPath: '/trash/demo', sessions: 1 };
+    assert.fail(`unexpected channel ${channel}`);
+  };
+  const routes = mount({
+    isolatedEditing: true,
+    workerRpc,
+    verifyOfficialProject: async () => assert.fail('desktop project verification must not gate worker projection actions'),
+    officialStore: async () => assert.fail('desktop store must not be read in isolated mode'),
+    getLastProxy: () => assert.fail('desktop Studio proxy must not be read in isolated mode'),
+    acpSessions: { all: () => assert.fail('desktop bindings must not be read in isolated mode'), remove() { assert.fail('desktop binding removed'); } },
+    editingPrefs: { all: () => assert.fail('desktop prefs must not be read'), set: () => assert.fail('desktop prefs written') },
+  });
+  const list = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-sessions').handler({ method: 'GET', headers: {} }, list);
+  assert.equal(list.status, 200);
+  const body = JSON.parse(list.body);
+  assert.equal(body.isolated, true);
+  assert.equal(body.native, true);
+  assert.equal(body.projects.length, 1);
+  assert.equal(body.projects[0].workspaceId, 'workspace-1');
+  assert.equal(body.projects[0].sessions[0].sessionId, 'session-worker-1');
+  assert.deepEqual(calls[0], ['editing:workspaces', {}]);
+
+  const target = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-session-target').handler(requestTarget('stale-a-session'), target);
+  assert.equal(target.status, 200);
+  assert.deepEqual(JSON.parse(target.body), { target: null });
+
+  const archive = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-archive').handler({ method: 'POST', headers: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ projectId: 'abcdef123456', sessionId: 'session-worker-1', archived: true })); } }, archive);
+  assert.equal(archive.status, 200);
+  assert.deepEqual(calls.at(-1), ['chat:mutate', { projectId: 'abcdef123456', conversation: 'session-worker-1', action: 'archive' }]);
+
+  const rename = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-prefs').handler({ method: 'POST', headers: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ projectId: 'abcdef123456', sessionId: 'session-worker-1', title: '新标题' })); } }, rename);
+  assert.equal(rename.status, 200);
+  assert.deepEqual(calls.at(-1), ['chat:mutate', { projectId: 'abcdef123456', conversation: 'session-worker-1', action: 'rename', value: '新标题' }]);
+
+  const project = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-prefs').handler({ method: 'POST', headers: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ projectId: 'abcdef123456', title: '改名后', pinned: true })); } }, project);
+  assert.equal(project.status, 200);
+  assert.deepEqual(calls.at(-1), ['editing:project-prefs', { projectId: 'abcdef123456', title: '改名后', pinned: true }]);
+  assert.equal(JSON.parse(project.body).pref.title, '改名后');
+
+  const deleted = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-delete-project').handler({ method: 'POST', headers: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ projectId: 'abcdef123456', permanent: false })); } }, deleted);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(calls.at(-1), ['editing:delete-project', { projectId: 'abcdef123456', permanent: false }]);
+
+  const post = async (path, payload) => {
+    const res = fakeRes();
+    await routeOf(routes, path).handler({ method: 'POST', headers: {}, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(payload)); } }, res);
+    return res;
+  };
+  const favorite = await post('/api/no996-openfilm/editing-prefs', { projectId: 'abcdef123456', sessionId: 'session-worker-1', favorite: true });
+  assert.equal(favorite.status, 200);
+  assert.deepEqual(calls.at(-1), ['editing:session-prefs', { projectId: 'abcdef123456', sessionId: 'session-worker-1', patch: { favorite: true } }]);
+  assert.equal(JSON.parse(favorite.body).pref.favorite, true);
+  const unread = await post('/api/no996-openfilm/editing-prefs', { projectId: 'abcdef123456', sessionId: 'session-worker-1', unread: true });
+  assert.equal(unread.status, 200);
+  assert.deepEqual(calls.at(-1), ['editing:session-prefs', { projectId: 'abcdef123456', sessionId: 'session-worker-1', patch: { unread: true } }]);
+  const fork = await post('/api/no996-openfilm/editing-session-action', { projectId: 'abcdef123456', sessionId: 'session-worker-1', action: 'fork' });
+  assert.equal(fork.status, 200);
+  assert.deepEqual(calls.at(-1), ['chat:mutate', { projectId: 'abcdef123456', conversation: 'session-worker-1', action: 'fork' }]);
+  const remove = await post('/api/no996-openfilm/editing-session-action', { projectId: 'abcdef123456', sessionId: 'session-worker-1', action: 'delete' });
+  assert.equal(remove.status, 200);
+  assert.deepEqual(calls.at(-1), ['chat:mutate', { projectId: 'abcdef123456', conversation: 'session-worker-1', action: 'delete' }]);
+  const archiveAll = await post('/api/no996-openfilm/editing-archive-all', { projectId: 'abcdef123456' });
+  assert.equal(archiveAll.status, 200);
+  assert.equal(JSON.parse(archiveAll.body).archived, 3);
+  assert.deepEqual(calls.at(-1), ['editing:archive-all', { projectId: 'abcdef123456' }]);
+  // A project id alone must not make session actions guess the "latest" conversation.
+  const noSession = await post('/api/no996-openfilm/editing-session-action', { projectId: 'abcdef123456', action: 'delete' });
+  assert.equal(noSession.status, 400);
+  const badAction = await post('/api/no996-openfilm/editing-session-action', { projectId: 'abcdef123456', sessionId: 'session-worker-1', action: 'rename' });
+  assert.equal(badAction.status, 400);
+});
+
+test('isolated editing reports an unavailable worker instead of falling back to desktop projects', async () => {
+  const routes = mount({
+    isolatedEditing: true,
+    workerRpc: async () => { throw Object.assign(new Error('worker down'), { code: 'EDITING_WORKSPACE_UNAVAILABLE' }); },
+    officialStore: async () => assert.fail('desktop store fallback'),
+    getLastProxy: () => assert.fail('desktop Studio fallback'),
+  });
+  const list = fakeRes();
+  await routeOf(routes, '/api/no996-openfilm/editing-sessions').handler({ method: 'GET', headers: {} }, list);
+  assert.equal(list.status, 503);
+  const body = JSON.parse(list.body);
+  assert.equal(body.error, 'EDITING_WORKSPACE_UNAVAILABLE');
+  assert.deepEqual(body.projects, []);
+  assert.equal(body.isolated, true);
 });

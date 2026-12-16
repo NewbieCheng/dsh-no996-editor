@@ -124,7 +124,22 @@ export function createArchiveWatcher(ctx) {
       const next = archiveSet(value?.archivedSessionIds);
       if (!next.has(sessionId)) throw failure('ARCHIVE_FAILED', 'Archive not confirmed');
       replace(next);
+      pins.delete(sessionId);
       return { archived: true, archivedIds: [...ids] };
+    },
+    /** Archive every live conversation of one native Workspace; refuses as a whole if any is working. */
+    async archiveAll(workspaceId) {
+      if (typeof workspaceId !== 'string' || !workspaceId || typeof controller.archiveAllSessions !== 'function') {
+        throw failure('ARCHIVE_UNAVAILABLE', 'Native Workspace archive-all is unavailable');
+      }
+      const value = await controller.archiveAllSessions({ workspaceId });
+      if (!Array.isArray(value?.archivedSessionIds) || !Array.isArray(value?.newlyArchivedSessionIds)) {
+        throw failure('ARCHIVE_FAILED', 'Workspace archive-all was not confirmed');
+      }
+      const next = archiveSet(value.archivedSessionIds);
+      replace(next);
+      pins = new Set([...pins].filter(id => !value.newlyArchivedSessionIds.includes(id)));
+      return { archivedIds: [...ids], newlyArchivedIds: value.newlyArchivedSessionIds };
     },
     async unarchive(sessionId) {
       check(sessionId);

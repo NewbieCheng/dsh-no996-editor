@@ -462,7 +462,11 @@ window.__ModuleLoader__.load({
                       error.code = 'ROUTE_MISSING';
                       throw error;
                     }
-                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    if (!response.ok) {
+                      const error = new Error(response.status === 503 ? '剪辑工作区暂不可用' : `HTTP ${response.status}`);
+                      error.code = response.status === 503 ? 'EDITING_WORKSPACE_UNAVAILABLE' : 'EDITING_SESSIONS_REQUEST_FAILED';
+                      throw error;
+                    }
                     return await response.json();
                   } finally { clearTimeout(timer); }
                 },

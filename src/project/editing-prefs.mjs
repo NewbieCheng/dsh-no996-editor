@@ -138,6 +138,8 @@ export function createEditingPrefs({ file, fs } = {}) {
       return {
         pinned: record.pinned === true,
         ...(typeof record.title === 'string' && record.title ? { title: record.title } : {}),
+        ...(record.favorite === true ? { favorite: true } : {}),
+        ...(record.unread === true ? { unread: true } : {}),
       };
     },
     setSession(projectId, sessionId, patch) {
@@ -153,6 +155,12 @@ export function createEditingPrefs({ file, fs } = {}) {
       if (patch.title !== undefined) {
         const title = typeof patch.title === 'string' ? patch.title.trim().slice(0, MAX_TITLE) : '';
         if (title) next.title = title; else delete next.title;
+      }
+      if (patch.favorite !== undefined) {
+        if (patch.favorite) next.favorite = true; else delete next.favorite;
+      }
+      if (patch.unread !== undefined) {
+        if (patch.unread) next.unread = true; else delete next.unread;
       }
       if (Object.keys(next).length === 0) delete data.sessions[key];
       else data.sessions[key] = next;

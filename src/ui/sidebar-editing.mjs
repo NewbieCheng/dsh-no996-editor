@@ -34,7 +34,9 @@ const ROW_MENU = 'data-no996-row-menu';
 const MODAL = 'data-no996-modal';
 const STYLE = 'data-no996-editing-style';
 const MODE_KEY = 'no996.openfilm.sidebarMode';
-const VIEW_KEY = 'no996.openfilm.editingView';
+// V2 drops the old persisted "show archived" choice: archived conversations are
+// hidden from the editing list by default, like native workspace removal.
+const VIEW_KEY = 'no996.openfilm.editingViewV2';
 const LABELS = new Set(['工作区', '会话']);
 const PANEL_LABELS = new Set(['视频创作台', '视频创作', 'Video Workbench', 'Video studio']);
 /** The editing area's name in the switch, its popover and its aria labels. */
@@ -53,6 +55,9 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/>',
   more: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  folderOpen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
   pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
   archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
   restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v6h6"/>',
@@ -189,6 +194,33 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     return response.json().catch(() => ({}));
   };
 
+  /** Copy plain text through the native clipboard, with a selection fallback. */
+  const copyText = async (value, what) => {
+    const input = typeof value === 'string' ? value : '';
+    if (!input) { toast(`没有可复制的${what}。`); return false; }
+    let ok = false;
+    try {
+      if (doc.defaultView?.navigator?.clipboard?.writeText) {
+        await doc.defaultView.navigator.clipboard.writeText(input);
+        ok = true;
+      }
+    } catch { /* permission/insecure context: fall back below */ }
+    if (!ok) {
+      try {
+        const area = doc.createElement('textarea');
+        area.value = input;
+        area.setAttribute('readonly', '');
+        area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        doc.body.append(area);
+        area.select?.();
+        ok = doc.execCommand?.('copy') === true;
+        area.remove();
+      } catch { ok = false; }
+    }
+    toast(ok ? `已复制${what}。` : `复制失败，请手动复制：${input}`);
+    return ok;
+  };
+
   // Page-side diagnostics go through the enum-only client-log route: a lost switch
   // must leave evidence, and the next occurrence should not need another guess.
   const pageLog = (event, detail) => {
@@ -308,6 +340,14 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     areaBus.command(action, projectId);
     if (openStudio) openStudio();
     else findPanelEntry(doc)?.click();
+    // Creating a project or starting a conversation happens inside Studio. Its
+    // result is written to the worker, so read that projection a few times
+    // shortly after the command instead of waiting for the idle poll.
+    if (action === 'new-project' || action === 'new-chat') {
+      for (const ms of [1200, 3000, 6000]) {
+        doc.defaultView?.setTimeout?.(() => { if (mounted && !disposed) refresh(); }, ms)?.unref?.();
+      }
+    }
   };
   const chromeButton = (title, iconName, action) => {
     const button = doc.createElement('button');
@@ -410,6 +450,13 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     return pin;
   };
 
+  const starBadge = () => {
+    const star = icon('star', 12);
+    star.style.cssText += ';margin-right:2px;vertical-align:-1px;color:var(--dsw-alias-state-warning-primary, #f0a020);';
+    star.querySelector('svg')?.setAttribute('fill', 'currentColor');
+    return star;
+  };
+
   const rowAction = (parent, label, onClick, actionIcon = 'more') => {
     const button = doc.createElement('button');
     button.type = 'button';
@@ -509,16 +556,26 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       }
       const shown = query ? sessions : (expanded.has(project.projectId) ? sessions : sessions.slice(0, 5));
       for (const session of shown) {
+        const archived = session.archived === true;
         const child = doc.createElement('div');
         child.style.cssText = 'display:flex;align-items:center;gap:2px;border-radius:6px;margin-left:26px;';
         const open = doc.createElement('button');
         open.type = 'button';
-        open.style.cssText = 'display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;min-height:32px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--dsw-alias-label-primary, inherit);text-align:left;cursor:pointer;font:inherit;font-size:14px;';
+        open.style.cssText = 'display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;min-height:32px;padding:5px 8px;border:0;border-radius:8px;background:none;color:' + (archived ? 'var(--dsw-alias-label-tertiary, #8a8a8a)' : 'var(--dsw-alias-label-primary, inherit)') + ';text-align:left;cursor:pointer;font:inherit;font-size:14px;'
+          + (archived ? 'opacity:.55;' : '') + (session.unread && !archived ? 'font-weight:600;' : '');
+        if (archived) open.setAttribute('data-archived', 'true');
+        if (session.unread && !archived) open.setAttribute('data-unread', 'true');
         open.title = sessionDisplayTitle(session);
         const title = doc.createElement('span');
         if (session.pinned) title.append(pinBadge());
-        if (session.archived) title.append('已归档 · ');
-        else if (session.unavailable) title.append('待确认 · ');
+        if (session.favorite) title.append(starBadge());
+        if (session.unread && !archived) {
+          const unreadDot = icon('dot', 8);
+          unreadDot.setAttribute('data-no996-unread', '');
+          unreadDot.style.cssText += ';margin-right:4px;vertical-align:1px;color:var(--dsw-alias-state-business-primary, #4b7bec);';
+          title.append(unreadDot);
+        }
+        if (!archived && session.unavailable) title.append('待确认 · ');
         appendHighlight(title, sessionDisplayTitle(session), query);
         title.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
         const statusSlot = doc.createElement('span');
@@ -548,6 +605,10 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
           event.stopPropagation();
           if (session.archived) { toast('对话已归档，请从右侧菜单恢复。'); return; }
           if (session.unavailable) { toast('会话状态尚未确认，请刷新或在 DSH 中查看。'); return; }
+          if (session.unread) {
+            session.unread = false;
+            void postJson('/api/no996-openfilm/editing-prefs', { projectId: project.projectId, sessionId: session.sessionId, unread: false }).catch(() => {});
+          }
           openProject(project, session.sessionId);
         });
         const childMore = rowAction(child, '对话操作', anchor => openRowMenu(anchor, project, session));
@@ -594,13 +655,15 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       // leaving a dead switch behind.
       if (container !== list || !mounted || disposed) return;
       if (error?.code === 'ROUTE_MISSING') { cleanup(); return; }
+      const unavailable = error?.code === 'EDITING_WORKSPACE_UNAVAILABLE';
+      const failureText = unavailable ? '剪辑工作区暂不可用，请稍后重试。' : '读取失败，稍后再试。';
       if (sidebarDataReady && projects.length > 0) {
-        toast('刷新失败，已保留已加载项目。');
+        toast(unavailable ? '剪辑工作区暂不可用，已保留上次列表。' : '刷新失败，已保留已加载项目。');
         if (loading === container) loading = null;
         return;
       }
       if (quiet) {
-        if (lastKey !== null) toast('刷新失败，列表保持原样。');
+        if (lastKey !== null) toast(unavailable ? '剪辑工作区暂不可用，列表保持原样。' : '刷新失败，列表保持原样。');
         lastKey = null;
         if (loading === container) loading = null;
         return;
@@ -608,7 +671,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
       const failed = doc.createElement('div');
       failed.style.cssText = 'padding:8px 10px;font-size:12px;color:var(--dsw-alias-state-error-primary, #e07b5a);display:flex;align-items:center;gap:8px;';
       const message = doc.createElement('span');
-      message.textContent = '读取失败，稍后再试。';
+      message.textContent = failureText;
       const retry = doc.createElement('button');
       retry.type = 'button';
       retry.textContent = '重试';
@@ -773,37 +836,85 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     try { doc.defaultView?.localStorage?.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* private mode */ }
   };
 
+  const archiveAllProject = async project => {
+    try {
+      const result = await postJson('/api/no996-openfilm/editing-archive-all', { projectId: project.projectId });
+      refresh();
+      const count = Number.isFinite(result?.archived) ? result.archived : 0;
+      toast(count > 0 ? `已归档 ${count} 个对话，可在“显示已归档”中查看或恢复。` : '这个项目没有需要归档的对话。');
+    } catch (error) {
+      const message = String(error?.message ?? '');
+      toast(message.includes('PROJECT_BUSY')
+        ? '有对话正在运行或等待输入，请先停止后再归档全部。'
+        : message.includes('EDITING_WORKSPACE_UNAVAILABLE') ? '剪辑工作区暂不可用，请稍后重试。' : '归档全部失败，请稍后重试。');
+    }
+  };
+
+  const forkConversation = async (project, session) => {
+    if (session.archived) { toast('已归档的对话不能分叉，请先恢复。'); return; }
+    try {
+      const result = await postJson('/api/no996-openfilm/editing-session-action', { projectId: project.projectId, sessionId: session.sessionId, action: 'fork' });
+      if (typeof result?.id !== 'string') throw new Error('FORK_FAILED');
+      toast('已分叉为新对话。');
+      refresh();
+      openProject(project, result.id);
+    } catch (error) {
+      const message = String(error?.message ?? '');
+      toast(message.includes('FORK_UNAVAILABLE') ? '这个对话还没有可用的回复，暂时不能分叉。'
+        : message.includes('SESSION_BUSY') ? '对话正在运行或等待输入，暂时不能分叉。'
+          : message.includes('EDITING_WORKSPACE_UNAVAILABLE') ? '剪辑工作区暂不可用，请稍后重试。' : '分叉失败，请稍后重试。');
+    }
+  };
+
   const openRowMenu = (anchor, project, session) => {
     closeMenus();
     const menu = openMenuAt(anchor, ROW_MENU);
     menu.setAttribute('role', 'menu');
     const base = { projectId: project.projectId, ...(session ? { sessionId: session.sessionId } : {}) };
-    // Folder = one OpenFilm project. Its menu controls the project; a single
+    // Folder = one OpenFilm project and its native Workspace. A single
     // conversation's menu only ever touches that conversation.
     if (!session) {
-      menuButton(menu, '视图选项…', () => { openViewMenu(anchor); }, { icon: 'sliders' });
-      menuButton(menu, '刷新列表', () => { refresh(); }, { icon: 'refresh' });
-      menuButton(menu, '在视频创作里打开', () => { openProject(project); }, { icon: 'external' });
-      menuButton(menu, '打开项目目录', () => launchStudio('reveal', project.projectId), { icon: 'folder' });
-      menuButton(menu, '查看已归档对话', () => { view = { ...view, archived: true }; collapsed.delete(project.projectId); expanded.add(project.projectId); saveView(); refresh(); }, { icon: 'archive' });
-      menuButton(menu, '从导航列表移除（保留项目）', () => launchStudio('unlist', project.projectId));
+      menuButton(menu, '重命名…', () => openRename(project, null), { icon: 'pencil' });
+      menuButton(menu, '在文件夹中显示', () => launchStudio('reveal', project.projectId), { icon: 'folderOpen' });
+      menuButton(menu, '打开目录', () => launchStudio('reveal', project.projectId), { icon: 'folder' });
+      menuButton(menu, '复制目录', () => void copyText(project.path, '目录路径'), { icon: 'copy' });
       menuSeparator(menu);
+      menuButton(menu, '归档所有对话', () => void archiveAllProject(project), { icon: 'archive' });
+      menuSeparator(menu);
+      menuButton(menu, '从导航列表移除（保留项目）', () => launchStudio('unlist', project.projectId), { icon: 'eye' });
+      menuButton(menu, '删除项目…', () => openDeleteProject(project), { icon: 'trash', danger: true });
+      return;
     }
-    const pinned = session ? session.pinned === true : project.pinned === true;
-    menuButton(menu, pinned ? '取消置顶' : '置顶', async () => {
-      try { await postJson('/api/no996-openfilm/editing-prefs', { ...base, pinned: !pinned }); refresh(); } catch { toast('置顶状态未更新，请检查会话后重试。'); }
+    const pinned = session.pinned === true;
+    const favorite = session.favorite === true;
+    const unread = session.unread === true;
+    menuButton(menu, favorite ? '取消收藏' : '收藏', async () => {
+      try { await postJson('/api/no996-openfilm/editing-prefs', { ...base, favorite: !favorite }); refresh(); }
+      catch { toast('收藏状态未更新，请稍后重试。'); }
+    }, { icon: 'star' });
+    menuButton(menu, pinned ? '取消置顶' : '置顶会话', async () => {
+      try { await postJson('/api/no996-openfilm/editing-prefs', { ...base, pinned: !pinned }); refresh(); }
+      catch { toast('置顶状态未更新，请稍后重试。'); }
     }, { icon: 'pin' });
     menuButton(menu, '重命名…', () => openRename(project, session), { icon: 'pencil' });
-    if (session) {
-      const archived = session.archived === true;
-      menuButton(menu, archived ? '恢复对话' : '归档对话', async () => {
-        try { await postJson('/api/no996-openfilm/editing-archive', { ...base, archived: !archived }); refresh(); }
-        catch (error) { toast(/BUSY/.test(error.message) ? '任务运行或等待输入中，请先停止任务再归档。' : '未能更新归档状态，请刷新后重试。'); }
-      }, { icon: archived ? 'restore' : 'archive' });
-    } else {
-      menuSeparator(menu);
-      menuButton(menu, '删除项目…', () => openDeleteProject(project), { icon: 'trash', danger: true });
-    }
+    menuButton(menu, unread ? '标为已读' : '标为未读', async () => {
+      try { await postJson('/api/no996-openfilm/editing-prefs', { ...base, unread: !unread }); refresh(); }
+      catch { toast('未读状态未更新，请稍后重试。'); }
+    }, { icon: 'dot' });
+    menuButton(menu, '分叉会话', () => void forkConversation(project, session), { icon: 'copy' });
+    menuButton(menu, '复制会话 ID', () => void copyText(session.sessionId, '会话 ID'), { icon: 'copy' });
+    menuSeparator(menu);
+    const archived = session.archived === true;
+    menuButton(menu, archived ? '恢复对话' : '归档对话', async () => {
+      try {
+        await postJson('/api/no996-openfilm/editing-archive', { ...base, archived: !archived });
+        refresh();
+        if (!archived) toast('已归档并收进“显示已归档”，需要时可从那里恢复。');
+      } catch (error) {
+        toast(/BUSY/.test(error.message) ? '任务运行或等待输入中，请先停止任务再归档。' : '未能更新归档状态，请刷新后重试。');
+      }
+    }, { icon: archived ? 'restore' : 'archive' });
+    menuButton(menu, '删除对话…', () => openDeleteSession(project, session), { icon: 'trash', danger: true });
   };
 
   const openModal = (title, body, actions) => {
@@ -917,6 +1028,38 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     doc.defaultView?.setTimeout?.(() => node.remove(), 8000);
   };
 
+  const openDeleteSession = (project, session) => {
+    closeMenus();
+    const title = sessionDisplayTitle(session);
+    const body = doc.createElement('div');
+    body.textContent = '会删除这个对话的聊天记录；项目文件、素材和其他对话不受影响。删除后可在回收站中找回。';
+    body.style.cssText = 'white-space:pre-wrap;word-break:break-all;';
+    const { overlay } = openModal(`删除对话「${title}」？`, body, [
+      ['取消', () => overlay.remove(), null],
+      ['删除对话', async button => {
+        if (button.disabled) return;
+        const original = button.textContent;
+        button.disabled = true;
+        button.textContent = '正在删除…';
+        try {
+          await postJson('/api/no996-openfilm/editing-session-action', {
+            projectId: project.projectId, sessionId: session.sessionId, action: 'delete',
+          });
+          overlay.remove();
+          refresh();
+          toast(`已删除对话「${title}」，聊天记录已移入回收站。`);
+        } catch (failure) {
+          button.disabled = false;
+          button.textContent = original;
+          const message = String(failure?.message ?? '');
+          toast(message.includes('SESSION_BUSY')
+            ? '这个对话正在运行或等待输入，请先停止后再删除。'
+            : message.includes('SESSION_ARCHIVED') ? '这个对话已归档，请先恢复后再删除。' : '删除对话失败，请稍后重试。');
+        }
+      }, 'danger'],
+    ]);
+  };
+
   const openDeleteProject = project => {
     closeMenus();
     const title = projectDisplayTitle(project);
@@ -926,40 +1069,19 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
     const lines = [];
     if (typeof project.path === 'string' && project.path) lines.push(`位置：${project.path}`);
     lines.push(count
-      ? `将删除 ${count} 个对话和聊天记录；项目里的 film、素材、.film/.openfilm 会一起处理。`
-      : '将删除这个项目的文件夹、film、素材和其中的对话记录。');
+      ? `会把这个项目移出列表，${count} 个对话也不再归到这里。`
+      : '会把这个项目移出列表。');
+    lines.push('项目文件夹（film、素材等）会一起移入回收站，可手动找回；不会彻底删除文件。');
     details.textContent = lines.join('\n');
     details.style.cssText = 'white-space:pre-wrap;word-break:break-all;';
     body.append(details);
-    const choice = doc.createElement('div');
-    choice.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin:10px 0 4px;';
-    const name = `n996-delete-${Math.random().toString(36).slice(2)}`;
-    const option = (value, label, checked) => {
-      const line = doc.createElement('label');
-      line.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;';
-      const input = doc.createElement('input');
-      input.type = 'radio'; input.name = name; input.value = value; input.checked = checked;
-      input.style.cssText = 'margin:0;';
-      const textNode = doc.createElement('span');
-      textNode.textContent = label;
-      line.append(input, textNode);
-      choice.append(line);
-      return input;
-    };
-    option('trash', '移入回收站（可手动找回）', true);
-    const permanent = option('permanent', '彻底删除，不可恢复', false);
-    body.append(choice);
     const note = doc.createElement('div');
     note.hidden = true;
     note.style.cssText = 'color:var(--dsw-alias-state-error-primary, #e5484d);margin-top:8px;';
-    if (openProjectId() === project.projectId) {
-      note.hidden = false;
-      note.textContent = '这个项目正在视频创作里打开，请先切到别的项目再删除。';
-    }
     body.append(note);
-    const { overlay, buttons } = openModal(`删除项目「${title}」？`, body, [
+    const { overlay } = openModal(`删除项目「${title}」？`, body, [
       ['取消', () => overlay.remove(), null],
-      ['删除项目', async button => {
+      ['删除', async button => {
         if (button.disabled) return;
         const original = button.textContent;
         button.disabled = true;
@@ -967,7 +1089,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
         note.hidden = true;
         try {
           const result = await postJson('/api/no996-openfilm/editing-delete-project', {
-            projectId: project.projectId, permanent: permanent.checked,
+            projectId: project.projectId, permanent: false,
           });
           overlay.remove();
           try {
@@ -976,7 +1098,7 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
           refresh();
           toast(result?.trashPath
             ? `已删除项目「${title}」，文件已移入回收站：${result.trashPath}`
-            : `已彻底删除项目「${title}」。`);
+            : `已删除项目「${title}」。`);
         } catch (failure) {
           button.disabled = false;
           button.textContent = original;
@@ -986,11 +1108,6 @@ export function installWorkspaceSwitch({ document: doc, fetchSessions, openStudi
         }
       }, 'danger'],
     ]);
-    if (openProjectId() === project.projectId) {
-      const primary = buttons[1];
-      primary.disabled = true;
-      primary.style.opacity = '.5';
-    }
   };
 
   /**
